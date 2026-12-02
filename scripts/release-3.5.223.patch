@@ -1,0 +1,270 @@
+--- content.js
++++ content.js
+@@ -156,6 +156,7 @@
+       styleEl.textContent += "\n:is(#ozon-structure-root,#ozon-thread-sidebar) [data-o3ds-connection]:not([data-reason=\"checking\"]),#ozon-structure-root #ozon-o3ds-connection-note:not([data-reason=\"checking\"]) {padding:8px 12px;border:1px solid #d7392f;border-left:4px solid #d7392f;border-radius:6px;background:#fff0ee;color:#8f1d13;font-size:12px;font-weight:650;line-height:1.4}\n:is(#ozon-structure-root,#ozon-thread-sidebar) [data-o3ds-connection]:not([data-reason=\"checking\"])::before {content:\"!\";display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;border-radius:50%;background:#c5251b;color:#fff;font-weight:800}\nhtml[data-ozon-fcrm-theme=\"dark\"] :is(#ozon-structure-root,#ozon-thread-sidebar) [data-o3ds-connection]:not([data-reason=\"checking\"]),html[data-ozon-fcrm-theme=\"dark\"] #ozon-structure-root #ozon-o3ds-connection-note:not([data-reason=\"checking\"]) {background:#4a1f25;color:#ffe4e1;border-color:#ff8c83}\n:is(#ozon-structure-root,#ozon-thread-sidebar) [data-o3ds-connection] :is(a,button):focus-visible {outline:2px solid currentColor;outline-offset:2px}\n";
+       styleEl.textContent += "\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic td[data-column=\"title\"] {height:auto;padding-top:3px;padding-bottom:3px;white-space:normal}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-title {display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;max-width:100%}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-name {display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta {display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:0;max-width:100%;white-space:normal}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta .ozon-dev-stream-edit {max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}\n#ozon-structure-root .ozon-dev-table .ozon-dev-stream-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary {display:flex;align-items:center;gap:3px;flex:1 1 50px;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary .ozon-ext-status-summary {min-width:0;overflow:hidden;text-overflow:ellipsis;margin-left:2px}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-status {display:block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-status .ozon-ext-badge {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}\n#ozon-structure-root .ozon-dev-table [data-dev-tooltip]:focus-visible {outline:2px solid var(--ozon-fcrm-focus,#005bff);outline-offset:-2px}\n#ozon-dev-full-tooltip {position:fixed;z-index:2147483640;max-width:min(360px,calc(100vw - 16px));max-height:40vh;overflow:auto;white-space:normal;overflow-wrap:anywhere;pointer-events:none;padding:7px 10px;border:1px solid var(--ozon-fcrm-border,#b8c5d6);border-radius:7px;background:var(--ozon-fcrm-surface,#fff);color:var(--ozon-fcrm-text,#071026);box-shadow:0 4px 16px #07102633;font:500 12px/1.4 Arial,sans-serif}\nhtml[data-ozon-fcrm-theme=\"dark\"] #ozon-dev-full-tooltip {background:#202d42;color:#f1f5f9;border-color:#51637d}\n#ozon-dev-full-tooltip[hidden] {display:none!important}\n";
+       styleEl.textContent += "\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic td[data-column=\"title\"] {height:29px;padding-top:0;padding-bottom:0;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-title {display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;max-width:100%;height:28px}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-name {display:block;flex:1 1 0%;width:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta {display:flex;flex:0 0 auto;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;max-width:65%;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta .ozon-dev-stream-edit {flex:0 1 auto;min-width:0;max-width:110px;overflow:hidden;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary {display:inline-flex;flex:0 0 auto;justify-content:center;align-items:center;min-width:20px;max-width:none;padding:1px 4px;overflow:hidden;border-radius:4px;background:var(--ozon-fcrm-raised,#eef2f6);color:var(--ozon-fcrm-muted,#52647d);font-size:10px;font-weight:400;line-height:16px;white-space:nowrap}\n";
++      styleEl.textContent += "\n#ozon-structure-root .ozon-sb-check-field {display:flex;align-items:center;gap:6px;min-width:0;}\n#ozon-structure-root .ozon-sb-check-field #ozon-sb-comp-trigger {flex:1;min-width:0;}\n#ozon-structure-root .ozon-sb-check {position:relative;display:inline-flex;flex:0 0 auto;align-self:center;vertical-align:middle;}\n#ozon-structure-root .ozon-sb-check-button {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:24px;height:24px;padding:0;border:0;border-radius:50%;font:700 14px/1 var(--ozon-font-sans);cursor:pointer;color:var(--ozon-fcrm-muted,#64748b);background:var(--ozon-fcrm-raised,#eef2f6);}\n#ozon-structure-root .ozon-sb-check-button:focus-visible {outline:2px solid var(--ozon-fcrm-focus,#005bff);outline-offset:2px;}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"success\"] .ozon-sb-check-button {color:var(--ozon-fcrm-success-text,#176439);background:var(--ozon-fcrm-success-surface,#dcf5e5);}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"warning\"] .ozon-sb-check-button {color:#8a5100;background:#fff0db;}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"unavailable\"] .ozon-sb-check-button {color:#7b4250;background:#f8e9ed;}\n#ozon-structure-root .ozon-sb-check-button[aria-disabled=\"true\"] {cursor:default;}\n#ozon-structure-root .ozon-sb-check-tooltip {display:none;position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:10030;width:max-content;max-width:min(300px,calc(100vw - 32px));box-sizing:border-box;padding:8px 10px;border:1px solid var(--ozon-fcrm-border,#dbe4f0);border-radius:8px;background:var(--ozon-fcrm-surface,#fff);color:var(--ozon-fcrm-text,#18253b);box-shadow:0 4px 12px rgb(15 23 42 / 14%);font:400 11px/1.4 var(--ozon-font-sans);white-space:normal;overflow-wrap:anywhere;}\n#ozon-structure-root .ozon-sb-check-button:not([data-tooltip-dismissed]):is(:hover,:focus-visible) + .ozon-sb-check-tooltip,#ozon-structure-root .ozon-sb-check-tooltip:hover {display:block;}\n";
+       document.head.appendChild(styleEl);
+     }
+   }
+@@ -675,7 +676,7 @@
+ });
+   const bindLabelSuggestions = (input,options) => makeLabelSuggestions(input,{...options,progress:jiraGroupingUi.progressHtml});
+   const strategicDashboard = (function createStrategicDashboard(onRender, renderBadge, version, priorityService, configuredSprintField, actions, groupingUi, reviewRowClass = () => '') {
+-    const state = { issues: [], loading: false, loaded: false, error: '', notice: '', progress: '', progressPercent: null, expanded: new Set(), search: '', componentFilter: new Set(), issueType: '', issueTypeOpen: false, sort: 'priority', sortOpen: false, recentCreated: false, hideCanceled: false, hideDone: false, onlyThemes: false, filterCollapsed: new Set(), filterComponents: [], filtersLoading: false, filtersReady: false, filtersError: '', componentOpen: false, componentQuery: '', labelOpen: false, labelQuery: '', labelFilter: new Set(), settings: false, editor: null };
++    const state = { issues: [], loading: false, loaded: false, error: '', notice: '', progress: '', progressPercent: null, expanded: new Set(), search: '', componentFilter: new Set(), issueType: '', issueTypeOpen: false, sort: 'priority', sortOpen: false, recentCreated: 0, recentOpen: false, hideCanceled: false, hideDone: false, onlyThemes: false, filterCollapsed: new Set(), filterComponents: [], filtersLoading: false, filtersReady: false, filtersError: '', componentOpen: false, componentQuery: '', labelOpen: false, labelQuery: '', labelFilter: new Set(), settings: false, editor: null };
+     const noComponent = '__none__';
+     const matchesComponent = (name) => !state.componentFilter.size || state.componentFilter.has(name || noComponent);
+     const escape = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+@@ -1088,7 +1089,11 @@
+             (state.labelOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover ozon-strategy-label-popover" role="group" aria-label="Выбор меток"><input id="ozon-strategy-label-search" type="search" aria-label="Поиск метки" placeholder="Поиск метки…" value="' + escape(state.labelQuery) + '"><div class="ozon-dev-filter-list"><button type="button" class="ozon-ext-combo-item" data-strategy-action="labels-clear" ' + (selectedLabels.length ? '' : 'disabled') + '>Все задачи</button>' +
+                 (labelMatches.length ? labelMatches.map(option => '<label class="ozon-strategy-label-option"><input type="checkbox" data-strategy-label-filter="' + escape(option.value) + '"' + (state.labelFilter.has(option.value) ? ' checked' : '') + '><span>' + escape(option.name) + '</span></label>').join('') : '<p class="ozon-ext-toolbar-empty">Метки не найдены</p>') + '</div>' +
+                 (selectedLabels.length > 1 ? '<p class="ozon-dev-menu-hint">Подходит хотя бы один выбранный вариант</p>' : '') + '</div>' : '') + '</div>';
+-        const filters = '<div class="ozon-strategy-filters"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="settings-open"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg> Настройки</button><button type="button" class="ozon-ext-btn" data-strategy-action="reload" ' + (state.loading ? 'disabled' : '') + '>' + (state.loaded ? 'Обновить задачи' : 'Загрузить задачи') + '</button><input id="ozon-strategy-search" type="search" placeholder="Поиск по ключу или названию" aria-label="Поиск по ключу или названию" value="' + escape(state.search) + '">' + componentCombo + typeCombo + labelCombo + depthControl() + '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="sort-menu" aria-expanded="' + state.sortOpen + '"><span class="ozon-ext-toolbar-label">Сортировка: ' + (state.sort === 'created' ? 'Сначала новые' : 'Приоритет') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.sortOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="priority">Приоритет</button><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="created">Дата: сначала новые</button></div>' : '') + '</div><button type="button" class="ozon-ext-btn ' + (state.recentCreated ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="recent-created" aria-pressed="' + state.recentCreated + '" title="Задачи FCRM, созданные за последние 14 дней">Недавно созданные</button><button type="button" class="ozon-ext-btn ' + (state.hideCanceled ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-canceled" aria-pressed="' + state.hideCanceled + '">Скрыть отменённые</button><button type="button" class="ozon-ext-btn ' + (state.hideDone ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-done" aria-pressed="' + state.hideDone + '">Скрыть выполненные</button><button type="button" class="ozon-ext-btn ' + (state.onlyThemes ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="only-themes" aria-pressed="' + state.onlyThemes + '">Только тематики</button>' + ((state.search || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated || state.onlyThemes || state.hideCanceled || state.hideDone) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="reset-filters">Сбросить фильтры</button>' : '') + (state.loaded ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="create">+ Создать тематику</button>' : '') + '</div>' + (state.notice && !actions?.notify ? '<div class="ozon-strategy-notice" role="status">' + escape(state.notice) + ' <button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="dismiss-notice" aria-label="Закрыть уведомление">✕</button></div>' : '') + (state.filtersError ? '<div class="ozon-strategy-message" role="alert">' + escape(state.filtersError) + ' <button type="button" class="ozon-ext-btn" data-strategy-action="retry-filters">Повторить</button></div>' : '');
++        const recentOptions = [[0,'Все задачи'],[3,'3 дня'],[7,'7 дней'],[14,'14 дней']];
++        const recentCaption = recentOptions.find(([days]) => days === state.recentCreated)?.[1] || 'Все задачи';
++        const recentCombo = '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="recent-menu" aria-expanded="' + state.recentOpen + '" aria-label="Недавно созданные: ' + escape(recentCaption) + '"><span class="ozon-ext-toolbar-label">Недавно созданные: ' + escape(recentCaption) + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' +
++            (state.recentOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover" role="group" aria-label="Период создания задачи">' + recentOptions.map(([days,label]) => '<button type="button" class="ozon-ext-combo-item ' + (state.recentCreated === days ? 'active' : '') + '" data-strategy-action="recent-pick" data-days="' + days + '" aria-pressed="' + (state.recentCreated === days) + '">' + escape(label) + '</button>').join('') + '</div>' : '') + '</div>';
++        const filters = '<div class="ozon-strategy-filters"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="settings-open"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg> Настройки</button><button type="button" class="ozon-ext-btn" data-strategy-action="reload" ' + (state.loading ? 'disabled' : '') + '>' + (state.loaded ? 'Обновить задачи' : 'Загрузить задачи') + '</button><input id="ozon-strategy-search" type="search" placeholder="Поиск по ключу или названию" aria-label="Поиск по ключу или названию" value="' + escape(state.search) + '">' + componentCombo + typeCombo + labelCombo + depthControl() + '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="sort-menu" aria-expanded="' + state.sortOpen + '"><span class="ozon-ext-toolbar-label">Сортировка: ' + (state.sort === 'created' ? 'Сначала новые' : 'Приоритет') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.sortOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="priority">Приоритет</button><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="created">Дата: сначала новые</button></div>' : '') + '</div>' + recentCombo + '<button type="button" class="ozon-ext-btn ' + (state.hideCanceled ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-canceled" aria-pressed="' + state.hideCanceled + '">Скрыть отменённые</button><button type="button" class="ozon-ext-btn ' + (state.hideDone ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-done" aria-pressed="' + state.hideDone + '">Скрыть выполненные</button><button type="button" class="ozon-ext-btn ' + (state.onlyThemes ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="only-themes" aria-pressed="' + state.onlyThemes + '">Только тематики</button>' + ((state.search || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated || state.onlyThemes || state.hideCanceled || state.hideDone) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="reset-filters">Сбросить фильтры</button>' : '') + (state.loaded ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="create">+ Создать тематику</button>' : '') + '</div>' + (state.notice && !actions?.notify ? '<div class="ozon-strategy-notice" role="status">' + escape(state.notice) + ' <button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="dismiss-notice" aria-label="Закрыть уведомление">✕</button></div>' : '') + (state.filtersError ? '<div class="ozon-strategy-message" role="alert">' + escape(state.filtersError) + ' <button type="button" class="ozon-ext-btn" data-strategy-action="retry-filters">Повторить</button></div>' : '');
+         const visibleColumns = layout.order.filter(id => !layout.hidden.includes(id));
+         const settings = state.settings ? '<aside class="ozon-dev-settings ozon-dev-settings-stable ozon-strategy-settings" role="dialog" aria-label="Настройки таблицы"><header class="ozon-dev-editor-head"><strong>Настройки таблицы</strong><button class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="settings-cancel" data-strategy-action="settings-close" aria-label="Закрыть">✕</button></header><label><input type="checkbox" data-strategy-group-components' + (layout.byComponent ? ' checked' : '') + '> Группировать по компонентам</label><strong>Порядок столбцов</strong><p class="ozon-dev-menu-hint">Ширину можно менять за границу заголовка таблицы.</p>' + (groupingUi?.html('strategy-columns', layout.order, columnTitles, 'data-strategy-column-visible', { hidden: layout.hidden, locked: ['task'] }) || '') + '<footer><button class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="columns-reset">По умолчанию</button><button class="ozon-ext-btn" data-strategy-action="settings-close">Готово</button></footer></aside>' : '';
+         function tableHtml(rows, loading = false) {
+@@ -1114,7 +1119,8 @@
+         const filter = state.search.trim().toLowerCase();
+         const exact = exactIssueKey();
+         const filtering = Boolean(filter || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated);
+-        const recentCutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
++        const recentAsOf = Date.now();
++        const recentCutoff = recentAsOf - state.recentCreated * 24 * 60 * 60 * 1000;
+         const matches = new Set();
+         if (filtering) {
+             nodes.forEach((node) => {
+@@ -1128,7 +1134,7 @@
+                     return;
+                 if (state.recentCreated) {
+                     const created = Date.parse(node.created);
+-                    if (!Number.isFinite(created) || created < recentCutoff || created > Date.now()) return;
++                    if (!Number.isFinite(created) || created < recentCutoff || created > recentAsOf) return;
+                 }
+                 matches.add(node.key);
+             });
+@@ -1852,9 +1858,9 @@
+             outsideBound = true;
+             document.addEventListener('pointerdown', event => {
+                 const target = event.target;
+-                if ((!state.componentOpen && !state.issueTypeOpen && !state.labelOpen && !state.sortOpen) || target?.closest('.ozon-ext-toolbar-combo'))
++                if ((!state.componentOpen && !state.issueTypeOpen && !state.labelOpen && !state.sortOpen && !state.recentOpen) || target?.closest('.ozon-ext-toolbar-combo'))
+                     return;
+-                state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = false;
++                state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = state.recentOpen = false;
+                 document.querySelectorAll('.ozon-strategy-filters .ozon-ext-toolbar-popover:not(.ozon-depth-options)').forEach(popover => popover.remove());
+                 document.querySelectorAll('.ozon-strategy-filters .ozon-ext-toolbar-trigger[aria-expanded="true"]:not([data-table-depth])').forEach(trigger => trigger.setAttribute('aria-expanded', 'false'));
+             }, true);
+@@ -1978,6 +1984,7 @@
+         root.querySelectorAll('[data-strategy-action]').forEach(button => button.addEventListener('click', async (event) => {
+             event.stopPropagation();
+             if (button.dataset.strategyAction === 'component-menu') {
++                state.recentOpen = false;
+                 state.componentOpen = !state.componentOpen;
+                 state.issueTypeOpen = false;
+                 state.labelOpen = false;
+@@ -1989,6 +1996,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'type-menu') {
++                state.recentOpen = false;
+                 state.issueTypeOpen = !state.issueTypeOpen;
+                 state.componentOpen = false;
+                 state.labelOpen = false;
+@@ -1997,6 +2005,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'label-menu') {
++                state.recentOpen = false;
+                 state.labelOpen = !state.labelOpen;
+                 state.labelQuery = '';
+                 state.componentOpen = false;
+@@ -2036,6 +2045,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'sort-menu') {
++                state.recentOpen = false;
+                 state.sortOpen = !state.sortOpen;
+                 state.issueTypeOpen = false;
+                 state.componentOpen = false;
+@@ -2049,10 +2059,20 @@
+                 onRender();
+                 return;
+             }
+-            if (button.dataset.strategyAction === 'recent-created') {
+-                state.recentCreated = !state.recentCreated;
++            if (button.dataset.strategyAction === 'recent-menu') {
++                state.recentOpen = !state.recentOpen;
++                state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = false;
++                onRender();
++                root.querySelector('[data-strategy-action="recent-menu"]')?.focus({preventScroll:true});
++                return;
++            }
++            if (button.dataset.strategyAction === 'recent-pick') {
++                const days = Number(button.dataset.days);
++                state.recentCreated = [0,3,7,14].includes(days) ? days : 0;
++                state.recentOpen = false;
+                 state.filterCollapsed.clear();
+                 onRender();
++                root.querySelector('[data-strategy-action="recent-menu"]')?.focus({preventScroll:true});
+                 return;
+             }
+             if (button.dataset.strategyAction === 'hide-canceled') {
+@@ -2076,7 +2096,8 @@
+                 state.labelOpen = false;
+                 state.labelQuery = '';
+                 state.onlyThemes = false;
+-                state.recentCreated = false;
++                state.recentCreated = 0;
++                state.recentOpen = false;
+                 state.hideCanceled = false;
+                 state.hideDone = false;
+                 state.expanded.clear();
+@@ -4084,7 +4105,7 @@
+         root.querySelectorAll('[data-dev-row]').forEach(row => row.addEventListener('click', event => {
+             const target = event.target;
+             // Match the product backlog: the row toggles; links and controls keep their own action.
+-            if (target.closest('a,button,input,label,[role="button"],[data-dev-tooltip]'))
++            if (target.closest('a,button,input,label,select,textarea,[role="button"]'))
+                 return;
+             row.querySelector('[data-dev-action]')?.click();
+         }));
+@@ -6217,30 +6238,37 @@
+     return started;
+   }
+ 
+-  function renderSidebarAdvice(task, themeKey = '') {
++  function renderSidebarAdvice(task, operation, themeKey = '') {
+     if (!/^FCRM-[0-9]+$/.test(task.key)) return '';
+-    const component = getSidebarAdvice(task, 'component', '');
+-    const theme = getSidebarAdvice(task, 'theme', themeKey);
++    const component = operation === 'component';
++    const label = component ? 'Компонент' : (themeKey ? 'Тематика ' + themeKey : 'Тематика');
++    const state = getSidebarAdvice(task,operation,themeKey);
+     const opening = sidebarAdviceOpening;
+-    const themesReady = opening?.key === task.key && opening.themesLoaded;
+-    const status = (state, label) => {
+-      if (state.loading) return label + ': проверяется';
+-      if (!state.result) return label + ': не проверено';
+-      const {items, reason, state: coverage} = state.result;
++    const themeReady = component || (opening?.key === task.key && opening.themesLoaded);
++    const linksLoading = !themeReady && sidebarBlockLoading?.taskKey === task.key && sidebarBlockLoading?.links;
++    let tone = 'neutral', symbol = '·', message = label + ': не проверено.';
++    if (state.loading || linksLoading) { tone = 'loading'; symbol = '…'; message = label + ': проверяется.'; }
++    else if (!themeReady) { tone = 'unavailable'; symbol = '!'; message = 'Не удалось загрузить связи задачи для проверки тематики. Обновите карточку.'; }
++    else if (state.result) {
++      const {items,reason,state:coverage} = state.result;
+       const item = items?.[0], explanation = typeof item?.reason === 'string' ? item.reason.trim() : '';
+       const confirmed = ['checked','partial'].includes(coverage) && state.checkedId && String(item?.key) === state.checkedId && explanation;
+-      if (confirmed) return label + ': ' + (coverage === 'partial' ? 'подходит (проверено частично)' : 'подходит') + (explanation ? ' — ' + explanation : '');
+-      if (coverage === 'unavailable') return label + ': проверка недоступна' + (reason ? ' — ' + reason : '');
+-      return label + ': ' + (item ? 'рекомендуется ' + item.title + (explanation ? ' — ' + explanation : '') : 'не подтверждено') + (reason ? ' ' + reason : '');
+-    };
+-    const linksLoading = sidebarBlockLoading?.taskKey === task.key && sidebarBlockLoading?.links;
+-    const details = [status(component, 'Компонент'), themesReady ? status(theme, 'Тематика') : 'Тематика: ' + (linksLoading ? 'загрузка связей' : 'связи не загружены')];
+-    const checking = component.loading || theme.loading || (!themesReady && linksLoading);
+-    const bothChecked = [component,theme].every(value => value.result?.state === 'checked' && value.checkedId && String(value.result.items?.[0]?.key) === value.checkedId && value.result.items?.[0]?.reason?.trim());
+-    const summary = checking ? 'Проверка…' : !themesReady ? 'Проверка недоступна' : bothChecked ? 'Проверено' : component.result || theme.result ? 'Есть результат' : 'Не проверено';
+-    return '<div class="ozon-sb-advice" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-sidebar-advice="both" data-issue-key="' + escapeHtml(task.key) + '" data-theme-key="' + escapeHtml(themeKey) + '"' +
+-      (checking || !themesReady || !widgetDeepseek.canRun ? ' disabled' : '') + '>Проверить тематику и компонент</button><span role="status" title="' + escapeHtml(details.join('\n')) + '">' + escapeHtml(summary) + '</span>' +
+-      (!checking && (component.result || theme.result || !themesReady) ? '<details><summary>Результаты</summary><div>' + details.map(detail => '<div>' + escapeHtml(detail) + '</div>').join('') + '</div></details>' : '') + '</div>';
++      if (coverage === 'unavailable') {
++        tone = 'unavailable'; symbol = '!'; message = label + ': проверка недоступна.' + (reason ? ' ' + reason : '');
++      } else if (confirmed && coverage === 'checked') {
++        tone = 'success'; symbol = '✓'; message = label + ': подходит. ' + explanation;
++      } else if (confirmed) {
++        tone = 'warning'; symbol = '!'; message = label + ': подходит по проверенной части каталога. ' + explanation + (reason ? ' ' + reason : '');
++      } else {
++        tone = 'warning'; symbol = '!';
++        message = label + ': ' + (item ? 'рекомендуется ' + (item.title || item.key || 'другой вариант') + (explanation ? '. ' + explanation : '') : 'подходящий вариант не подтверждён.') + (reason ? ' ' + reason : '');
++      }
++    }
++    const canRetry = themeReady && !state.loading && !linksLoading && widgetDeepseek.canRun;
++    if (!widgetDeepseek.canRun && !state.loading) message += ' Проверка DeepSeek сейчас недоступна.';
++    if (canRetry) message += ' Нажмите, чтобы повторить проверку.';
++    const tooltipId = 'ozon-sb-advice-' + task.key + '-' + operation;
++    return '<span class="ozon-sb-check" data-check-tone="' + tone + '"><button type="button" class="ozon-sb-check-button" data-sidebar-advice="' + operation + '" data-sidebar-advice-tooltip data-issue-key="' + escapeHtml(task.key) + '" data-theme-key="' + escapeHtml(themeKey) + '" data-check-ready="' + canRetry + '" aria-disabled="' + !canRetry + '" aria-label="' + escapeHtml(label + ': ' + (tone === 'loading' ? 'проверяется' : tone === 'success' ? 'подходит' : tone === 'warning' ? 'есть замечание' : tone === 'unavailable' ? 'проверка недоступна' : 'не проверено')) + '" aria-describedby="' + tooltipId + '"><span aria-hidden="true">' + symbol + '</span></button><span class="ozon-sb-check-tooltip" role="tooltip" id="' + tooltipId + '">' + escapeHtml(message) + '</span></span>';
+   }
+ 
+   async function runSidebarAdvice(task,operation,themeKey,loadedIssue = null) {
+@@ -6292,7 +6320,11 @@
+       state.result = {state:'unavailable',items:[],reason:'Не удалось прочитать актуальные данные задачи Jira.'};
+     } finally {
+       state.loading = false;
+-      if (isCurrent()) renderStructure();
++      if (isCurrent()) {
++        const focused = document.activeElement?.getAttribute('data-sidebar-advice') === operation;
++        renderStructure();
++        if (focused && isCurrent()) document.querySelector('#ozon-structure-root [data-sidebar-advice="' + operation + '"]')?.focus({preventScroll:true});
++      }
+     }
+   }
+   let draggedThreadChannel = null;
+@@ -15268,7 +15300,7 @@
+         (themes.length ? themes.map(theme => '<a href="/browse/' + encodeURIComponent(theme.key) +
+           '" data-issue-copy-title="' + escapeHtml(theme.summary || '') + '">' +
+           escapeHtml(theme.summary || theme.key) + ' · ' + escapeHtml(theme.key) + '</a>').join('') : '<span>Не выбрана</span>') +
+-        jiraGroupingUi.themeButton(task.key, themes.length ? 'Изменить тематику' : 'Выбрать тематику') + '</section>'
++        renderSidebarAdvice(task, 'theme', themes[0]?.key || '') + jiraGroupingUi.themeButton(task.key, themes.length ? 'Изменить тематику' : 'Выбрать тематику') + '</section>'
+       : '';
+ 
+     const createModalHtml = issueCreateDraft ? (() => {
+@@ -15378,10 +15410,10 @@
+                     <!-- Компонент (Input-Select с поиском по компонентам проекта задачи) -->
+                     <div class="ozon-ext-field-label">Компонент</div>
+                     <div class="ozon-ext-sb-combo">
+-                      <div class="ozon-ext-sb-combo-trigger" id="ozon-sb-comp-trigger" title="Нажмите для поиска компонента проекта ${escapeHtml(taskProjKey)}">
++                      <div class="ozon-sb-check-field"><div class="ozon-ext-sb-combo-trigger" id="ozon-sb-comp-trigger" title="Нажмите для поиска компонента проекта ${escapeHtml(taskProjKey)}">
+                         <span style="font-weight:600;color:#071026;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(task.component || 'Без компонента')}</span>
+                         <span style="color:var(--ozon-fcrm-muted,#64748b);font-size:10px;flex-shrink:0;">⌕ ${escapeHtml(taskProjKey)} ▾</span>
+-                      </div>
++                      </div>${renderSidebarAdvice(task, 'component')}</div>
+                       ${
+                         sbCompComboOpen
+                           ? `<div class="ozon-ext-combo-popover" style="width:100%;padding:6px;display:flex;flex-direction:column;gap:5px;">
+@@ -15404,7 +15436,6 @@
+                              </div>`
+                           : ''
+                       }
+-                      ${renderSidebarAdvice(task, themes[0]?.key || '')}
+                     </div>
+ 
+                     <!-- Эпик (Input-Select с поиском СТРОГО по эпикам проекта FCRM + сохранение в Jira) -->
+@@ -16458,7 +16489,7 @@
+   }
+ 
+   const widgetDeepseek = {canRun:false,reason:'checking',checking:false,request:0};
+-  const deepseekBoardActions = '#ozon-thread-create,[data-sidebar-advice],[data-ticket-search-run],[data-thread-search-next],[data-thread-search-retry],[data-thread-search-answer],[data-action="generate-links"]';
++  const deepseekBoardActions = '#ozon-thread-create,[data-ticket-search-run],[data-thread-search-next],[data-thread-search-retry],[data-thread-search-answer],[data-action="generate-links"]';
+ 
+   function paintDeepseekReadiness() {
+     document.querySelectorAll('[data-o3ds-connection]').forEach(status => {
+@@ -16512,7 +16543,7 @@
+       widgetDeepseek.checking = false;
+       widgetDeepseek.canRun = response?.canRun === true;
+       widgetDeepseek.reason = ['session','token','sign-in','unavailable'].includes(response?.reason) ? response.reason : 'unavailable';
+-      if (startSidebarAdviceChecks()) renderStructure();
++      if (startSidebarAdviceChecks() || (isStructureVisible && isSidebarOpen)) renderStructure();
+       else paintDeepseekReadiness();
+     };
+     const timeout = setTimeout(() => finish(null),8000);
+@@ -17204,9 +17235,10 @@
+         event.stopPropagation();
+         const {issueKey,sidebarAdvice:operation,themeKey} = button.dataset;
+         const task = isSidebarOpen && selectedTaskKey === issueKey ? tasks.find(item=>item.key===issueKey) : null;
+-        if (task && operation === 'both') {
+-          void runSidebarAdvice(task,'component','');
+-          void runSidebarAdvice(task,'theme',themeKey);
++        if (task && ['component','theme'].includes(operation) && button.dataset.checkReady === 'true' && widgetDeepseek.canRun) {
++          const restoreFocus = document.activeElement === button;
++          void runSidebarAdvice(task,operation,themeKey);
++          if (restoreFocus) root.querySelector('[data-sidebar-advice="' + operation + '"]')?.focus({preventScroll:true});
+         }
+       });
+     });
