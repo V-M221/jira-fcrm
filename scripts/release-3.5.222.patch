@@ -1,0 +1,263 @@
+--- content.js
++++ content.js
+@@ -3271,6 +3271,64 @@
+     async function readIssue(key, fields = normalizedIssueFields()) {
+         return json('/rest/api/2/issue/' + encodeURIComponent(key) + '?fields=' + encodeURIComponent([...new Set(fields)].join(',')), new AbortController().signal);
+     }
++    async function refreshOne(key) {
++        if (state.loadingTasks || state.loadingSprints) throw new Error('Дождитесь загрузки задач.');
++        const current = serial, groups = state.groups, signal = AbortSignal.timeout(20000);
++        const matches = await Promise.all(groups.map(async group => {
++            const sprint = group.sprint;
++            const endpoint = sprint.isBacklog ? '/rest/agile/1.0/board/' + sprint.boardId + '/backlog' : '/rest/agile/1.0/board/' + (sprint.boardId || sprint.originBoardId) + '/sprint/' + encodeURIComponent(sprint.id) + '/issue';
++            const fields = [...new Set([...normalizedIssueFields(), sprint.pointsField].filter(Boolean))].join(',');
++            const query = new URLSearchParams({jql:'key = "' + key + '"',fields});
++            const data = await json(endpoint + '?' + query, signal);
++            if (!Array.isArray(data.issues)) throw new Error('Jira вернула неполный ответ по спринту.');
++            return {group,raw:data.issues.find(item => item.key === key)};
++        }));
++        if (current !== serial || groups !== state.groups) throw new Error('Выбор спринтов изменился; повторите обновление.');
++        const present = matches.filter(match => match.raw);
++        let updated = null, destination = null;
++        if (present.length) {
++            const first = present[0];
++            const merged = normalizeIssue(first.raw, first.group.sprint.pointsField || pointsField);
++            merged.history = present.flatMap(match => [...normalizeIssue(match.raw, match.group.sprint.pointsField || pointsField).history, ...(match.group.sprint.isBacklog ? [] : [match.group.sprint])]);
++            const latest = lastSprint(merged.history);
++            destination = present.find(match => !match.group.sprint.isBacklog && String(match.group.sprint.id) === String(latest?.id)) || present.find(match => match.group.sprint.isBacklog) || present[0];
++            updated = normalizeIssue(destination.raw, destination.group.sprint.pointsField || pointsField);
++            updated.history = merged.history;
++            updated.backlogIds = present.filter(match => match.group.sprint.isBacklog).map(match => String(match.group.sprint.id));
++            const keys = [...new Set([updated.epicKey, ...updated.links.map(link => link.key)].filter(Boolean))];
++            const metadata = new Map(await Promise.all(keys.map(async related => [related, (await readIssue(related)).fields || {}])));
++            const epic = metadata.get(updated.epicKey) || {};
++            updated.stream = typeof epic.customfield_24000 === 'string' ? epic.customfield_24000 : epic.customfield_24000?.value || '';
++            updated.epicTitle = epic.summary || updated.epicTitle;
++            updated.epicType = epic.issuetype?.name || ''; updated.epicTypeIconUrl = epic.issuetype?.iconUrl || '';
++            updated.epicPriority = epic.priority?.name || ''; updated.epicStatus = epic.status?.name || ''; updated.epicCategory = epic.status?.statusCategory?.key || '';
++            updated.epicComponent = (epic.components || []).map(item => item.name).filter(Boolean).join(', ');
++            for (const link of updated.links) {
++                const target = metadata.get(link.key) || {};
++                link.summary = target.summary || link.summary; link.status = target.status?.name || link.status; link.category = target.status?.statusCategory?.key || link.category;
++                link.priority = target.priority?.name || 'Не указан'; link.issueType = target.issuetype?.name || 'Задача'; link.issueTypeIconUrl = target.issuetype?.iconUrl || '';
++                link.component = (target.components || []).map(item=>item.name).filter(Boolean).join(', ') || 'Без компонента';
++                const related = normalizeIssue({key:link.key,fields:target}); link.epicKey = related.epicKey; link.epicTitle = related.epicTitle; link.sprint = lastSprint(related.history);
++                if (related.epicKey) { const extra = (await readIssue(related.epicKey,['summary','status'])).fields || {}; link.epicTitle = extra.summary || link.epicTitle; link.epicStatus = extra.status?.name || ''; link.epicCategory = extra.status?.statusCategory?.key || ''; }
++            }
++            allocate(updated); updated.sprint = destination.group.sprint; updated.lastSprintId = String(destination.group.sprint.id);
++        }
++        const linkedExists = groups.some(group => group.issues.some(issue => issue.links?.some(link => link.key === key)));
++        let linkedData = updated;
++        if (linkedExists && !linkedData) {
++            const linkedRaw = await readIssue(key);
++            if (linkedRaw.key !== key || !linkedRaw.fields) throw new Error('Jira вернула некорректные данные связанной задачи.');
++            linkedData = normalizeIssue(linkedRaw);
++        }
++        if (current !== serial || groups !== state.groups) throw new Error('Выбор спринтов изменился; повторите обновление.');
++        groups.forEach(group => { group.issues = group.issues.filter(issue => issue.key !== key); });
++        if (updated) destination.group.issues.push(updated);
++        if (linkedData) groups.forEach(group => group.issues.forEach(issue => (issue.links || []).forEach(link => {
++            if (link.key !== key) return;
++            Object.assign(link,{summary:linkedData.summary,status:linkedData.status,category:linkedData.category,priority:linkedData.priority,issueType:linkedData.issueType,issueTypeIconUrl:linkedData.issueTypeIconUrl,component:linkedData.component,epicKey:linkedData.epicKey,epicTitle:linkedData.epicTitle,sprint:lastSprint(linkedData.history)});
++        })));
++        return Boolean(updated || linkedExists);
++    }
+     async function write(url, method, body) {
+         const response = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+         if (!response.ok) {
+@@ -4139,7 +4197,7 @@
+         target.issues.push(task);
+         return false;
+     }
+-    return { html, bind, selectTeam, setSelection, loadTasks, loadClosedSprints, setGrouping, setDepth, moveColumn, getLayout: () => layout, openEditor, saveEditor, copyReferences, cancel, resumeSprintMarkers, pauseRecentTimer: stopRecentTimer, resumeRecentTimer, dismissEditor, getState: () => state, planningFields: () => ({ sprint: sprintField, epic: epicField, epicName: epicNameField }), applyPlanningField };
++    return { html, bind, selectTeam, setSelection, loadTasks, loadClosedSprints, setGrouping, setDepth, moveColumn, getLayout: () => layout, openEditor, saveEditor, copyReferences, refreshOne, cancel, resumeSprintMarkers, pauseRecentTimer: stopRecentTimer, resumeRecentTimer, dismissEditor, getState: () => state, planningFields: () => ({ sprint: sprintField, epic: epicField, epicName: epicNameField }), applyPlanningField };
+ })(() => renderStructure(), openSharedFcrmDetails,()=>{sbEpicComboOpen=false;sbCompComboOpen=false;sbIpCompOpenIdx=null;sbIpSprintOpenIdx=null;activeSearchSelectId='';}, renderBadge, getStatusCategoryClass, "3.5.221", jiraPriorityService,jiraGroupingUi,developmentPointColumns,getIssueTypeBadgeHtml,reviewRowClass);
+   const sprintReport = (function createSprintReportDashboard(onRender, model, boards, configuredSprintField, configuredEpicField, renderBadge, isEpicIssueType, people, pointColumns, developmentGrouping = () => ['project', 'epic'], groupingUi, reviewRowClass = () => '') {
+     const state = { board: boards[0].id, sprint: '', sprints: [], report: null, section: 'days', day: '', query: '', limit: 60, rollupOpen: true,
+@@ -4152,6 +4210,7 @@
+     let customGrouping = null;
+     let groupingDraft = null;
+     const pendingTaskUpdates = new Map();
++    const reportInputs = new Map();
+     try {
+         const saved = JSON.parse(localStorage.getItem('ozon-sprint-report-v1') || 'null');
+         if (saved && boards.some(board => board.id === saved.board)) {
+@@ -4413,7 +4472,10 @@
+             data?.forEach((issue) => { epics.set(issue.key, issue.fields || {}); epicCache.set(issue.key, issue.fields || {}); });
+         }
+         signal.throwIfAborted();
+-        return model.build({ sprint, scope, issues: [...issues.values()], sprintField: currentField, pointsField, pointsName, doneIds, epicField, epics });
++        const input = { sprint, scope, issues: [...issues.values()], sprintField: currentField, pointsField, pointsName, doneIds, epicField, epics };
++        const report = model.build(input);
++        reportInputs.set(id, {input, board, fieldList});
++        return report;
+     }
+     async function loadReports(force = false, focusedOnly = false) {
+         cancel();
+@@ -5020,6 +5082,38 @@
+             reports.add(state.report);
+         reports.forEach(report => applyTaskUpdate(report, key, update));
+     }
++    async function refreshOne(key) {
++        if (state.loading) throw new Error('Дождитесь загрузки отчёта.');
++        const entries = [...state.sprintResults.entries()].filter(([id]) => reportInputs.get(id)?.input.issues.some(issue => issue.key === key));
++        if (!entries.length) throw new Error('Исходные данные задачи в отчёте недоступны; обновите отчёт.');
++        const revision = generation, staged = [];
++        for (const [id, entry] of entries) {
++            const saved = reportInputs.get(id), signal = AbortSignal.timeout(20000), input = saved.input;
++            const [raw, native] = await Promise.all([
++                json('/rest/api/2/issue/' + encodeURIComponent(key) + '?fields=' + encodeURIComponent(saved.fieldList) + '&expand=changelog', signal),
++                json('/rest/greenhopper/1.0/rapid/charts/sprintreport?' + new URLSearchParams({rapidViewId:saved.board,sprintId:id}), signal)
++            ]);
++            if (raw.key !== key || !Array.isArray(raw.changelog?.histories) || Number(raw.changelog.startAt || 0) !== 0 || !Number.isFinite(raw.changelog.total) || raw.changelog.total > raw.changelog.histories.length) throw new Error('История задачи доступна не полностью; отчёт не изменён.');
++            const updatedScope = model.nativeScope(native);
++            if (input.scope && !updatedScope) throw new Error('Jira не вернула состав спринта; отчёт не изменён.');
++            let scope = input.scope;
++            if (scope && updatedScope) {
++                scope = {issues:new Map(scope.issues),final:new Map(scope.final),added:new Set(scope.added)};
++                for (const name of ['issues','final']) { if (updatedScope[name].has(key)) scope[name].set(key,updatedScope[name].get(key)); else scope[name].delete(key); }
++                if (updatedScope.added.has(key)) scope.added.add(key); else scope.added.delete(key);
++            }
++            const epics = new Map(input.epics), epicKey = model.epicKeyFor(raw.fields || {}, input.epicField);
++            if (epicKey) { const epic = await json('/rest/api/2/issue/' + encodeURIComponent(epicKey) + '?fields=summary,customfield_24000', signal); epics.set(epicKey,epic.fields || {}); }
++            const updatedInput = {...input,scope,epics,issues:input.issues.map(issue => issue.key === key ? raw : issue)};
++            staged.push({id,entry,saved,updatedInput,report:model.build(updatedInput)});
++        }
++        if (revision !== generation || state.loading) throw new Error('Отчёт изменился; повторите обновление задачи.');
++        for (const item of staged) {
++            reportInputs.set(item.id,{...item.saved,input:item.updatedInput});
++            state.sprintResults.set(item.id,{...item.entry,report:item.report});
++            if (state.sprint === item.id) state.report = item.report;
++        }
++    }
+     function taskKeyCell(key, issueType, summary) {
+         const editor = issueType && !isEpicIssueType(issueType) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface ozon-report-epic-edit" data-report-action="edit-epic" data-key="' + escape(key) + '" aria-label="Изменить эпик ' + escape(key) + '" title="Изменить Epic Link">Эпик <span aria-hidden="true">▾</span></button>' : '';
+         return '<td><div class="ozon-report-task-key ozon-report-tree-line">' + issueLink(key, summary) + (groupingUi?.themeButton(key) || '') + editor + '</div></td>';
+@@ -5625,7 +5719,7 @@
+             }
+         });
+     }
+-    return { html, bind, open, cancel, updateTask, getState: () => state };
++    return { html, bind, open, cancel, updateTask, refreshOne, getState: () => state };
+ })(() => { if (activeDashboardView === 'report') renderStructure(); }, (function createSprintReportModel() {
+     const emptyMetrics = () => ({ planned: 0, initialRemaining: 0, added: 0, removed: 0, estimateDelta: 0, estimatedTasks: 0, burned: 0, completedPoints: 0, remaining: 0, unestimated: 0, completedUnestimated: 0, remainingUnestimated: 0, completed: 0, plannedCompleted: 0, plannedCompletedPoints: 0, carry: 0, plannedTasks: 0, addedTasks: 0, removedTasks: 0, remainingTasks: 0 });
+     const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' });
+@@ -10252,14 +10346,6 @@
+     return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 13 4-4M8 16l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0M16 8l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(1 1) scale(.85)"/><path d="m19 2 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/></svg>';
+   }
+ 
+-  function renderMissingCustomerIndicator(task) {
+-    if (/^(ошибка|bug)$/i.test(String(task.issueTypeName || '').trim())) return '';
+-    const customer = task.customer || {};
+-    const name = String(customer.name || '').trim().toLowerCase();
+-    if (customer.login || (name && !['не указан', 'не назначен', '—', '-', 'unknown', 'unassigned'].includes(name))) return '';
+-    return '<span class="ozon-ext-delivery-indicator" role="img" aria-label="Нет заказчика" title="Не указан Заказчик/Owner" style="color:#D92D20;background:#FFF0EE;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 10-4M18 12v5M18 21h.01"/></svg></span>';
+-  }
+-
+   function renderDeliveryIndicators(task) {
+     const links = (task.inProjectLinks || []).filter(link => !isCanceledStatus(link.status));
+     return '<span class="ozon-ext-delivery-indicators">' + [
+@@ -14660,7 +14746,6 @@
+             ${hasNoAssignee ? getMissingAssigneeWarnSvg() : ''}
+             <span style="overflow:hidden;text-overflow:ellipsis;color:#071026;font-weight:500;font-size:11.5px;flex:1;min-width:0;">${escapeHtml(task.summary)}</span>
+             ${renderDeliveryIndicators(task)}
+-            ${renderMissingCustomerIndicator(task)}
+             <button type="button" class="ozon-ext-inner-ctrl ozon-ext-open-sb-btn" data-action="open-sidebar" data-details-trigger aria-expanded="false" data-key="${escapeHtml(task.key)}" title="Открыть детали задачи ${escapeHtml(task.key)} в боковой панели справа">
+               Детали
+             </button>
+@@ -15842,6 +15927,63 @@
+     anchor.setAttribute('rel', Array.from(rel).join(' '));
+   }
+ 
++  const singleIssueRefreshes = new Set();
++  async function refreshListIssue(key, view) {
++    if (singleIssueRefreshes.size) return;
++    singleIssueRefreshes.add(key);
++    const revision = taskEditRevision;
++    renderStructure();
++    try {
++      if (view === 'development') {
++        const present = await developmentDashboard.refreshOne(key);
++        showSaveToast(present ? '✓ Задача ' + key + ' обновлена из Jira' : 'Задача ' + key + ' больше не входит в выбранные спринты');
++      } else if (view === 'report') {
++        await sprintReport.refreshOne(key);
++        showSaveToast('✓ Данные задачи и показатели отчёта обновлены');
++      } else {
++        await discoverJiraIssueFields();
++        const response = await fetch('/rest/api/2/issue/' + encodeURIComponent(key) + '?fields=' + getBoardFieldsParam(), {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:AbortSignal.timeout(20000)});
++        if (!response.ok) throw new Error('Jira ответила HTTP ' + response.status);
++        const raw = await response.json();
++        if (raw.key !== key || !raw.fields) throw new Error('Jira вернула некорректные данные задачи.');
++        const [fresh] = await normalizeAndEnrichJiraIssues([raw],true);
++        if (!fresh) throw new Error('Не удалось обработать задачу.');
++        if (taskEditRevision !== revision) throw new Error('Данные менялись во время загрузки; повторите обновление.');
++        clearTaskOverride(key,revision);
++        const linkedFields = ['summary','status','issueTypeName','issueTypeIconUrl','priority','storyPoints','component','sprint','epicKey','epicName','assignee','author','createdAt','createdTimestamp'];
++        tasks = tasks.map(task => {
++          if (task.key === key) return {...task,...fresh};
++          const updateLinks = links => Array.isArray(links) ? links.map(link => {
++            if (link.key !== key) return link;
++            const next = {...link}; linkedFields.forEach(field => { if (Object.hasOwn(fresh,field)) next[field] = fresh[field]; });
++            return next;
++          }) : links;
++          return {...task,projectTaskLinks:updateLinks(task.projectTaskLinks),inProjectLinks:updateLinks(task.inProjectLinks),otherLinks:updateLinks(task.otherLinks)};
++        });
++        if (Array.isArray(raw.fields.issuelinks)) await syncStrategyLinks(raw);
++        else syncStrategyIssue(raw);
++        showSaveToast('✓ Задача ' + key + ' обновлена из Jira');
++      }
++    } catch (error) { showSaveToast('Не удалось обновить ' + key + ': ' + (error?.message || 'ошибка Jira.')); }
++    finally { singleIssueRefreshes.delete(key); renderStructure(); }
++  }
++  function decorateSingleIssueRefresh(root) {
++    const selector = activeDashboardView === 'product' ? '.ozon-ext-task-cell .ozon-ext-cell-singleline' : activeDashboardView === 'strategy' ? '.ozon-strategy-task-line' : activeDashboardView === 'development' ? '.ozon-dev-task-key' : activeDashboardView === 'report' ? '.ozon-report-task-key' : '';
++    if (!selector) return;
++    root.querySelectorAll(selector).forEach(cell => {
++      const anchor = cell.querySelector('a[href*="/browse/"]');
++      const key = /\/browse\/([A-Z][A-Z0-9_]*-\d+)/i.exec(anchor?.getAttribute('href') || '')?.[1]?.toUpperCase();
++      if (!key || cell.querySelector('[data-refresh-single-issue]')) return;
++      const button = document.createElement('button'); button.type = 'button'; button.className = 'ozon-ext-inner-ctrl ozon-ext-btn ozon-ext-btn-surface';
++      button.dataset.refreshSingleIssue = key; button.title = 'Обновить данные ' + key + ' из Jira'; button.setAttribute('aria-label', button.title);
++      button.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:2px';
++      button.innerHTML = singleIssueRefreshes.has(key) ? '<span class="ozon-ext-spinner" aria-hidden="true"></span>' : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/></svg>';
++      button.disabled = singleIssueRefreshes.size > 0;
++      const view = activeDashboardView;
++      button.addEventListener('click', event => {event.preventDefault();event.stopPropagation();void refreshListIssue(key,view);});
++      anchor.insertAdjacentElement('afterend',button);
++    });
++  }
+   function decorateIssueCopyButtons(root) {
+     root.querySelectorAll('a[href]').forEach(prepareNavigationLink);
+     root.querySelectorAll('.ozon-ext-search-select-trigger span,.ozon-ext-cell-combo-trigger span,#ozon-sb-comp-trigger span,#ozon-sb-epic-trigger span').forEach(span => {
+@@ -16661,6 +16803,7 @@
+       bindDashboardNavigation(root);
+       sprintReport.bind(root);
+       decorateIssueCopyButtons(root);
++      decorateSingleIssueRefresh(root);
+       const scroll = root.querySelector('.ozon-report-scroll');
+       const tree = root.querySelector('.ozon-report-tree-wrap');
+       const rollup = root.querySelector('.ozon-report-rollup-wrap');
+@@ -16700,6 +16843,7 @@
+       strategicDashboard.bind(root);
+       taskDetailsSidebar.bind(root);
+       decorateIssueCopyButtons(root);
++      decorateSingleIssueRefresh(root);
+       restoreAllScrollPositions(sidebarScroll);
+       positionSidebarPickers(root);
+       const nextScroll = root.querySelector('.ozon-strategy-scroll');
+@@ -16727,6 +16871,7 @@
+       developmentDashboard.bind(root);
+       taskDetailsSidebar.bind(root);
+       decorateIssueCopyButtons(root);
++      decorateSingleIssueRefresh(root);
+       const updatedScroll = root.querySelector('.ozon-dev-table-scroll');
+       if (updatedScroll) { updatedScroll.scrollTop = scrollTop; updatedScroll.scrollLeft = scrollLeft; }
+       restoreAllScrollPositions(sidebarScroll);
+@@ -16954,6 +17099,7 @@
+     if (settings) settings.scrollTop = settingsScroll;
+ 
+     decorateIssueCopyButtons(root);
++    decorateSingleIssueRefresh(root);
+     animateDashboardSurfaces(root);
+     bindStructureEvents(root);
+     bindDashboardNavigation(root);
