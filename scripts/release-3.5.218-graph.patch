@@ -1,0 +1,149 @@
+--- content.js
++++ content.js
+@@ -4467,7 +4467,7 @@
+                 const cumulativeCompleted = day.scope - day.remaining;
+                 const completed = cumulativeCompleted - previousCompleted;
+                 previousCompleted = cumulativeCompleted;
+-                return { completed, cumulativeCompleted };
++                return { completed, cumulativeCompleted, split: day.completedSplit };
+             });
+             return { ...view, burnByDay };
+         });
+@@ -4515,12 +4515,18 @@
+         }).join('');
+         const selected = report.days.findIndex(day => day.date === state.day) + 1;
+         const barWidth = Math.min(22, daySpacing * .65);
+-        const bars = burnByDay.map(({ cumulativeCompleted }, index) => {
+-            if (cumulativeCompleted <= 0)
+-                return '';
+-            const day = index + 1;
+-            const barTop = y(Math.max(0, cumulativeCompleted));
+-            return '<rect class="ozon-report-burn-bar' + (day === selected ? ' is-selected' : '') + '" data-report-burn-day="' + escape(report.days[index].date) + '" x="' + (x(day) - barWidth / 2) + '" y="' + barTop + '" width="' + barWidth + '" height="' + (axisY - barTop) + '" rx="1"/>';
++        const bars = burnByDay.map(({ cumulativeCompleted, split }, index) => {
++            if (cumulativeCompleted <= 0) return '';
++            const day = index + 1, left = x(day) - barWidth / 2;
++            const chosen = split || {unknown: cumulativeCompleted};
++            let bottom = 0;
++            return ['planned', 'added', 'unknown'].map(part => {
++                const value = Math.max(0, chosen[part] || 0);
++                if (!value) return '';
++                const barTop = y(bottom + value), height = y(bottom) - barTop;
++                bottom += value;
++                return '<rect class="ozon-report-burn-bar ozon-report-burn-' + part + (day === selected ? ' is-selected' : '') + '" data-report-burn-day="' + escape(report.days[index].date) + '" data-report-burn-origin="' + part + '" x="' + left + '" y="' + barTop + '" width="' + barWidth + '" height="' + height + '"/>';
++            }).join('');
+         }).join('');
+         let previousDeltaRight = -Infinity;
+         const deltas = burnByDay.map(({ completed, cumulativeCompleted }, index) => {
+@@ -4567,7 +4573,7 @@
+             return '<circle class="ozon-report-scope-dot" cx="' + x(index) + '" cy="' + y(scope) + '" r="' + radius + '"/>' +
+                 '<circle class="ozon-report-remaining-dot" cx="' + x(index) + '" cy="' + y(remaining) + '" r="' + radius + '"/>';
+         }).join('');
+-        return '<div class="ozon-report-graph" data-report-chart><svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + escape((key ? key + '. ' : '') + 'Объём, остаток и завершённые SP на конец дня. Наведите курсор для просмотра значений или выберите дату над графиком.') + '"><g class="ozon-report-grid">' + gridY + gridX + '</g>' + bars +
++        return '<div class="ozon-report-graph" data-report-chart><svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + escape((key ? key + '. ' : '') + 'Объём, остаток и завершённые SP на конец дня: из плана, добавленные и с неизвестным происхождением. Наведите курсор для просмотра значений или выберите дату над графиком.') + '"><g class="ozon-report-grid">' + gridY + gridX + '</g>' + bars +
+             '<path class="ozon-report-axis" d="M' + left + ',' + top + ' V' + axisY + ' H' + (width - right) + '"/><text class="ozon-report-axis-title" x="' + left + '" y="16">' + escape(report.pointsName) + '</text><text class="ozon-report-axis-title" x="' + ((left + width - right) / 2) + '" y="' + (height - 4) + '" text-anchor="middle">День спринта · МСК</text>' +
+             (selected ? '<line class="ozon-report-line-selected" x1="' + x(selected) + '" x2="' + x(selected) + '" y1="' + top + '" y2="' + axisY + '"/>' : '') +
+             '<polyline class="ozon-report-line-scope" points="' + path('scope') + '"/><polyline class="ozon-report-line-remaining" points="' + path('remaining') + '"/>' + dots + pointLabels + deltas +
+@@ -4581,7 +4587,7 @@
+         const mode = scale.canSplit ? '<div class="ozon-report-chart-modes" role="group" aria-label="Графики">' +
+             [['total', 'Общий график'], ['projects', 'По проектам']].map(([id, label]) => '<button type="button" class="ozon-ext-btn ' + (id === state.chartMode ? '' : 'ozon-ext-btn-surface') + '" data-report-chart-mode="' + id + '" aria-pressed="' + (id === state.chartMode) + '">' + label + '</button>').join('') + '</div>' : '';
+         const plots = scale.views.map(view => '<div class="ozon-report-chart' + (scale.split ? ' is-project' : '') + '">' + (scale.split ? '<h3>' + escape(view.key) + '</h3>' : '') + chart(view, scale) + '</div>').join('');
+-        return '<div class="ozon-report-chart-toolbar">' + mode + '<div class="ozon-report-legend"><span>Незавершённые задачи</span><span>Все задачи в спринте</span><span class="ozon-report-burn-legend">Завершено на конец дня</span>' +
++        return '<style>#ozon-structure-root .ozon-report-burn-planned{fill:#55b88b}#ozon-structure-root .ozon-report-burn-added{fill:#b9e8ca}#ozon-structure-root .ozon-report-burn-unknown{fill:#94a3b8}#ozon-structure-root .ozon-report-legend .ozon-report-origin-planned:before{background:#55b88b}#ozon-structure-root .ozon-report-legend .ozon-report-origin-added:before{background:#b9e8ca}#ozon-structure-root .ozon-report-legend .ozon-report-origin-unknown:before{background:#94a3b8}</style><div class="ozon-report-chart-toolbar">' + mode + '<div class="ozon-report-legend"><span>Незавершённые задачи</span><span>Все задачи в спринте</span><span class="ozon-report-burn-legend ozon-report-origin-planned">Завершено из плана</span><span class="ozon-report-burn-legend ozon-report-origin-added">Завершено из добавленных</span><span class="ozon-report-burn-legend ozon-report-origin-unknown">Происхождение неизвестно</span>' +
+             (scale.split && scale.views.length > 1 ? '<small>Общая шкала SP</small>' : '') + '</div></div>' +
+             (scale.split && scale.views.length > 1 ? '<div class="ozon-report-project-charts">' + plots + '</div>' : plots);
+     }
+@@ -4628,7 +4634,10 @@
+                 values[1].textContent = 'Незавершённые задачи: ' + metric(report, rest);
+                 values[2].textContent = 'Все задачи в спринте: ' + metric(report, volume);
+                 values[3].textContent = 'Завершено: ' + metric(report, burn?.cumulativeCompleted ?? (m.planned - m.initialRemaining)) + (burn ? ' (изменение за день: ' + metric(report, burn.completed, true) + ')' : '');
+-                values[4].textContent = '';
++                const split = day ? day.completedSplit : report.initialSplit;
++                const sum = split && split.planned + split.added + split.unknown;
++                const valid = split && Object.values(split).every(value => Number.isFinite(value) && value >= -0.000001) && Math.abs(sum - (volume-rest)) < 0.000001;
++                values[4].textContent = valid ? 'Из плана: ' + metric(report, split.planned) + ' · Добавлено: ' + metric(report, split.added) + (split.unknown ? ' · Неизвестно: ' + metric(report, split.unknown) : '') : 'Происхождение завершённых SP не определено';
+             }
+             tip.hidden = false;
+             hover.setAttribute('visibility', 'visible');
+@@ -4819,7 +4828,7 @@
+             (changes.length ? treeTable(grouped.html, 'Что изменилось', report.pointsField ? 'Работа по статусам' : '', true) + more(grouped.visibleCount) :
+                 '<p class="ozon-report-empty">' + (filter.id === 'all' ? 'В этот день изменений не было.' : 'В этот день нет событий выбранного типа.') + '</p>') + '</section>';
+         return '<section class="ozon-report-panel"><h2>Ход спринта</h2>' + plots + journal +
+-            (plots ? '<details class="ozon-report-method"><summary>Как читать график</summary><p>Точки показывают состояние на конец дня по МСК. Последняя точка показывает состояние ' + (report.closed ? 'на момент закрытия' : 'на момент обновления') + '. Столбцы показывают SP завершённых задач в составе спринта: все задачи за вычетом незавершённых. Подпись показывает изменение за день относительно предыдущего состояния, включая добавление и исключение задач, изменение оценок и переоткрытие. «Готово» означает последнюю колонку доски.</p></details>' : '') + '</section>';
++            (plots ? '<details class="ozon-report-method"><summary>Как читать график</summary><p>Точки показывают состояние на конец дня по МСК. Последняя точка показывает состояние ' + (report.closed ? 'на момент закрытия' : 'на момент обновления') + '. Столбцы показывают SP завершённых задач в составе спринта: из начального плана, добавленные после старта и с неизвестным происхождением. Если данные противоречивы, весь столбец показан как неизвестный. Подпись показывает изменение за день относительно предыдущего состояния, включая добавление и исключение задач, изменение оценок и переоткрытие. «Готово» означает последнюю колонку доски.</p></details>' : '') + '</section>';
+     }
+     const more = (total) => total > state.limit ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-report-more>Показать ещё ' + Math.min(60, total - state.limit) + '</button>' : '';
+     function taskList(report) {
+@@ -5553,7 +5562,7 @@
+             const row = { key, project, stream, components: asArray(fields.components).map(component => String(component?.name || '')).filter(Boolean), issueType: String(fields.issuetype?.name || ''), epicKey, epicTitle: String(epic?.summary || fields.epic?.summary || fields.epic?.name || fields.parent?.fields?.summary || ''),
+                 assignee: current.assignee,
+                 assigneeName: Object.hasOwn(fields, 'assignee') ? String(fields.assignee?.displayName || fields.assignee?.name || fields.assignee?.key || '') : undefined,
+-                summary: fields.summary || fallback?.summary || key, started, startPoints: startSnapshot.points, startStatus: startSnapshot.status.name,
++                summary: fields.summary || fallback?.summary || key, started, startPoints: startSnapshot.points, startStatus: startSnapshot.status.name, startDone: isDone(startSnapshot.status), origin: completeHistory ? (started ? 'planned' : 'added') : 'unknown',
+                 endPoints: snapshot.points, endStatus: snapshot.status.name, memberAtEnd, doneAtEnd, added, removed, addedPoints, removedPoints, estimateDelta, completeHistory,
+                 addedDates: issueEvents.filter(change => change.added).map(change => dayOf(change.at)),
+                 removedDates: issueEvents.filter(change => change.removed).map(change => dayOf(change.at)),
+@@ -5613,7 +5622,11 @@
+         for (let tick = Date.parse(dayOf(start) + 'T00:00:00Z'), last = Date.parse(dayOf(end) + 'T00:00:00Z'); tick <= last; tick += 86400000) {
+             dates.push(new Date(tick).toISOString().slice(0, 10));
+         }
+-        const series = (items, totals) => {
++        const initialSplit = rows => rows.reduce((parts, row) => {
++            if (row.started && row.startDone) parts[row.origin] += score(row.startPoints);
++            return parts;
++        }, {planned: 0, added: 0, unknown: 0});
++        const series = (items, totals, sourceRows) => {
+             items.sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
+             const byDay = new Map();
+             for (const event of items) {
+@@ -5623,6 +5636,8 @@
+                 byDay.get(date).push(event);
+             }
+             let scopePoints = totals.planned, remaining = totals.initialRemaining;
++            const origins = new Map(sourceRows.map(row => [row.key, row.origin]));
++            const parts = initialSplit(sourceRows);
+             return dates.map(date => {
+                 const changes = byDay.get(date) || [];
+                 let burned = 0;
+@@ -5631,8 +5646,15 @@
+                     scopePoints += (after.member ? score(after.points) : 0) - (before.member ? score(before.points) : 0);
+                     remaining += (after.member && !isDone(after.status) ? score(after.points) : 0) - (before.member && !isDone(before.status) ? score(before.points) : 0);
+                     burned += change.burned;
++                    const donePoints = state => state.member && isDone(state.status) ? score(state.points) : 0;
++                    const origin = origins.get(change.key) || 'unknown';
++                    parts[origin] += donePoints(after) - donePoints(before);
+                 });
+-                return { date, changes, remaining: Math.max(0, remaining), scope: Math.max(0, scopePoints), burned };
++                const safeScope = Math.max(0, scopePoints), safeRemaining = Math.max(0, remaining);
++                const sum = parts.planned + parts.added + parts.unknown;
++                const valid = Object.values(parts).every(value => Number.isFinite(value) && value >= -0.000001) && Math.abs(sum - (safeScope - safeRemaining)) < 0.000001;
++                return { date, changes, remaining: safeRemaining, scope: safeScope, burned,
++                    completedSplit: valid ? {...parts} : null };
+             });
+         };
+         rows.sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
+@@ -5643,15 +5665,19 @@
+             const compare = (a, b) => Math.abs(b.points - a.points) > 0.000001 ? b.points - a.points : b.tasks - a.tasks;
+             const ranked = [...performers.values()].sort((a, b) => compare(a, b) || a.name.localeCompare(b.name, 'ru'));
+             const leaders = ranked.filter(person => compare(person, ranked[0]) === 0);
+-            return [key, { ...detail, days: series(detail.events, detail.metrics), leaders }];
++            return [key, { ...detail, initialSplit: initialSplit(detail.rows), days: series(detail.events, detail.metrics, detail.rows), leaders }];
+         }));
+-        const days = series(events, metrics);
+-        if (pointsField && [...byProject.values()].some(({ metrics: m, days }) => {
++        const days = series(events, metrics, rows);
++        if (pointsField && [...byProject.values()].map(({ metrics: m, days }) => {
+             const final = days.at(-1);
+-            return Math.abs(final.scope - m.completedPoints - m.remaining) > 0.001 || Math.abs(final.remaining - m.remaining) > 0.001;
+-        }))
++            const mismatch = Math.abs(final.scope - m.completedPoints - m.remaining) > 0.001 || Math.abs(final.remaining - m.remaining) > 0.001;
++            if (mismatch) final.completedSplit = null;
++            return mismatch;
++        }).some(Boolean)) {
++            days.at(-1).completedSplit = null;
+             warnings.add('График истории и итоговый состав Jira расходятся. Сводка «Завершили» и «Не завершили» использует итоговый состав.');
+-        return { start, end, closed: closed(sprint), rows, events, days, metrics, byProject, pointsField, pointsName, partialHistoryWarning, warnings: [...warnings] };
++        }
++        return { start, end, closed: closed(sprint), rows, events, days, metrics, initialSplit: initialSplit(rows), byProject, pointsField, pointsName, partialHistoryWarning, warnings: [...warnings] };
+     }
+     return { nativeScope, build, epicKeyFor, streamName, avatarFor, emptyMetrics };
+ })(),

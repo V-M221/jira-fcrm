@@ -1,0 +1,57 @@
+--- a/content.js
++++ b/content.js
+@@ -2355 +2355 @@
+-        menu: '', epicFilter: '', streamFilter: '', projectFilter: '', filterQuery: '',
++        menu: '', epicFilter: '', streamFilter: '', projectFilter: '', filterQuery: '', withoutFcrm: false,
+@@ -2632,2 +2632,7 @@
+-            links: (fields.issuelinks || []).flatMap((link) => {
+-                const target = link.outwardIssue || link.inwardIssue;
++            linksKnown: Array.isArray(fields.issuelinks) && fields.issuelinks.every(link => {
++                const target = link?.inwardIssue || link?.outwardIssue;
++                const description = link?.inwardIssue ? link?.type?.inward : link?.type?.outward;
++                return !!target?.key && typeof description === 'string' && !!description.trim();
++            }),
++            links: (Array.isArray(fields.issuelinks) ? fields.issuelinks : []).flatMap((link) => {
++                const target = link?.outwardIssue || link?.inwardIssue;
+@@ -2637 +2642,3 @@
+-                return [{ key: target.key, summary: target.fields?.summary || target.key, status: target.fields?.status?.name || 'Статус недоступен', category: target.fields?.status?.statusCategory?.key || '', projectTask: /задача проекта|project task/i.test([type.name, type.inward, type.outward].join(' ')) }];
++                const description = link.inwardIssue ? type.inward : type.outward;
++                const fcrmProjectTask = /^FCRM-\d+$/i.test(target.key) && typeof description === 'string' && /^(задача проекта|project task)$/i.test(description.trim());
++                return [{ fcrmProjectTask, key: target.key, summary: target.fields?.summary || target.key, status: target.fields?.status?.name || 'Статус недоступен', category: target.fields?.status?.statusCategory?.key || '', projectTask: /задача проекта|project task/i.test([type.name, type.inward, type.outward].join(' ')) }];
+@@ -2871 +2878 @@
+-            (!state.streamFilter || (state.streamFilter === '__none' ? !issue.stream : issue.stream === state.streamFilter)));
++            (!state.streamFilter || (state.streamFilter === '__none' ? !issue.stream : issue.stream === state.streamFilter)) && (!state.withoutFcrm || (issue.linksKnown && !issue.links.some(link => link.fcrmProjectTask))));
+@@ -3024,0 +3032 @@
++        const unknownLinks = [...new Set(all.filter(issue => (!state.projectFilter || issue.project === state.projectFilter) && (!state.epicFilter || (state.epicFilter === '__none' ? !issue.epicKey : issue.epicKey === state.epicFilter)) && (!state.streamFilter || (state.streamFilter === '__none' ? !issue.stream : issue.stream === state.streamFilter)) && !issue.linksKnown && !issue.links.some(link => link.fcrmProjectTask)).map(issue => issue.key))];
+@@ -3026 +3034 @@
+-            return filterControl('project', 'Проект', projectOptions, state.projectFilter) + filterControl('epic', 'Эпик', epicOptions, state.epicFilter) + filterControl('stream', 'Стрим', streamOptions, state.streamFilter);
++            return filterControl('project', 'Проект', projectOptions, state.projectFilter) + filterControl('epic', 'Эпик', epicOptions, state.epicFilter) + filterControl('stream', 'Стрим', streamOptions, state.streamFilter) + '<button type="button" class="ozon-ext-btn ' + (state.withoutFcrm ? '' : 'ozon-ext-btn-surface') + '" data-dev-action="toggle-without-fcrm" aria-pressed="' + state.withoutFcrm + '" title="Задачи без прямой связи «Задача проекта» с FCRM">Без связи с FCRM</button>' + (state.withoutFcrm && unknownLinks.length ? '<span role="status" class="ozon-dev-menu-hint">Не проверены связи: ' + unknownLinks.length + '</span>' : '') + (state.epicFilter || state.streamFilter || state.projectFilter || state.withoutFcrm ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="clear-filters">Сбросить фильтры</button>' : '');
+@@ -3028 +3036 @@
+-            (state.epicFilter || state.streamFilter || state.projectFilter ? '<button class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="clear-filters">Сбросить фильтры</button>' : '');
++            (state.epicFilter || state.streamFilter || state.projectFilter || state.withoutFcrm ? '<button class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="clear-filters">Сбросить фильтры</button>' : '');
+@@ -3281,6 +3289,9 @@
+-                source.links = fresh.links.map((link) => {
+-                    const known = source.links.find((old) => old.key === link.key);
+-                    if (link.key !== option.value)
+-                        return { ...link, ...known };
+-                    const fields = option.raw?.fields || {};
+-                    return { ...link, summary: fields.summary || link.summary, status: fields.status?.name || link.status, category: fields.status?.statusCategory?.key || link.category, priority: fields.priority?.name || 'Не указан', issueType: fields.issuetype?.name || 'Задача', issueTypeIconUrl: fields.issuetype?.iconUrl || '', sprint: lastSprint(fields[sprintField] || []) };
++                allIssues().filter(issue => issue.key === editor.key).forEach(issue => {
++                    issue.linksKnown = fresh.linksKnown;
++                    issue.links = fresh.links.map((link) => {
++                        const known = issue.links.find((old) => old.key === link.key);
++                        if (link.key !== option.value)
++                            return { ...link, ...known, fcrmProjectTask: link.fcrmProjectTask };
++                        const fields = option.raw?.fields || {};
++                        return { ...link, summary: fields.summary || link.summary, status: fields.status?.name || link.status, category: fields.status?.statusCategory?.key || link.category, priority: fields.priority?.name || 'Не указан', issueType: fields.issuetype?.name || 'Задача', issueTypeIconUrl: fields.issuetype?.iconUrl || '', sprint: lastSprint(fields[sprintField] || []) };
++                    });
+@@ -3340 +3351 @@
+-                const updated = { ...previous, ...normalizeIssue(raw, estimateField), links: previous.links };
++                const updated = { ...previous, ...normalizeIssue(raw, estimateField), links: previous.links, linksKnown: previous.linksKnown };
+@@ -3643,0 +3655,4 @@
++            if (action === 'toggle-without-fcrm') {
++                state.withoutFcrm = !state.withoutFcrm;
++                state.menu = '';
++            }
+@@ -3644,0 +3660 @@
++                state.withoutFcrm = false;
