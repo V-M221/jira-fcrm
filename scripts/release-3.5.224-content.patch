@@ -1,0 +1,71 @@
+--- content.js
++++ content.js
+@@ -157,6 +157,7 @@
+       styleEl.textContent += "\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic td[data-column=\"title\"] {height:auto;padding-top:3px;padding-bottom:3px;white-space:normal}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-title {display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;max-width:100%}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-name {display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta {display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:0;max-width:100%;white-space:normal}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta .ozon-dev-stream-edit {max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}\n#ozon-structure-root .ozon-dev-table .ozon-dev-stream-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary {display:flex;align-items:center;gap:3px;flex:1 1 50px;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary .ozon-ext-status-summary {min-width:0;overflow:hidden;text-overflow:ellipsis;margin-left:2px}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-status {display:block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-status .ozon-ext-badge {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}\n#ozon-structure-root .ozon-dev-table [data-dev-tooltip]:focus-visible {outline:2px solid var(--ozon-fcrm-focus,#005bff);outline-offset:-2px}\n#ozon-dev-full-tooltip {position:fixed;z-index:2147483640;max-width:min(360px,calc(100vw - 16px));max-height:40vh;overflow:auto;white-space:normal;overflow-wrap:anywhere;pointer-events:none;padding:7px 10px;border:1px solid var(--ozon-fcrm-border,#b8c5d6);border-radius:7px;background:var(--ozon-fcrm-surface,#fff);color:var(--ozon-fcrm-text,#071026);box-shadow:0 4px 16px #07102633;font:500 12px/1.4 Arial,sans-serif}\nhtml[data-ozon-fcrm-theme=\"dark\"] #ozon-dev-full-tooltip {background:#202d42;color:#f1f5f9;border-color:#51637d}\n#ozon-dev-full-tooltip[hidden] {display:none!important}\n";
+       styleEl.textContent += "\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic td[data-column=\"title\"] {height:29px;padding-top:0;padding-bottom:0;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-title {display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;max-width:100%;height:28px}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-name {display:block;flex:1 1 0%;width:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta {display:flex;flex:0 0 auto;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;max-width:65%;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta .ozon-dev-stream-edit {flex:0 1 auto;min-width:0;max-width:110px;overflow:hidden;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary {display:inline-flex;flex:0 0 auto;justify-content:center;align-items:center;min-width:20px;max-width:none;padding:1px 4px;overflow:hidden;border-radius:4px;background:var(--ozon-fcrm-raised,#eef2f6);color:var(--ozon-fcrm-muted,#52647d);font-size:10px;font-weight:400;line-height:16px;white-space:nowrap}\n";
+       styleEl.textContent += "\n#ozon-structure-root .ozon-sb-check-field {display:flex;align-items:center;gap:6px;min-width:0;}\n#ozon-structure-root .ozon-sb-check-field #ozon-sb-comp-trigger {flex:1;min-width:0;}\n#ozon-structure-root .ozon-sb-check {position:relative;display:inline-flex;flex:0 0 auto;align-self:center;vertical-align:middle;}\n#ozon-structure-root .ozon-sb-check-button {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:24px;height:24px;padding:0;border:0;border-radius:50%;font:700 14px/1 var(--ozon-font-sans);cursor:pointer;color:var(--ozon-fcrm-muted,#64748b);background:var(--ozon-fcrm-raised,#eef2f6);}\n#ozon-structure-root .ozon-sb-check-button:focus-visible {outline:2px solid var(--ozon-fcrm-focus,#005bff);outline-offset:2px;}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"success\"] .ozon-sb-check-button {color:var(--ozon-fcrm-success-text,#176439);background:var(--ozon-fcrm-success-surface,#dcf5e5);}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"warning\"] .ozon-sb-check-button {color:#8a5100;background:#fff0db;}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"unavailable\"] .ozon-sb-check-button {color:#7b4250;background:#f8e9ed;}\n#ozon-structure-root .ozon-sb-check-button[aria-disabled=\"true\"] {cursor:default;}\n#ozon-structure-root .ozon-sb-check-tooltip {display:none;position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:10030;width:max-content;max-width:min(300px,calc(100vw - 32px));box-sizing:border-box;padding:8px 10px;border:1px solid var(--ozon-fcrm-border,#dbe4f0);border-radius:8px;background:var(--ozon-fcrm-surface,#fff);color:var(--ozon-fcrm-text,#18253b);box-shadow:0 4px 12px rgb(15 23 42 / 14%);font:400 11px/1.4 var(--ozon-font-sans);white-space:normal;overflow-wrap:anywhere;}\n#ozon-structure-root .ozon-sb-check-button:not([data-tooltip-dismissed]):is(:hover,:focus-visible) + .ozon-sb-check-tooltip,#ozon-structure-root .ozon-sb-check-tooltip:hover {display:block;}\n";
++      styleEl.textContent += "\n#ozon-structure-root .ozon-sb-theme-attribute {align-items:center;}\n";
+       document.head.appendChild(styleEl);
+     }
+   }
+@@ -6153,13 +6154,45 @@
+     return {items,complete};
+   }
+ 
++  async function loadActiveAdviceComponents(input, isCurrent) {
++    const components = await loadIssueCreateComponents('FCRM',true);
++    const active = new Map(), unresolved = [];
++    for (const component of components) {
++      if (!component?.id || !component.name || component.deleted === true || component.archived === true) continue;
++      if (component.archived === false) active.set(String(component.id),component);
++      else unresolved.push(component);
++    }
++    const currentId = String(input?.componentId || '');
++    unresolved.sort((a,b) => Number(String(b.id) === currentId) - Number(String(a.id) === currentId));
++    const queue = unresolved.slice(0,120), results = new Map();
++    async function worker() {
++      while (queue.length && (!isCurrent || isCurrent())) {
++        const component = queue.shift(), id = String(component.id);
++        try {
++          const response = await fetch('/rest/api/2/component/' + encodeURIComponent(id), {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:AbortSignal.timeout(6000)});
++          if (!response.ok) continue;
++          const detail = await response.json();
++          if (String(detail?.id || '') !== id || typeof detail.archived !== 'boolean') continue;
++          results.set(id,detail);
++          if (detail.archived === false && detail.deleted !== true) active.set(id,{...component,...detail});
++        } catch (_) { /* Unknown archive status must never be treated as active. */ }
++      }
++    }
++    await Promise.all(Array.from({length:Math.min(6,queue.length)}, worker));
++    const incomplete = unresolved.some(component => !results.has(String(component.id)));
++    const ordered = components.map(component => active.get(String(component.id))).filter(Boolean);
++    return {components:ordered,coverage:incomplete ? 'partial' : 'checked'};
++  }
++
+   async function fetchDraftAdvice(operation, input, componentName = "", isCurrent) {
+     const unavailable = {state:'unavailable',checked:0,items:[],reason:'Не удалось завершить проверку DeepSeek.'};
+     let catalog = {};
+     try {
+       if (operation === 'component') {
+-        const components = await loadIssueCreateComponents('FCRM',true);
+-        catalog = {components:components.map(({id,name})=>({id:String(id),name})),catalogCoverage:'checked'};
++        const activeCatalog = await loadActiveAdviceComponents(input,isCurrent);
++        if (!activeCatalog.components.length && activeCatalog.coverage === 'partial')
++          return {...unavailable,reason:'Не удалось определить активные компоненты Jira. Повторите проверку.'};
++        catalog = {components:activeCatalog.components.map(({id,name})=>({id:String(id),name})),catalogCoverage:activeCatalog.coverage};
+       } else if (operation === 'theme') {
+         const themeLimit = 40;
+         const general = fetchThemePage('', '', themeLimit);
+@@ -6183,6 +6216,12 @@
+         componentId:input.componentId,componentName,themeKey:input.themeKey,sourceIssueKeys:input.sourceIssueKeys || [input.sourceIssueKey].filter(Boolean),
+         selectedIssueLinks:input.issueLinks,...catalog},175_000);
+       if (!response?.ok || !['checked','partial','unavailable'].includes(response.state) || !Array.isArray(response.items)) return unavailable;
++      if (operation === 'component') {
++        const activeIds = new Set(catalog.components.map(component => component.id));
++        const accepted = response.items.filter(item => activeIds.has(String(item?.key || '')));
++        if (accepted.length !== response.items.length) return {...response,state:'partial',items:accepted,reason:'Часть рекомендаций не подтверждена среди активных компонентов Jira.'};
++        if (catalog.catalogCoverage === 'partial' && response.state === 'checked') return {...response,state:'partial',reason:response.reason || 'Удалось проверить не все компоненты Jira.'};
++      }
+       return response;
+     } catch (_) { return unavailable; }
+   }
