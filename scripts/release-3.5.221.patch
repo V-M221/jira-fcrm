@@ -1,0 +1,232 @@
+--- content.js
++++ content.js
+@@ -6123,34 +6123,30 @@
+     return started;
+   }
+ 
+-  function renderSidebarAdvice(task,operation,themeKey = '') {
++  function renderSidebarAdvice(task, themeKey = '') {
+     if (!/^FCRM-[0-9]+$/.test(task.key)) return '';
+-    const state = getSidebarAdvice(task,operation,themeKey);
+-    const componentCheck = operation === 'component';
+-    const label = componentCheck ? 'Проверить компонент' : 'Проверить тематику';
+-    let feedback = '';
+-    if (state.loading) feedback = jiraGroupingUi.progressHtml(componentCheck ? 'Проверяю компонент…' : 'Проверяю тематику…');
+-    else if (state.result) {
+-      const {items,reason,state:coverage} = state.result;
+-      const item = items[0];
+-      const explanation = typeof item?.reason === 'string' ? item.reason.trim() : '';
+-      if (['checked','partial'].includes(coverage) && state.checkedId && String(item?.key) === state.checkedId && explanation) {
+-        const tooltipId = 'ozon-sb-advice-' + task.key + '-' + operation;
+-        const confirmed = componentCheck ? 'Текущий компонент подтверждён' : 'Текущая тематика подтверждена';
+-        const detail = [explanation, coverage === 'partial' ? 'Проверена часть каталога.' : '', reason].filter(Boolean).join(' ');
+-        feedback = '<span class="ozon-sb-advice-confirmation" data-sidebar-advice-tooltip role="img" tabindex="0" aria-label="' +
+-          confirmed + '" aria-describedby="' + tooltipId + '"></span><span class="ozon-sb-advice-tooltip" role="tooltip" id="' + tooltipId +
+-          '">' + escapeHtml(detail) + '</span>';
+-      } else {
+-        const message = coverage === 'unavailable' ? (reason ? '' : 'Проверка недоступна.') :
+-          item ? 'DeepSeek рекомендует ' + item.title + (explanation ? '. ' + explanation : '') : 'Подходящий вариант не подтверждён.';
+-        feedback = (message ? '<div>' + escapeHtml(message) + '</div>' : '') + (reason ? '<div>' + escapeHtml(reason) + '</div>' : '');
+-      }
+-    }
+-    return '<div class="ozon-sb-advice"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-sidebar-advice="' + operation +
+-      '" data-issue-key="' + escapeHtml(task.key) + '" data-theme-key="' + escapeHtml(themeKey) + '"' +
+-      (state.loading || !widgetDeepseek.canRun ? ' disabled' : '') + '>' + label + '</button>' +
+-      '<div role="status" class="ozon-sb-advice-feedback">' + feedback + '</div></div>';
++    const component = getSidebarAdvice(task, 'component', '');
++    const theme = getSidebarAdvice(task, 'theme', themeKey);
++    const opening = sidebarAdviceOpening;
++    const themesReady = opening?.key === task.key && opening.themesLoaded;
++    const status = (state, label) => {
++      if (state.loading) return label + ': проверяется';
++      if (!state.result) return label + ': не проверено';
++      const {items, reason, state: coverage} = state.result;
++      const item = items?.[0], explanation = typeof item?.reason === 'string' ? item.reason.trim() : '';
++      const confirmed = ['checked','partial'].includes(coverage) && state.checkedId && String(item?.key) === state.checkedId && explanation;
++      if (confirmed) return label + ': ' + (coverage === 'partial' ? 'подходит (проверено частично)' : 'подходит') + (explanation ? ' — ' + explanation : '');
++      if (coverage === 'unavailable') return label + ': проверка недоступна' + (reason ? ' — ' + reason : '');
++      return label + ': ' + (item ? 'рекомендуется ' + item.title + (explanation ? ' — ' + explanation : '') : 'не подтверждено') + (reason ? ' ' + reason : '');
++    };
++    const linksLoading = sidebarBlockLoading?.taskKey === task.key && sidebarBlockLoading?.links;
++    const details = [status(component, 'Компонент'), themesReady ? status(theme, 'Тематика') : 'Тематика: ' + (linksLoading ? 'загрузка связей' : 'связи не загружены')];
++    const checking = component.loading || theme.loading || (!themesReady && linksLoading);
++    const bothChecked = [component,theme].every(value => value.result?.state === 'checked' && value.checkedId && String(value.result.items?.[0]?.key) === value.checkedId && value.result.items?.[0]?.reason?.trim());
++    const summary = checking ? 'Проверка…' : !themesReady ? 'Проверка недоступна' : bothChecked ? 'Проверено' : component.result || theme.result ? 'Есть результат' : 'Не проверено';
++    return '<div class="ozon-sb-advice" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-sidebar-advice="both" data-issue-key="' + escapeHtml(task.key) + '" data-theme-key="' + escapeHtml(themeKey) + '"' +
++      (checking || !themesReady || !widgetDeepseek.canRun ? ' disabled' : '') + '>Проверить тематику и компонент</button><span role="status" title="' + escapeHtml(details.join('\n')) + '">' + escapeHtml(summary) + '</span>' +
++      (!checking && (component.result || theme.result || !themesReady) ? '<details><summary>Результаты</summary><div>' + details.map(detail => '<div>' + escapeHtml(detail) + '</div>').join('') + '</div></details>' : '') + '</div>';
+   }
+ 
+   async function runSidebarAdvice(task,operation,themeKey,loadedIssue = null) {
+@@ -12532,66 +12528,57 @@
+     return Array.from(mergedMap.values()).slice(0, 30);
+   }
+ 
++  const statusTransitionsPending = new Set();
+   async function transitionIssueStatusInJira(issueKey, targetStatusName, explicitTransitionId) {
++    if (!issueKey || statusTransitionsPending.has(issueKey)) return false;
++    statusTransitionsPending.add(issueKey);
+     try {
+-      let trId = explicitTransitionId;
+-      let transitions = issueTransitionsByKey[issueKey];
+-
+-      if (!trId) {
+-        const trRes = await fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '/transitions', {
+-          credentials: 'same-origin',
+-          headers: { Accept: 'application/json' }
+-        });
+-        if (trRes.ok) {
+-          const trData = await trRes.json();
+-          transitions = Array.isArray(trData.transitions) ? trData.transitions : [];
++      let transitions = issueTransitionsByKey[issueKey] || [];
++      if (!explicitTransitionId || !transitions.length) {
++        const response = await fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '/transitions', {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
++        if (response.ok) {
++          const data = await response.json();
++          transitions = Array.isArray(data.transitions) ? data.transitions : [];
+           issueTransitionsByKey[issueKey] = transitions;
+         }
+       }
+-
+-      if (!trId && Array.isArray(transitions)) {
+-        const targetLow = String(targetStatusName || '').trim().toLowerCase();
+-        const matched = transitions.find((tr) => {
+-          const toName = (tr.to && tr.to.name ? String(tr.to.name) : '').trim().toLowerCase();
+-          const trName = (tr.name ? String(tr.name) : '').trim().toLowerCase();
+-          return toName === targetLow || trName === targetLow || toName.includes(targetLow) || trName.includes(targetLow);
+-        });
+-        if (matched && matched.id) {
+-          trId = String(matched.id);
+-        }
+-      }
+-
+-      if (!trId) {
+-        showSaveToast('Статус ' + issueKey + ' → ' + targetStatusName + ' (локально)');
+-        return false;
+-      }
+-
+-      const postRes = await fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '/transitions', {
+-        method: 'POST',
+-        credentials: 'same-origin',
+-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+-        body: JSON.stringify({ transition: { id: String(trId) } })
+-      });
+-      if (postRes.ok) {
+-        showSaveToast('✓ Статус ' + issueKey + ' переведён в «' + targetStatusName + '»');
+-        void refreshStrategyIssue(issueKey, 'status');
+-        fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '/transitions', {
+-          credentials: 'same-origin',
+-          headers: { Accept: 'application/json' }
+-        })
+-          .then((r) => (r.ok ? r.json() : null))
+-          .then((d) => {
+-            if (d && Array.isArray(d.transitions)) {
+-              issueTransitionsByKey[issueKey] = d.transitions;
+-              renderStructure();
+-            }
+-          })
+-          .catch(() => {});
++      const target = String(targetStatusName || '').trim().toLowerCase();
++      const transition = explicitTransitionId ? transitions.find(item => String(item.id) === String(explicitTransitionId)) : transitions.find(item => String(item.to?.name || item.name || '').trim().toLowerCase() === target);
++      const transitionId = explicitTransitionId || transition?.id;
++      if (!transitionId) throw new Error('Переход статуса недоступен. Обновите карточку.');
++      const response = await fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '/transitions', {method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({transition:{id:String(transitionId)}})});
++      if (!response.ok) throw new Error('Jira ответила HTTP ' + response.status);
++      let status = transition?.to || null;
++      try {
++        const current = await fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '?fields=status', {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
++        if (current.ok) { const data = await current.json(); if (data.key === issueKey && data.fields?.status?.name) status = data.fields.status; }
++      } catch (_) { /* Use the workflow transition target if it is available. */ }
++      if (!status?.name) {
++        showSaveToast('Статус изменён в Jira. Обновите список, чтобы увидеть результат.');
++      } else {
++        const name = status.name, category = status.statusCategory?.key || '';
++        tasks = tasks.map(task => task.key === issueKey ? {...task,status:name} : task);
++        saveTaskOverride(issueKey,{status:name});
++        syncStrategyIssue({key:issueKey,fields:{status}});
++        developmentDashboard.getState().groups.forEach(group => group.issues.forEach(item => {
++          if (item.key === issueKey) { item.status = name; item.category = category; }
++          if (item.epicKey === issueKey) { item.epicStatus = name; item.epicCategory = category; }
++          (item.links || []).forEach(link => {
++            if (link.key === issueKey) { link.status = name; link.category = category; }
++            if (link.epicKey === issueKey) { link.epicStatus = name; link.epicCategory = category; }
++          });
++        }));
++        showSaveToast('✓ Статус ' + issueKey + ' переведён в «' + name + '»');
+       }
+-      return postRes.ok;
+-    } catch (e) {
++      renderStructure();
++      fetch('/rest/api/2/issue/' + encodeURIComponent(issueKey) + '/transitions', {credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}})
++        .then(r => r.ok ? r.json() : null).then(data => { if (Array.isArray(data?.transitions)) { issueTransitionsByKey[issueKey] = data.transitions; renderStructure(); } }).catch(() => {});
++      return true;
++    } catch (error) {
++      showSaveToast('Не удалось изменить статус ' + issueKey + ': ' + (error?.message || 'ошибка запроса.'));
++      renderStructure();
+       return false;
+-    }
++    } finally { statusTransitionsPending.delete(issueKey); }
+   }
+ 
+   async function updateIssueTypeInJira(issueKey, newTypeName) {
+@@ -15332,7 +15319,7 @@
+                              </div>`
+                           : ''
+                       }
+-                      ${renderSidebarAdvice(task, "component")}
++                      ${renderSidebarAdvice(task, themes[0]?.key || '')}
+                     </div>
+ 
+                     <!-- Эпик (Input-Select с поиском СТРОГО по эпикам проекта FCRM + сохранение в Jira) -->
+@@ -15452,7 +15439,7 @@
+             ${
+               !isPtCollapsed
+                 ? `<div>
+-                    ${themeHtml ? '<div class="ozon-sb-project-theme">' + themeHtml + renderSidebarAdvice(task, 'theme', themes[0]?.key || '') + '</div>' : ''}
++                    ${themeHtml ? '<div class="ozon-sb-project-theme">' + themeHtml + '</div>' : ''}
+                     ${renderSidebarLinkError(issueLinkError)}
+                     ${
+                       projectLinks.length > 0
+@@ -17071,7 +17058,10 @@
+         event.stopPropagation();
+         const {issueKey,sidebarAdvice:operation,themeKey} = button.dataset;
+         const task = isSidebarOpen && selectedTaskKey === issueKey ? tasks.find(item=>item.key===issueKey) : null;
+-        if (task && (operation === 'theme' || operation === 'component')) void runSidebarAdvice(task,operation,themeKey);
++        if (task && operation === 'both') {
++          void runSidebarAdvice(task,'component','');
++          void runSidebarAdvice(task,'theme',themeKey);
++        }
+       });
+     });
+     root.querySelectorAll('[data-sidebar-advice-tooltip]').forEach(indicator => {
+@@ -17359,9 +17349,7 @@
+         } else if (selectedTaskKey) {
+           const key = selectedTaskKey;
+           if (id === 'sidebar-status') {
+-            tasks = tasks.map(task => task.key === key ? Object.assign({}, task, { status: value }) : task);
+-            saveTaskOverride(key, { status: value });
+-            transitionIssueStatusInJira(key, value, button.getAttribute('data-transition-id') || null);
++            void transitionIssueStatusInJira(key, value, button.getAttribute('data-transition-id') || null);
+           } else if (id === 'sidebar-issuetype') {
+             const typeId = issueTypeIdByName[value] || issueTypeIdByName[String(value).toLowerCase()] || '';
+             const issueTypeUpdate = { issueTypeName: value, issueTypeId: typeId, issueTypeIconUrl: '' };
+@@ -18371,8 +18359,7 @@
+       const newStatus = selEl.value;
+       const selectedOpt = selEl.options[selEl.selectedIndex];
+       const explicitTrId = selectedOpt ? selectedOpt.getAttribute('data-tr-id') : null;
+-      updateCurrentTask({ status: newStatus });
+-      transitionIssueStatusInJira(selectedTaskKey, newStatus, explicitTrId);
++      void transitionIssueStatusInJira(selectedTaskKey, newStatus, explicitTrId);
+       renderStructure();
+     }
+ 
+@@ -18422,8 +18409,7 @@
+         const trId = btn.getAttribute('data-tr-id');
+         const targetSt = btn.getAttribute('data-target-status');
+         if (!targetSt) return;
+-        updateCurrentTask({ status: targetSt });
+-        transitionIssueStatusInJira(selectedTaskKey, targetSt, trId);
++        void transitionIssueStatusInJira(selectedTaskKey, targetSt, trId);
+         renderStructure();
+       });
+     });
