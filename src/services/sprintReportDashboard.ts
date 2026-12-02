@@ -572,18 +572,19 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
     const keys=[...preferredChartProjects.filter(key=>projectKeys.includes(key)),...projectKeys.filter(key=>!preferredChartProjects.includes(key))];
     const series=split ? keys.map(key=>({key,report:{...report,...report.byProject.get(key)!}})) : [{key:state.project,report}];
     const views=series.map(view=>{
-      let cumulativeCompleted=0;
+      let previousCompleted=view.report.metrics.planned-view.report.metrics.initialRemaining;
       const burnByDay=view.report.days.map(day=>{
-        const burn=dayBurn(day.changes);
-        cumulativeCompleted+=burn.completed;
-        return {...burn,cumulativeCompleted};
+        const cumulativeCompleted=day.scope-day.remaining;
+        const completed=cumulativeCompleted-previousCompleted;
+        previousCompleted=cumulativeCompleted;
+        return {completed,cumulativeCompleted};
       });
       return {...view,burnByDay};
     });
     let peak=1;
     for (const view of views) {
-      peak=Math.max(peak,view.report.metrics.planned,view.report.metrics.initialRemaining,view.burnByDay.at(-1)?.cumulativeCompleted ?? 0);
-      for (const day of view.report.days) peak=Math.max(peak,day.scope,day.remaining);
+      peak=Math.max(peak,view.report.metrics.planned,view.report.metrics.initialRemaining,view.report.metrics.planned-view.report.metrics.initialRemaining);
+      for (const day of view.report.days) peak=Math.max(peak,day.scope,day.remaining,day.scope-day.remaining);
     }
     const roughStep=peak/5;
     const magnitude=10 ** Math.floor(Math.log10(roughStep));
@@ -624,9 +625,9 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
     const selected = report.days.findIndex(day=>day.date===state.day)+1;
     const barWidth=Math.min(22,daySpacing*.65);
     const bars=burnByDay.map(({cumulativeCompleted},index)=>{
-      if (!cumulativeCompleted) return '';
+      if (cumulativeCompleted<=0) return '';
       const day=index+1;
-      const barTop=y(cumulativeCompleted);
+      const barTop=y(Math.max(0,cumulativeCompleted));
       return '<rect class="ozon-report-burn-bar' + (day===selected ? ' is-selected' : '') + '" data-report-burn-day="' + escape(report.days[index].date) + '" x="' + (x(day)-barWidth/2) + '" y="' + barTop + '" width="' + barWidth + '" height="' + (axisY-barTop) + '" rx="1"/>';
     }).join('');
     let previousDeltaRight=-Infinity;
@@ -637,7 +638,7 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
       const halfWidth=label.length*3.5+2;
       if (column-halfWidth<previousDeltaRight) return '';
       previousDeltaRight=column+halfWidth;
-      const barTop=y(cumulativeCompleted);
+      const barTop=y(Math.max(0,cumulativeCompleted));
       const inside=axisY-barTop>=18;
       const baseline=inside ? Math.max(barTop+13,axisY-12) : barTop-4;
       return '<text class="ozon-report-burn-delta' + (inside ? ' is-inside' : '') + '" data-report-burn-delta="' + escape(report.days[index].date) + '" x="' + column + '" y="' + baseline + '" text-anchor="middle">' + escape(label) + '</text>';
@@ -668,7 +669,7 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
       return '<circle class="ozon-report-scope-dot" cx="' + x(index) + '" cy="' + y(scope) + '" r="' + radius + '"/>' +
         '<circle class="ozon-report-remaining-dot" cx="' + x(index) + '" cy="' + y(remaining) + '" r="' + radius + '"/>';
     }).join('');
-    return '<div class="ozon-report-graph" data-report-chart><svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + escape((key ? key + '. ' : '') + 'Объём, остаток и накопительный итог переходов в «Готово». Наведите курсор для просмотра значений или выберите дату над графиком.') + '"><g class="ozon-report-grid">' + gridY + gridX + '</g>' + bars +
+    return '<div class="ozon-report-graph" data-report-chart><svg viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + escape((key ? key + '. ' : '') + 'Объём, остаток и завершённые SP на конец дня. Наведите курсор для просмотра значений или выберите дату над графиком.') + '"><g class="ozon-report-grid">' + gridY + gridX + '</g>' + bars +
       '<path class="ozon-report-axis" d="M' + left + ',' + top + ' V' + axisY + ' H' + (width-right) + '"/><text class="ozon-report-axis-title" x="' + left + '" y="16">' + escape(report.pointsName) + '</text><text class="ozon-report-axis-title" x="' + ((left+width-right)/2) + '" y="' + (height-4) + '" text-anchor="middle">День спринта · МСК</text>' +
       (selected ? '<line class="ozon-report-line-selected" x1="' + x(selected) + '" x2="' + x(selected) + '" y1="' + top + '" y2="' + axisY + '"/>' : '') +
       '<polyline class="ozon-report-line-scope" points="' + path('scope') + '"/><polyline class="ozon-report-line-remaining" points="' + path('remaining') + '"/>' + dots + pointLabels + deltas +
@@ -682,7 +683,7 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
     const mode=scale.canSplit ? '<div class="ozon-report-chart-modes" role="group" aria-label="Графики">' +
       [['total','Общий график'],['projects','По проектам']].map(([id,label])=>'<button type="button" class="ozon-ext-btn ' + (id===state.chartMode ? '' : 'ozon-ext-btn-surface') + '" data-report-chart-mode="' + id + '" aria-pressed="' + (id===state.chartMode) + '">' + label + '</button>').join('') + '</div>' : '';
     const plots=scale.views.map(view=>'<div class="ozon-report-chart' + (scale.split ? ' is-project' : '') + '">' + (scale.split ? '<h3>' + escape(view.key) + '</h3>' : '') + chart(view,scale) + '</div>').join('');
-    return '<div class="ozon-report-chart-toolbar">' + mode + '<div class="ozon-report-legend"><span>Незавершённые задачи</span><span>Все задачи в спринте</span><span class="ozon-report-burn-legend">В «Готово» с начала спринта</span>' +
+    return '<div class="ozon-report-chart-toolbar">' + mode + '<div class="ozon-report-legend"><span>Незавершённые задачи</span><span>Все задачи в спринте</span><span class="ozon-report-burn-legend">Завершено на конец дня</span>' +
       (scale.split && scale.views.length>1 ? '<small>Общая шкала SP</small>' : '') + '</div></div>' +
       (scale.split && scale.views.length>1 ? '<div class="ozon-report-project-charts">' + plots + '</div>' : plots);
   }
@@ -723,8 +724,8 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
         values[0].textContent=day ? dayLabel(day.date) + ' · ' + dayCutoff(report,day.date) : 'Старт · ' + shortDate(report.start) + ' ' + timeFormat.format(report.start) + ' МСК';
         values[1].textContent='Незавершённые задачи: ' + metric(report,rest);
         values[2].textContent='Все задачи в спринте: ' + metric(report,volume);
-        values[3].textContent=burn ? 'В «Готово» с начала: ' + metric(report,burn.cumulativeCompleted) + ' (за день: ' + metric(report,burn.completed,true) + ')' : '';
-        values[4].textContent=burn?.reopened ? 'Вернули при переоткрытии: ' + metric(report,burn.reopened) : '';
+        values[3].textContent='Завершено: ' + metric(report,burn?.cumulativeCompleted ?? (m.planned-m.initialRemaining)) + (burn ? ' (изменение за день: ' + metric(report,burn.completed,true) + ')' : '');
+        values[4].textContent='';
       }
       tip.hidden=false; hover.setAttribute('visibility','visible');
       const bounds=graph.getBoundingClientRect(), localX=clientX-bounds.left;
@@ -908,7 +909,7 @@ export function createSprintReportDashboard(onRender:()=>void, model:ReturnType<
       (changes.length ? treeTable(grouped.html,'Что изменилось',report.pointsField ? 'Работа по статусам' : '',true) + more(grouped.visibleCount) :
         '<p class="ozon-report-empty">' + (filter.id === 'all' ? 'В этот день изменений не было.' : 'В этот день нет событий выбранного типа.') + '</p>') + '</section>';
     return '<section class="ozon-report-panel"><h2>Ход спринта</h2>' + plots + journal +
-      (plots ? '<details class="ozon-report-method"><summary>Как читать график</summary><p>Точки показывают состояние на конец дня по МСК. Последняя точка показывает состояние ' + (report.closed ? 'на момент закрытия' : 'на момент обновления') + '. Столбцы показывают накопительную сумму баллов, перешедших в «Готово» с начала спринта. Подпись на столбце показывает прирост к предыдущему столбцу. «Готово» означает последнюю колонку доски. Возвраты при переоткрытии показаны отдельно в подсказке.</p></details>' : '') + '</section>';
+      (plots ? '<details class="ozon-report-method"><summary>Как читать график</summary><p>Точки показывают состояние на конец дня по МСК. Последняя точка показывает состояние ' + (report.closed ? 'на момент закрытия' : 'на момент обновления') + '. Столбцы показывают SP завершённых задач в составе спринта: все задачи за вычетом незавершённых. Подпись показывает изменение за день относительно предыдущего состояния, включая добавление и исключение задач, изменение оценок и переоткрытие. «Готово» означает последнюю колонку доски.</p></details>' : '') + '</section>';
   }
 
   const more = (total:number) => total > state.limit ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-report-more>Показать ещё ' + Math.min(60,total-state.limit) + '</button>' : '';
