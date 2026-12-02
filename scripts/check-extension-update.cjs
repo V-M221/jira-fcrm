@@ -31,12 +31,12 @@ async function main() {
     tabs:{create:async ({url}) => { opened = url; }},
   };
   const fetch = async (url, options) => {
-    assert.equal(url, 'https://raw.githubusercontent.com/V-M221/jira-fcrm/main/extension-version.json');
+    assert.match(url, /^https:\/\/raw\.githubusercontent\.com\/V-M221\/jira-fcrm\/main\/extension-version\.json(?:\?t=\d+)?$/);
     assert.equal(options.credentials, 'omit');
     assert.equal(options.referrerPolicy, 'no-referrer');
     requests++;
     if (offline) throw new Error('Offline');
-    return {ok:true, json:async () => ({version:released})};
+    return {ok:true, json:async () => ({version:released, archive:'releases/FCRM-Chrome-' + released + '.zip'})};
   };
   vm.runInNewContext(await archive.file('background.js').async('string'), {
     chrome, AbortSignal, fetch, Date:{now:() => now},
@@ -46,7 +46,7 @@ async function main() {
   });
   const check = () => send('ozon:extension-version');
   const [first, second] = await Promise.all([check(), check()]);
-  assert.deepEqual(first, {ok:true, update:{installed:'3.5.9', latest:'3.5.10'}});
+  assert.deepEqual(first, {ok:true, update:{installed:'3.5.9', latest:'3.5.10', archive:'releases/FCRM-Chrome-3.5.10.zip'}});
   assert.deepEqual(second, first);
   assert.equal(requests, 1);
   assert.deepEqual(await check(), first);
@@ -58,7 +58,7 @@ async function main() {
   assert.deepEqual(await check(), {ok:true, update:null});
   now += 60001;
   released = '3.6.0';
-  assert.deepEqual(await check(), {ok:true, update:{installed:'3.5.11', latest:'3.6.0'}});
+  assert.deepEqual(await check(), {ok:true, update:{installed:'3.5.11', latest:'3.6.0', archive:'releases/FCRM-Chrome-3.6.0.zip'}});
   assert.equal(requests, 2);
 
   now += 60001;
