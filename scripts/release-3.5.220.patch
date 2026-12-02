@@ -1,0 +1,104 @@
+--- content.js
++++ content.js
+@@ -675,7 +675,7 @@
+ });
+   const bindLabelSuggestions = (input,options) => makeLabelSuggestions(input,{...options,progress:jiraGroupingUi.progressHtml});
+   const strategicDashboard = (function createStrategicDashboard(onRender, renderBadge, version, priorityService, configuredSprintField, actions, groupingUi, reviewRowClass = () => '') {
+-    const state = { issues: [], loading: false, loaded: false, error: '', notice: '', progress: '', progressPercent: null, expanded: new Set(), search: '', componentFilter: new Set(), issueType: '', issueTypeOpen: false, sort: 'priority', sortOpen: false, hideCanceled: false, hideDone: false, onlyThemes: false, filterCollapsed: new Set(), filterComponents: [], filtersLoading: false, filtersReady: false, filtersError: '', componentOpen: false, componentQuery: '', labelOpen: false, labelQuery: '', labelFilter: new Set(), settings: false, editor: null };
++    const state = { issues: [], loading: false, loaded: false, error: '', notice: '', progress: '', progressPercent: null, expanded: new Set(), search: '', componentFilter: new Set(), issueType: '', issueTypeOpen: false, sort: 'priority', sortOpen: false, recentCreated: false, hideCanceled: false, hideDone: false, onlyThemes: false, filterCollapsed: new Set(), filterComponents: [], filtersLoading: false, filtersReady: false, filtersError: '', componentOpen: false, componentQuery: '', labelOpen: false, labelQuery: '', labelFilter: new Set(), settings: false, editor: null };
+     const noComponent = '__none__';
+     const matchesComponent = (name) => !state.componentFilter.size || state.componentFilter.has(name || noComponent);
+     const escape = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+@@ -1088,7 +1088,7 @@
+             (state.labelOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover ozon-strategy-label-popover" role="group" aria-label="Выбор меток"><input id="ozon-strategy-label-search" type="search" aria-label="Поиск метки" placeholder="Поиск метки…" value="' + escape(state.labelQuery) + '"><div class="ozon-dev-filter-list"><button type="button" class="ozon-ext-combo-item" data-strategy-action="labels-clear" ' + (selectedLabels.length ? '' : 'disabled') + '>Все задачи</button>' +
+                 (labelMatches.length ? labelMatches.map(option => '<label class="ozon-strategy-label-option"><input type="checkbox" data-strategy-label-filter="' + escape(option.value) + '"' + (state.labelFilter.has(option.value) ? ' checked' : '') + '><span>' + escape(option.name) + '</span></label>').join('') : '<p class="ozon-ext-toolbar-empty">Метки не найдены</p>') + '</div>' +
+                 (selectedLabels.length > 1 ? '<p class="ozon-dev-menu-hint">Подходит хотя бы один выбранный вариант</p>' : '') + '</div>' : '') + '</div>';
+-        const filters = '<div class="ozon-strategy-filters"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="settings-open"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg> Настройки</button><button type="button" class="ozon-ext-btn" data-strategy-action="reload" ' + (state.loading ? 'disabled' : '') + '>' + (state.loaded ? 'Обновить задачи' : 'Загрузить задачи') + '</button><input id="ozon-strategy-search" type="search" placeholder="Поиск по ключу или названию" aria-label="Поиск по ключу или названию" value="' + escape(state.search) + '">' + componentCombo + typeCombo + labelCombo + depthControl() + '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="sort-menu" aria-expanded="' + state.sortOpen + '"><span class="ozon-ext-toolbar-label">Сортировка: ' + (state.sort === 'created' ? 'Сначала новые' : 'Приоритет') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.sortOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="priority">Приоритет</button><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="created">Дата: сначала новые</button></div>' : '') + '</div><button type="button" class="ozon-ext-btn ' + (state.hideCanceled ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-canceled" aria-pressed="' + state.hideCanceled + '">Скрыть отменённые</button><button type="button" class="ozon-ext-btn ' + (state.hideDone ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-done" aria-pressed="' + state.hideDone + '">Скрыть выполненные</button><button type="button" class="ozon-ext-btn ' + (state.onlyThemes ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="only-themes" aria-pressed="' + state.onlyThemes + '">Только тематики</button>' + ((state.search || state.componentFilter.size || state.issueType || state.labelFilter.size || state.onlyThemes || state.hideCanceled || state.hideDone) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="reset-filters">Сбросить фильтры</button>' : '') + (state.loaded ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="create">+ Создать тематику</button>' : '') + '</div>' + (state.notice && !actions?.notify ? '<div class="ozon-strategy-notice" role="status">' + escape(state.notice) + ' <button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="dismiss-notice" aria-label="Закрыть уведомление">✕</button></div>' : '') + (state.filtersError ? '<div class="ozon-strategy-message" role="alert">' + escape(state.filtersError) + ' <button type="button" class="ozon-ext-btn" data-strategy-action="retry-filters">Повторить</button></div>' : '');
++        const filters = '<div class="ozon-strategy-filters"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="settings-open"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg> Настройки</button><button type="button" class="ozon-ext-btn" data-strategy-action="reload" ' + (state.loading ? 'disabled' : '') + '>' + (state.loaded ? 'Обновить задачи' : 'Загрузить задачи') + '</button><input id="ozon-strategy-search" type="search" placeholder="Поиск по ключу или названию" aria-label="Поиск по ключу или названию" value="' + escape(state.search) + '">' + componentCombo + typeCombo + labelCombo + depthControl() + '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="sort-menu" aria-expanded="' + state.sortOpen + '"><span class="ozon-ext-toolbar-label">Сортировка: ' + (state.sort === 'created' ? 'Сначала новые' : 'Приоритет') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.sortOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="priority">Приоритет</button><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="created">Дата: сначала новые</button></div>' : '') + '</div><button type="button" class="ozon-ext-btn ' + (state.recentCreated ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="recent-created" aria-pressed="' + state.recentCreated + '" title="Задачи FCRM, созданные за последние 14 дней">Недавно созданные</button><button type="button" class="ozon-ext-btn ' + (state.hideCanceled ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-canceled" aria-pressed="' + state.hideCanceled + '">Скрыть отменённые</button><button type="button" class="ozon-ext-btn ' + (state.hideDone ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-done" aria-pressed="' + state.hideDone + '">Скрыть выполненные</button><button type="button" class="ozon-ext-btn ' + (state.onlyThemes ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="only-themes" aria-pressed="' + state.onlyThemes + '">Только тематики</button>' + ((state.search || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated || state.onlyThemes || state.hideCanceled || state.hideDone) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="reset-filters">Сбросить фильтры</button>' : '') + (state.loaded ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="create">+ Создать тематику</button>' : '') + '</div>' + (state.notice && !actions?.notify ? '<div class="ozon-strategy-notice" role="status">' + escape(state.notice) + ' <button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="dismiss-notice" aria-label="Закрыть уведомление">✕</button></div>' : '') + (state.filtersError ? '<div class="ozon-strategy-message" role="alert">' + escape(state.filtersError) + ' <button type="button" class="ozon-ext-btn" data-strategy-action="retry-filters">Повторить</button></div>' : '');
+         const visibleColumns = layout.order.filter(id => !layout.hidden.includes(id));
+         const settings = state.settings ? '<aside class="ozon-dev-settings ozon-dev-settings-stable ozon-strategy-settings" role="dialog" aria-label="Настройки таблицы"><header class="ozon-dev-editor-head"><strong>Настройки таблицы</strong><button class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="settings-cancel" data-strategy-action="settings-close" aria-label="Закрыть">✕</button></header><label><input type="checkbox" data-strategy-group-components' + (layout.byComponent ? ' checked' : '') + '> Группировать по компонентам</label><strong>Порядок столбцов</strong><p class="ozon-dev-menu-hint">Ширину можно менять за границу заголовка таблицы.</p>' + (groupingUi?.html('strategy-columns', layout.order, columnTitles, 'data-strategy-column-visible', { hidden: layout.hidden, locked: ['task'] }) || '') + '<footer><button class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="columns-reset">По умолчанию</button><button class="ozon-ext-btn" data-strategy-action="settings-close">Готово</button></footer></aside>' : '';
+         function tableHtml(rows, loading = false) {
+@@ -1113,7 +1113,8 @@
+         const { nodes, roots, cycles, compare } = buildGraph(state.onlyThemes, true);
+         const filter = state.search.trim().toLowerCase();
+         const exact = exactIssueKey();
+-        const filtering = Boolean(filter || state.componentFilter.size || state.issueType || state.labelFilter.size);
++        const filtering = Boolean(filter || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated);
++        const recentCutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+         const matches = new Set();
+         if (filtering) {
+             nodes.forEach((node) => {
+@@ -1125,6 +1126,10 @@
+                     return;
+                 if (state.labelFilter.size && !(state.labelFilter.has('') && !node.labels.length) && !node.labels.some((label) => state.labelFilter.has(label)))
+                     return;
++                if (state.recentCreated) {
++                    const created = Date.parse(node.created);
++                    if (!Number.isFinite(created) || created < recentCutoff || created > Date.now()) return;
++                }
+                 matches.add(node.key);
+             });
+         }
+@@ -2044,6 +2049,12 @@
+                 onRender();
+                 return;
+             }
++            if (button.dataset.strategyAction === 'recent-created') {
++                state.recentCreated = !state.recentCreated;
++                state.filterCollapsed.clear();
++                onRender();
++                return;
++            }
+             if (button.dataset.strategyAction === 'hide-canceled') {
+                 state.hideCanceled = !state.hideCanceled;
+                 onRender();
+@@ -2065,6 +2076,7 @@
+                 state.labelOpen = false;
+                 state.labelQuery = '';
+                 state.onlyThemes = false;
++                state.recentCreated = false;
+                 state.hideCanceled = false;
+                 state.hideDone = false;
+                 state.expanded.clear();
+@@ -2985,7 +2997,6 @@
+             state.groups = groups;
+             if (state.recentCreated) state.recentAsOf = Date.now();
+             state.loadedSelection = selected;
+-            void loadSprintMarkers(groups, current);
+         }
+         catch (error) {
+             if (current === serial && error.name !== 'AbortError')
+@@ -3146,7 +3157,7 @@
+             const values = {
+                 key: '<div class="ozon-dev-task-key" style="padding-left:' + level * 18 + 'px;">' + treeToggle(expanded, 'связи «Задача проекта» для ' + issue.key, { 'data-dev-action': 'links', 'data-key': issue.key }) + issueLink(issue.key) + themeButton(issue.key) + taskTypeBadge(issue.issueType, issue.issueTypeIconUrl) + '<button type="button" class="ozon-dev-priority-edit" data-dev-action="edit-priority" data-key="' + key + '" aria-label="Изменить приоритет ' + key + '">' + priorityHtml(issue.priority) + '</button></div>',
+                 title: '<div class="ozon-dev-task-title"><span class="ozon-dev-ellipsis" title="' + escape(issue.summary) + '">' + escape(issue.summary) + '</span><span class="ozon-dev-indicators">' + indicators(issue) + '</span></div>',
+-                epic: epicHtml(issue), status: badge(issue.status, issue.category), sprint: '<div style="display:flex;align-items:center;gap:4px;min-width:0">' + '<span style="display:block;min-width:0;flex:1;overflow:hidden">' + sprintHtml(issue.sprint, isEpic(issue.issueType || '') ? '' : issue.key) + '</span>' + sprintMarker(issue) + '</div>', component: '<button class="ozon-dev-cell-edit" data-dev-action="edit-component" data-key="' + key + '" aria-label="Изменить компонент ' + key + '" title="' + escape(issue.component || 'Без компонента') + '"><span class="ozon-dev-ellipsis">' + escape(issue.component || 'Без компонента') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>', points: pointPair([issue]),
++                epic: epicHtml(issue), status: badge(issue.status, issue.category), sprint: '<div style="display:flex;align-items:center;gap:4px;min-width:0">' + '<span style="display:block;min-width:0;flex:1;overflow:hidden">' + sprintHtml(issue.sprint, isEpic(issue.issueType || '') ? '' : issue.key) + '</span>' + '</div>', component: '<button class="ozon-dev-cell-edit" data-dev-action="edit-component" data-key="' + key + '" aria-label="Изменить компонент ' + key + '" title="' + escape(issue.component || 'Без компонента') + '"><span class="ozon-dev-ellipsis">' + escape(issue.component || 'Без компонента') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>', points: pointPair([issue]),
+             };
+             columns.forEach((_, index) => { values['metric-' + index] = pointPair([issue], index); });
+             let html = '<tr data-dev-row="links" class="ozon-dev-task ozon-tree-depth-' + (level % 2) + ' ' + (!issue.epicKey ? 'ozon-dev-no-epic' : issue.category === 'done' ? 'ozon-dev-completed' : '') + reviewRowClass(issue.key, issue.status) + '">' + rowCells(values) + '</tr>';
+@@ -3246,7 +3257,7 @@
+         const unknownLinks = [...new Set(all.filter(issue => (!state.projectFilter || issue.project === state.projectFilter) && (!state.epicFilter || (state.epicFilter === '__none' ? !issue.epicKey : issue.epicKey === state.epicFilter)) && (!state.streamFilter || (state.streamFilter === '__none' ? !issue.stream : issue.stream === state.streamFilter)) && (!state.recentCreated || recentCreatedState(issue) !== 'older') && !issue.linksKnown && !issue.links.some(link => link.fcrmProjectTask)).map(issue => issue.key))];
+         const unknownCreated = state.recentCreated ? [...new Set(all.filter(issue => (!state.projectFilter || issue.project === state.projectFilter) && (!state.epicFilter || (state.epicFilter === '__none' ? !issue.epicKey : issue.epicKey === state.epicFilter)) && (!state.streamFilter || (state.streamFilter === '__none' ? !issue.stream : issue.stream === state.streamFilter)) && (!state.withoutFcrm || !issue.links.some(link => link.fcrmProjectTask)) && recentCreatedState(issue) === 'unknown').map(issue => issue.key))] : [];
+         if (part === 'filters')
+-            return filterControl('project', 'Проект', projectOptions, state.projectFilter) + filterControl('epic', 'Эпик', epicOptions, state.epicFilter) + filterControl('stream', 'Стрим', streamOptions, state.streamFilter) + '<button type="button" class="ozon-ext-btn ' + (state.withoutFcrm ? '' : 'ozon-ext-btn-surface') + '" data-dev-action="toggle-without-fcrm" aria-pressed="' + state.withoutFcrm + '" title="Задачи без прямой связи «Задача проекта» с FCRM">Без связи с FCRM</button>' + (state.withoutFcrm && unknownLinks.length ? '<span role="status" class="ozon-dev-menu-hint">Не проверены связи: ' + unknownLinks.length + '</span>' : '') + '<button type="button" class="ozon-ext-btn ' + (state.recentCreated ? '' : 'ozon-ext-btn-surface') + '" data-dev-action="toggle-recent-created" aria-pressed="' + state.recentCreated + '" title="Задачи, созданные за последние 14 дней">Недавно созданные</button>' + (unknownCreated.length ? '<span role="status" class="ozon-dev-menu-hint">Дата создания неизвестна: ' + unknownCreated.length + '</span>' : '') + (state.epicFilter || state.streamFilter || state.projectFilter || state.withoutFcrm || state.recentCreated ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="clear-filters">Сбросить фильтры</button>' : '');
++            return filterControl('project', 'Проект', projectOptions, state.projectFilter) + filterControl('epic', 'Эпик', epicOptions, state.epicFilter) + filterControl('stream', 'Стрим', streamOptions, state.streamFilter) + '<button type="button" class="ozon-ext-btn ' + (state.withoutFcrm ? '' : 'ozon-ext-btn-surface') + '" data-dev-action="toggle-without-fcrm" aria-pressed="' + state.withoutFcrm + '" title="Задачи без прямой связи «Задача проекта» с FCRM">Без связи с FCRM</button>' + (state.withoutFcrm && unknownLinks.length ? '<span role="status" class="ozon-dev-menu-hint">Не проверены связи: ' + unknownLinks.length + '</span>' : '') + (state.epicFilter || state.streamFilter || state.projectFilter || state.withoutFcrm || state.recentCreated ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="clear-filters">Сбросить фильтры</button>' : '');
+         return '<div class="ozon-ext-toolbar-combo ozon-dev-grouping-control"><button class="ozon-ext-toolbar-trigger" data-dev-action="menu" data-menu="grouping" aria-expanded="' + (state.menu === 'grouping') + '" title="' + escape(state.grouping.map(key => groupNames[key]).concat('Задача').join(' → ')) + '"><span class="ozon-ext-toolbar-label">Группировка</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.menu === 'grouping' ? '<div class="ozon-ext-combo-popover ozon-dev-popover">' + (groupingUi?.html('development', state.grouping, groupNames, 'data-dev-group') || '') + '<button class="ozon-ext-btn" data-dev-action="menu" data-menu="grouping">Готово</button></div>' : '') + '</div>' +
+             (state.epicFilter || state.streamFilter || state.projectFilter || state.withoutFcrm ? '<button class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="clear-filters">Сбросить фильтры</button>' : '');
+     }
+@@ -3609,7 +3620,6 @@
+         finally {
+             if (current === serial) {
+                 editor.busy = false;
+-                if (editor.kind === 'sprint') void loadSprintMarkers(state.groups, current);
+                 onRender();
+             }
+         }
+@@ -16426,7 +16436,6 @@
+       activeToolbarFilter = '';
+       activeSearchSelectId = '';
+       activeTableCombo = null;
+-      if (view === 'development') developmentDashboard.resumeSprintMarkers();
+       renderStructure();
+       if (moveTabFocus) root.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+       if (view === 'strategy') strategicDashboard.prepareFilters();
