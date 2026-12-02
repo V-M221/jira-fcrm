@@ -409,8 +409,15 @@ export function createDevelopmentDashboard(onRender: () => void, onOpenTask?: (t
   function rowCells(values: Record<string,string>) {
     return flatColumns().map(id => '<td data-column="' + id + '"' + (id === 'points' || id.startsWith('metric-') ? ' class="ozon-dev-points"' : '') + '>' + (values[id] || '') + '</td>').join('');
   }
-  function groupCells(keyHtml: string, label: string, items: any[], epicStatusHtml = '', componentHtml = '') {
+  function groupCells(keyHtml: string, label: string, items: any[], epicStatusHtml = '', componentHtml = '', epicLabelWithoutTitle = '') {
     const ids = flatColumns();
+    // Epic titles belong to the title column. Do not span across other columns:
+    // users can reorder and hide columns independently.
+    if (epicLabelWithoutTitle) {
+      const titleShown = ids.includes('title');
+      return ids.map(id => '<td data-column="' + id + '"' + (id === 'points' || id.startsWith('metric-') ? ' class="ozon-dev-points"' : '') + '>' +
+        (id === 'key' ? keyHtml + (titleShown ? '' : epicLabelWithoutTitle) : id === 'title' ? label : id === 'status' ? epicStatusHtml : id === 'component' ? componentHtml : id === 'points' ? pointPair(items) : id.startsWith('metric-') ? pointPair(items,Number(id.slice(7))) : '') + '</td>').join('');
+    }
     // Merge the longest run outside the SP family, whatever column order the user chose.
     let bestStart = 0, bestLength = 0, start = 0, length = 0;
     ids.forEach((id, index) => {
@@ -535,11 +542,13 @@ export function createDevelopmentDashboard(onRender: () => void, onOpenTask?: (t
       const groupName = dimension === 'sprint' ? first.sprint.name : key || (dimension === 'stream' ? 'Без стрима' : 'Без эпика');
       const ellipsis = (title:string) => '<span class="ozon-dev-ellipsis" title="' + escape(title) + '">' + escape(title) + '</span>';
       const heading = isEpicGroup ? issueLink(key) + (first.epicType ? taskTypeBadge(first.epicType,first.epicTypeIconUrl) : '') + priorityControl : ellipsis(groupName) + (dimension === 'sprint' ? badge(stateName(first.sprint.state), first.sprint.state) : '');
-      const epicSummary = isEpicGroup ? ellipsis(first.epicTitle) + '<button class="ozon-dev-stream-edit' + (!first.stream ? ' is-empty' : '') + '" data-dev-action="edit-stream" data-key="' + escape(key) + '" aria-label="Изменить стрим ' + escape(key) + '">' + escape(first.stream || 'Без стрима') + '<span class="ozon-ext-toolbar-chevron"></span></button>' : '';
-      const label = '<div class="ozon-dev-group-line">' + epicSummary + '<span class="ozon-ext-group-total">' + children.length + ' задач</span> ' + statusSummary(children) + '</div>';
+      const streamControl = isEpicGroup ? '<button class="ozon-dev-stream-edit' + (!first.stream ? ' is-empty' : '') + '" data-dev-action="edit-stream" data-key="' + escape(key) + '" aria-label="Изменить стрим ' + escape(key) + '">' + escape(first.stream || 'Без стрима') + '<span class="ozon-ext-toolbar-chevron"></span></button>' : '';
+      const groupSummary = '<span class="ozon-ext-group-total">' + children.length + ' задач</span> ' + statusSummary(children);
+      const label = '<div class="ozon-dev-group-line">' + (isEpicGroup ? ellipsis(first.epicTitle) + streamControl : '') + groupSummary + '</div>';
+      const epicLabelWithoutTitle = isEpicGroup ? '<div class="ozon-dev-group-line">' + streamControl + groupSummary + '</div>' : '';
       const epicStatusHtml = dimension === 'epic' && key ? badge(first.epicStatus,first.epicCategory) : '';
       const componentHtml = dimension === 'epic' && key ? '<button class="ozon-dev-cell-edit" data-dev-action="edit-component" data-key="' + escape(key) + '" aria-label="Изменить компонент эпика ' + escape(key) + '" title="' + escape(first.epicComponent || 'Без компонента') + '"><span class="ozon-dev-ellipsis">' + escape(first.epicComponent || 'Без компонента') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' : '';
-      return '<tr data-dev-row="collapse" class="ozon-dev-group ozon-tree-depth-' + (level % 2) + ' ozon-dev-' + dimension + (isEpicGroup ? reviewRowClass(key,first.epicStatus) : '') + '">' + groupCells(groupLine + toggle + heading + '</div>',label,children,epicStatusHtml,componentHtml) + '</tr>' + (!closed ? renderGroups(children,level+1,groupId) : '');
+      return '<tr data-dev-row="collapse" class="ozon-dev-group ozon-tree-depth-' + (level % 2) + ' ozon-dev-' + dimension + (isEpicGroup ? reviewRowClass(key,first.epicStatus) : '') + '">' + groupCells(groupLine + toggle + heading + '</div>',label,children,epicStatusHtml,componentHtml,epicLabelWithoutTitle) + '</tr>' + (!closed ? renderGroups(children,level+1,groupId) : '');
     }).join('');
   }
   function tableHtml() {

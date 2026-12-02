@@ -262,12 +262,13 @@ assert.equal([...html.matchAll(/class="ozon-report-grid-day/g)].length,report.da
 const burnBars = markup => [...markup.matchAll(/data-report-burn-day="([^"]+)" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
   .map(([,date,x,y,width,height])=>({date,x:Number(x),y:Number(y),width:Number(width),height:Number(height)}));
 const reportDates=Array.from(report.days,day=>day.date);
-assert.match(html,/ozon-report-burn-legend">В «Готово» с начала спринта/);
+assert.match(html,/ozon-report-burn-legend">Завершено на конец дня/);
+assert.match(html,/Столбцы показывают SP завершённых задач в составе спринта/);
+assert.doesNotMatch(html,/накопительную сумму баллов, перешедших/);
 const frontBars = burnBars(html);
 const burnDeltas = markup => [...markup.matchAll(/data-report-burn-delta="([^"]+)"[^>]*>([^<]+)</g)].map(([,date,delta])=>[date,delta]);
-assert.deepEqual(burnDeltas(html),[['2026-10-21','+3']]);
-assert.deepEqual(frontBars.map(bar=>bar.date),reportDates.filter(date=>date>='2026-10-21'));
-assert.ok(frontBars.every(bar=>bar.height===frontBars[0].height),'The total holds on days with no completions, including reopenings');
+assert.deepEqual(burnDeltas(html),[['2026-10-21','+3'],['2026-10-22','-3']]);
+assert.deepEqual(frontBars.map(bar=>bar.date),['2026-10-21']);
 assert.doesNotMatch(html,/data-report-chart-mode=/);
 assert.match(html,/data-report-section="scope" data-report-target-filter="estimate"[^>]*><span>Переоценка<\/span><strong>\+3 SP</);
 const hitBounds = html.match(/class="ozon-report-graph-hit" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/).slice(1).map(Number);
@@ -275,12 +276,12 @@ dashboard.bind(root);
 const move = index => hit.listeners.get('pointermove')({clientX:hitBounds[0] + hitBounds[2] * index / (report.days.length+.5),clientY:hitBounds[1] + hitBounds[3]/2});
 move(3);
 assert.equal(tip.hidden,false);
-assert.equal(tip.querySelector('[data-tip-burned]').textContent,'В «Готово» с начала: 3 SP (за день: +3 SP)');
+assert.equal(tip.querySelector('[data-tip-burned]').textContent,'Завершено: 3 SP (изменение за день: +3 SP)');
 assert.equal(tip.querySelector('[data-tip-reopened]').textContent,'');
 move(4);
 assert.equal(tip.querySelector('[data-tip-remaining]').textContent,'Незавершённые задачи: 8 SP');
-assert.equal(tip.querySelector('[data-tip-burned]').textContent,'В «Готово» с начала: 3 SP (за день: 0 SP)');
-assert.equal(tip.querySelector('[data-tip-reopened]').textContent,'Вернули при переоткрытии: 3 SP');
+assert.equal(tip.querySelector('[data-tip-burned]').textContent,'Завершено: 0 SP (изменение за день: -3 SP)');
+assert.equal(tip.querySelector('[data-tip-reopened]').textContent,'');
 hit.listeners.get('pointerleave')();
 assert.equal(tip.hidden,true);
 
@@ -291,13 +292,13 @@ assert.match(split,/class="ozon-report-project-charts"/);
 assert.match(split,/<h3>OB<\/h3>/);
 assert.match(split,/<h3>OBFRONT<\/h3>/);
 const splitBars = [...split.matchAll(/<svg viewBox="0 0 480 268"[^>]*>.*?<\/svg>/g)].map(([svg])=>burnBars(svg));
-assert.deepEqual(splitBars.map(bars=>bars.map(bar=>bar.date)),['2026-10-20','2026-10-21'].map(first=>reportDates.filter(date=>date>=first)));
+assert.deepEqual(splitBars.map(bars=>bars.map(bar=>bar.date)),[reportDates.filter(date=>date>='2026-10-20'),['2026-10-21']]);
 assert.ok(Math.abs(splitBars[0][0].height / splitBars[1][0].height - 5/3) < 1e-9,'Project bars share the Story Point scale');
 const projectHit = split.match(/class="ozon-report-graph-hit" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/).slice(1).map(Number);
 dashboard.bind(root);
 hit.listeners.get('pointermove')({clientX:splitBars[0][0].x+splitBars[0][0].width/2,clientY:projectHit[1]+projectHit[3]-2});
 assert.equal(tip.hidden,false,'The lower part of the tall chart supports hover');
-assert.equal(tip.querySelector('[data-tip-burned]').textContent,'В «Готово» с начала: 5 SP (за день: +5 SP)');
+assert.equal(tip.querySelector('[data-tip-burned]').textContent,'Завершено: 5 SP (изменение за день: +5 SP)');
 assert.match(split,/<th>Лидер проекта<\/th>/);
 assert.match(split,/data-report-avatar="old-user" src="data:image\/png;base64,AA==".*Первый исполнитель<\/strong><small>5 SP · 1 задача/);
 const obRows = groupRows(groupTable(split),'<strong>OB</strong>');
@@ -336,23 +337,35 @@ Object.assign(dashboard.getState(),{report,project:''});
 Object.assign(dashboard.getState(),{chartMode:'total'});
 assert.equal([...dashboard.html().matchAll(/class="ozon-report-graph"/g)].length,1);
 const totalBars = burnBars(dashboard.html());
-assert.deepEqual(burnDeltas(dashboard.html()),[['2026-10-20','+5'],['2026-10-21','+3']]);
+assert.deepEqual(burnDeltas(dashboard.html()),[['2026-10-20','+5'],['2026-10-21','+3'],['2026-10-22','-3']]);
 assert.deepEqual(totalBars.map(bar=>bar.date),reportDates.filter(date=>date>='2026-10-20'));
 assert.ok(Math.abs(totalBars[1].height / totalBars[0].height - 8/5) < 1e-9,'The overall total increases from 5 to 8 SP');
-assert.ok(totalBars.slice(1).every(bar=>bar.height===totalBars[1].height));
+assert.ok(totalBars.slice(2).every(bar=>bar.height===totalBars[0].height));
 
 const lastDay = report.days.at(-1);
 const sameDayTransitions = [{...report.events[0],burned:22},{...report.events[0],burned:-22}];
 dashboard.getState().report = {...report,days:[...report.days.slice(0,-1),{...lastDay,changes:sameDayTransitions,burned:0}]};
 const lastBar = burnBars(dashboard.html()).at(-1);
 assert.equal(lastBar.date,lastDay.date);
-assert.equal(lastBar.y,hitBounds[1],'The axis includes cumulative completed SP even when they exceed both lines');
+assert.ok(lastBar.y>=hitBounds[1],'The bar remains inside the chart');
 assert.match(dashboard.html(),/ozon-report-plot-label-background[^>]*fill="var\(--ozon-fcrm-surface,#fff\)"/);
 assert.ok(lastBar.x + lastBar.width <= hitBounds[0]+hitBounds[2],'The last bar fits inside the plot');
 dashboard.bind(root);
 move(report.days.length);
-assert.equal(tip.querySelector('[data-tip-burned]').textContent,'В «Готово» с начала: 30 SP (за день: +22 SP)');
-assert.equal(tip.querySelector('[data-tip-reopened]').textContent,'Вернули при переоткрытии: 22 SP');
+assert.equal(tip.querySelector('[data-tip-burned]').textContent,'Завершено: 5 SP (изменение за день: 0 SP)');
+assert.equal(tip.querySelector('[data-tip-reopened]').textContent,'');
+
+// Completed work at sprint start is the baseline; the chart scale must include
+// intermediate peaks, and contradictory partial-history values cannot create
+// negative SVG rect heights.
+dashboard.getState().report = {...report,metrics:{...report.metrics,planned:10,initialRemaining:2},days:report.days.map((day,index)=>({...day,scope:index===1 ? 25 : 10,remaining:index===1 ? 5 : index===2 ? 12 : 2}))};
+const partialChart=dashboard.html();
+assert.deepEqual(burnDeltas(partialChart).slice(0,3),[['2026-10-20','+12'],['2026-10-21','-22'],['2026-10-22','+10']]);
+assert.ok(burnBars(partialChart).every(bar=>bar.height>=0 && bar.y>=hitBounds[1]),'Every bar has nonnegative height and fits the axis');
+assert.ok(!/height="-/.test(partialChart),'Invalid negative SVG heights are never rendered');
+dashboard.bind(root);
+move(0);
+assert.equal(tip.querySelector('[data-tip-burned]').textContent,'Завершено: 8 SP');
 
 const depthTrigger = (id,values) => {
   const trigger = Object.assign(new ChartElement(),{dataset:{tableDepth:id}});
