@@ -1,0 +1,664 @@
+--- content.js
++++ content.js
+@@ -158,6 +158,8 @@
+       styleEl.textContent += "\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic td[data-column=\"title\"] {height:29px;padding-top:0;padding-bottom:0;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-title {display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;max-width:100%;height:28px}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-name {display:block;flex:1 1 0%;width:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta {display:flex;flex:0 0 auto;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0;max-width:65%;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-meta .ozon-dev-stream-edit {flex:0 1 auto;min-width:0;max-width:110px;overflow:hidden;white-space:nowrap}\n#ozon-structure-root .ozon-dev-table .ozon-dev-epic-summary {display:inline-flex;flex:0 0 auto;justify-content:center;align-items:center;min-width:20px;max-width:none;padding:1px 4px;overflow:hidden;border-radius:4px;background:var(--ozon-fcrm-raised,#eef2f6);color:var(--ozon-fcrm-muted,#52647d);font-size:10px;font-weight:400;line-height:16px;white-space:nowrap}\n";
+       styleEl.textContent += "\n#ozon-structure-root .ozon-sb-check-field {display:flex;align-items:center;gap:6px;min-width:0;}\n#ozon-structure-root .ozon-sb-check-field #ozon-sb-comp-trigger {flex:1;min-width:0;}\n#ozon-structure-root .ozon-sb-check {position:relative;display:inline-flex;flex:0 0 auto;align-self:center;vertical-align:middle;}\n#ozon-structure-root .ozon-sb-check-button {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:24px;height:24px;padding:0;border:0;border-radius:50%;font:700 14px/1 var(--ozon-font-sans);cursor:pointer;color:var(--ozon-fcrm-muted,#64748b);background:var(--ozon-fcrm-raised,#eef2f6);}\n#ozon-structure-root .ozon-sb-check-button:focus-visible {outline:2px solid var(--ozon-fcrm-focus,#005bff);outline-offset:2px;}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"success\"] .ozon-sb-check-button {color:var(--ozon-fcrm-success-text,#176439);background:var(--ozon-fcrm-success-surface,#dcf5e5);}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"warning\"] .ozon-sb-check-button {color:#8a5100;background:#fff0db;}\n#ozon-structure-root .ozon-sb-check[data-check-tone=\"unavailable\"] .ozon-sb-check-button {color:#7b4250;background:#f8e9ed;}\n#ozon-structure-root .ozon-sb-check-button[aria-disabled=\"true\"] {cursor:default;}\n#ozon-structure-root .ozon-sb-check-tooltip {display:none;position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:10030;width:max-content;max-width:min(300px,calc(100vw - 32px));box-sizing:border-box;padding:8px 10px;border:1px solid var(--ozon-fcrm-border,#dbe4f0);border-radius:8px;background:var(--ozon-fcrm-surface,#fff);color:var(--ozon-fcrm-text,#18253b);box-shadow:0 4px 12px rgb(15 23 42 / 14%);font:400 11px/1.4 var(--ozon-font-sans);white-space:normal;overflow-wrap:anywhere;}\n#ozon-structure-root .ozon-sb-check-button:not([data-tooltip-dismissed]):is(:hover,:focus-visible) + .ozon-sb-check-tooltip,#ozon-structure-root .ozon-sb-check-tooltip:hover {display:block;}\n";
+       styleEl.textContent += "\n#ozon-structure-root .ozon-sb-theme-attribute {align-items:center;}\n";
++      styleEl.textContent += "\n#ozon-structure-root .ozon-sb-check-tooltip {display:none!important;}\n.ozon-sidebar-advice-portal {position:fixed;z-index:2147483647;box-sizing:border-box;width:max-content;padding:8px 10px;border:1px solid;border-radius:8px;box-shadow:0 4px 12px rgb(15 23 42 / 14%);font:400 11px/1.4 Arial,sans-serif;white-space:normal;overflow-wrap:anywhere;overflow:hidden;pointer-events:none;}\n.ozon-sidebar-advice-portal[hidden] {display:none!important;}\n#ozon-structure-root button.ozon-ext-refresh-ref {display:inline-flex;align-items:center;justify-content:center;flex:0 0 18px;width:18px;height:20px;min-width:0;min-height:0;border:0;background:transparent;color:var(--ozon-fcrm-muted,#64748b);padding:2px;cursor:pointer;vertical-align:middle;border-radius:4px;}\n#ozon-structure-root button.ozon-ext-refresh-ref:hover {color:var(--ozon-fcrm-link,#005bff);background:var(--ozon-fcrm-accent-surface,#e5f0ff);}\n#ozon-structure-root button.ozon-ext-refresh-ref .ozon-ext-spinner {width:11px;height:11px;border-width:1.5px;}\n";
++      styleEl.textContent += "\n#ozon-structure-root .ozon-strategy-status-popover .ozon-strategy-label-option[hidden] {display:none!important;}\n";
+       document.head.appendChild(styleEl);
+     }
+   }
+@@ -677,7 +679,7 @@
+ });
+   const bindLabelSuggestions = (input,options) => makeLabelSuggestions(input,{...options,progress:jiraGroupingUi.progressHtml});
+   const strategicDashboard = (function createStrategicDashboard(onRender, renderBadge, version, priorityService, configuredSprintField, actions, groupingUi, reviewRowClass = () => '') {
+-    const state = { issues: [], loading: false, loaded: false, error: '', notice: '', progress: '', progressPercent: null, expanded: new Set(), search: '', componentFilter: new Set(), issueType: '', issueTypeOpen: false, sort: 'priority', sortOpen: false, recentCreated: 0, recentOpen: false, hideCanceled: false, hideDone: false, onlyThemes: false, filterCollapsed: new Set(), filterComponents: [], filtersLoading: false, filtersReady: false, filtersError: '', componentOpen: false, componentQuery: '', labelOpen: false, labelQuery: '', labelFilter: new Set(), settings: false, editor: null };
++    const state = { issues: [], loading: false, loaded: false, error: '', notice: '', progress: '', progressPercent: null, expanded: new Set(), search: '', componentFilter: new Set(), statusFilter: new Set(), statusOpen: false, statusQuery: '', filterStatuses: [], issueType: '', issueTypeOpen: false, sort: 'priority', sortOpen: false, recentCreated: 0, recentOpen: false, hideCanceled: false, hideDone: false, onlyThemes: false, filterCollapsed: new Set(), filterComponents: [], filtersLoading: false, filtersReady: false, filtersError: '', componentOpen: false, componentQuery: '', labelOpen: false, labelQuery: '', labelFilter: new Set(), settings: false, editor: null };
+     const noComponent = '__none__';
+     const matchesComponent = (name) => !state.componentFilter.size || state.componentFilter.has(name || noComponent);
+     const escape = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+@@ -869,7 +871,10 @@
+         state.filtersError = '';
+         onRender();
+         try {
++            const statusRequest = fetch('/rest/api/2/project/FCRM/statuses', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
++                .then(response => response.ok ? response.json() : []).then(data => Array.isArray(data) ? data.flatMap(type => Array.isArray(type.statuses) ? type.statuses : []).map(status => status?.name).filter(Boolean) : []).catch(() => []);
+             const response = await fetch('/rest/api/2/project/FCRM/components', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
++            state.filterStatuses = await statusRequest;
+             if (!response.ok)
+                 throw new Error('HTTP ' + response.status);
+             const data = await response.json();
+@@ -909,7 +914,7 @@
+                         const fields = await response.json();
+                         sprintField = fields.find((field) => String(field.schema?.custom || '').includes('gh-sprint'))?.id || fields.find((field) => /^(sprint|спринт)$/i.test(String(field.name || '').trim()))?.id || sprintField;
+                         epicField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-link')?.id || fields.find((field) => /^(epic link|ссылка на эпик)$/i.test(String(field.name || field.untranslatedName || '').trim()))?.id || '';
+-                        epicNameField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-label')?.id || '';
++                        epicNameField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-label')?.id || fields.find((field) => /^(epic name|epic label|epic метка|метка эпика|название эпика|имя эпика)$/i.test(String(field.name || field.untranslatedName || '').trim()))?.id || '';
+                         fieldsDiscovered = true;
+                     }
+                 }
+@@ -918,7 +923,7 @@
+             const issues = [];
+             const seen = new Set();
+             async function page(startAt) {
+-                const query = new URLSearchParams({ jql: 'project = FCRM ORDER BY key ASC', fields: ['summary', 'issuetype', 'status', 'components', 'labels', 'issuelinks', 'priority', 'created', 'sprint', 'closedSprints', 'epic', 'customfield_20100', epicField, sprintField].filter(Boolean).join(','), startAt: String(startAt), maxResults: '100' });
++                const query = new URLSearchParams({ jql: 'project = FCRM ORDER BY key ASC', fields: ['summary', 'issuetype', 'status', 'components', 'labels', 'issuelinks', 'priority', 'created', 'sprint', 'closedSprints', 'epic', 'customfield_20100', epicField, epicNameField, sprintField].filter(Boolean).join(','), startAt: String(startAt), maxResults: '100' });
+                 const response = await fetch('/rest/api/2/search?' + query.toString(), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                 if (!response.ok)
+                     throw new Error('Jira вернула HTTP ' + response.status);
+@@ -997,7 +1002,7 @@
+             const completed = !isCanceled && (f.status?.statusCategory?.key === 'done' || /^(готово|закрыт[ао]?|done|closed)$/i.test(String(f.status?.name || '').trim()));
+             if ((hideCanceled && isCanceled) || (hideDone && completed))
+                 return;
+-            nodes.set(raw.key, { key: raw.key, completed, summary: f.summary || raw.key, type: f.issuetype?.name || 'Задача', typeIcon: f.issuetype?.iconUrl || '', sprint: sprintValue(f), status: f.status?.name || 'Не указан', category: f.status?.statusCategory?.key || '', componentNames: (f.components || []).map((component) => component.name).filter(Boolean), components: (f.components || []).map((component) => component.name).filter(Boolean).join(', ') || 'Без компонента', priority: f.priority?.name || 'Не указан', created: f.created || '', obproject: '', epicKey: String((typeof f[epicField] === 'string' ? f[epicField] : f[epicField]?.key || f[epicField]?.value) || f.epic?.key || ''), labels: Array.isArray(f.labels) ? f.labels : [], thematic: (f.labels || []).some((label) => String(label).toLowerCase() === 'fcrm_umb_epic'), parents: new Set(), missingParents: new Set(), children: new Set(), links: f.issuelinks || [] });
++            nodes.set(raw.key, { key: raw.key, completed, summary: f.summary || raw.key, type: f.issuetype?.name || 'Задача', typeIcon: f.issuetype?.iconUrl || '', sprint: sprintValue(f), status: f.status?.name || 'Не указан', category: f.status?.statusCategory?.key || '', componentNames: (f.components || []).map((component) => component.name).filter(Boolean), components: (f.components || []).map((component) => component.name).filter(Boolean).join(', ') || 'Без компонента', priority: f.priority?.name || 'Не указан', created: f.created || '', obproject: '', epicKey: String((typeof f[epicField] === 'string' ? f[epicField] : f[epicField]?.key || f[epicField]?.value) || f.epic?.key || ''), labels: Array.isArray(f.labels) ? f.labels : [], epicName: epicNameField ? String(typeof f[epicNameField] === 'string' ? f[epicNameField] : f[epicNameField]?.value || f[epicNameField]?.name || '') : '', thematic: (f.labels || []).some((label) => String(label).toLowerCase() === 'fcrm_umb_epic'), parents: new Set(), missingParents: new Set(), children: new Set(), links: f.issuelinks || [] });
+         });
+         nodes.forEach(node => { const raw = allIssuesByKey.get(node.key); const source = /^(epic|эпик)$/i.test(node.type) ? raw : allIssuesByKey.get(node.epicKey); node.obproject = obprojectKeyOf(source?.fields?.customfield_20100); });
+         nodes.forEach(node => node.links.forEach((link) => {
+@@ -1081,6 +1086,13 @@
+                 (selectedComponents.length > 1 ? '<p class="ozon-dev-menu-hint">Подходит любой из выбранных компонентов</p>' : '') + '</div>' : '') + '</div>';
+         const issueTypes = [...new Set(state.issues.map((issue) => String(issue.fields?.issuetype?.name || 'Задача')))].sort((a, b) => collator.compare(a, b));
+         const typeCombo = '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="type-menu" aria-expanded="' + state.issueTypeOpen + '" aria-label="Фильтр по типу задачи"><span class="ozon-ext-toolbar-label">Тип задачи: ' + escape(state.issueType || 'Все') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.issueTypeOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><div class="ozon-dev-filter-list">' + [{ value: '', label: 'Все' }, ...issueTypes.map(value => ({ value, label: value }))].map(option => '<button type="button" class="ozon-ext-combo-item ' + (state.issueType === option.value ? 'active' : '') + '" data-strategy-action="type-pick" data-value="' + escape(option.value) + '">' + escape(option.label) + '</button>').join('') + '</div></div>' : '') + '</div>';
++        const selectedStatuses = [...state.statusFilter];
++        const statuses = [...new Set([...state.filterStatuses, ...state.issues.map(issue => issue.fields?.status?.name || 'Не указан'), ...selectedStatuses])].sort(collator.compare);
++        const statusCaption = selectedStatuses.length > 1 ? 'Выбрано: ' + selectedStatuses.length : selectedStatuses[0] || 'Все';
++        const statusCombo = '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="status-menu" aria-expanded="' + state.statusOpen + '" aria-label="Фильтр по статусам: ' + escape(statusCaption) + '"><span class="ozon-ext-toolbar-label">Статусы: ' + escape(statusCaption) + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' +
++            (state.statusOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover ozon-strategy-status-popover" role="group" aria-label="Выбор статусов"><input id="ozon-strategy-status-search" type="search" aria-label="Поиск статуса" placeholder="Поиск статуса…" value="' + escape(state.statusQuery) + '"><div class="ozon-dev-filter-list"><button type="button" class="ozon-ext-combo-item" data-strategy-action="statuses-clear"' + (selectedStatuses.length ? '' : ' disabled') + '>Все статусы</button>' +
++                statuses.map(value => '<label class="ozon-strategy-label-option"><input type="checkbox" data-strategy-status-filter="' + escape(value) + '"' + (state.statusFilter.has(value) ? ' checked' : '') + '><span>' + escape(value) + '</span></label>').join('') +
++                '<p class="ozon-ext-toolbar-empty" data-status-empty role="status" hidden>Статусы не найдены</p></div>' + (selectedStatuses.length > 1 ? '<p class="ozon-dev-menu-hint">Подходит любой из выбранных статусов</p>' : '') + '</div>' : '') + '</div>';
+         const labels = [...new Set(state.issues.flatMap(issue => Array.isArray(issue.fields?.labels) ? issue.fields.labels : []))].sort(collator.compare);
+         const labelOptions = [{ value: '', name: 'Без меток' }, ...labels.map(label => ({ value: label, name: label }))];
+         const labelMatches = labelOptions.filter(option => option.name.toLowerCase().includes(state.labelQuery.trim().toLowerCase()));
+@@ -1094,7 +1106,7 @@
+         const recentCaption = recentOptions.find(([days]) => days === state.recentCreated)?.[1] || 'Все задачи';
+         const recentCombo = '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="recent-menu" aria-expanded="' + state.recentOpen + '" aria-label="Недавно созданные: ' + escape(recentCaption) + '"><span class="ozon-ext-toolbar-label">Недавно созданные: ' + escape(recentCaption) + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' +
+             (state.recentOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover" role="group" aria-label="Период создания задачи">' + recentOptions.map(([days,label]) => '<button type="button" class="ozon-ext-combo-item ' + (state.recentCreated === days ? 'active' : '') + '" data-strategy-action="recent-pick" data-days="' + days + '" aria-pressed="' + (state.recentCreated === days) + '">' + escape(label) + '</button>').join('') + '</div>' : '') + '</div>';
+-        const filters = '<div class="ozon-strategy-filters"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="settings-open"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg> Настройки</button><button type="button" class="ozon-ext-btn" data-strategy-action="reload" ' + (state.loading ? 'disabled' : '') + '>' + (state.loaded ? 'Обновить задачи' : 'Загрузить задачи') + '</button><input id="ozon-strategy-search" type="search" placeholder="Поиск по ключу или названию" aria-label="Поиск по ключу или названию" value="' + escape(state.search) + '">' + componentCombo + typeCombo + labelCombo + depthControl() + '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="sort-menu" aria-expanded="' + state.sortOpen + '"><span class="ozon-ext-toolbar-label">Сортировка: ' + (state.sort === 'created' ? 'Сначала новые' : 'Приоритет') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.sortOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="priority">Приоритет</button><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="created">Дата: сначала новые</button></div>' : '') + '</div>' + recentCombo + '<button type="button" class="ozon-ext-btn ' + (state.hideCanceled ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-canceled" aria-pressed="' + state.hideCanceled + '">Скрыть отменённые</button><button type="button" class="ozon-ext-btn ' + (state.hideDone ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-done" aria-pressed="' + state.hideDone + '">Скрыть выполненные</button><button type="button" class="ozon-ext-btn ' + (state.onlyThemes ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="only-themes" aria-pressed="' + state.onlyThemes + '">Только тематики</button>' + ((state.search || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated || state.onlyThemes || state.hideCanceled || state.hideDone) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="reset-filters">Сбросить фильтры</button>' : '') + (state.loaded ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="create">+ Создать тематику</button>' : '') + '</div>' + (state.notice && !actions?.notify ? '<div class="ozon-strategy-notice" role="status">' + escape(state.notice) + ' <button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="dismiss-notice" aria-label="Закрыть уведомление">✕</button></div>' : '') + (state.filtersError ? '<div class="ozon-strategy-message" role="alert">' + escape(state.filtersError) + ' <button type="button" class="ozon-ext-btn" data-strategy-action="retry-filters">Повторить</button></div>' : '');
++        const filters = '<div class="ozon-strategy-filters"><button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="settings-open"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></svg> Настройки</button><button type="button" class="ozon-ext-btn" data-strategy-action="reload" ' + (state.loading ? 'disabled' : '') + '>' + (state.loaded ? 'Обновить задачи' : 'Загрузить задачи') + '</button><input id="ozon-strategy-search" type="search" placeholder="Поиск по ключу или названию" aria-label="Поиск по ключу или названию" value="' + escape(state.search) + '">' + componentCombo + typeCombo + statusCombo + labelCombo + depthControl() + '<div class="ozon-ext-toolbar-combo"><button type="button" class="ozon-ext-toolbar-trigger" data-strategy-action="sort-menu" aria-expanded="' + state.sortOpen + '"><span class="ozon-ext-toolbar-label">Сортировка: ' + (state.sort === 'created' ? 'Сначала новые' : 'Приоритет') + '</span><span class="ozon-ext-toolbar-chevron"></span></button>' + (state.sortOpen ? '<div class="ozon-ext-combo-popover ozon-ext-toolbar-popover"><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="priority">Приоритет</button><button class="ozon-ext-combo-item" data-strategy-action="sort-pick" data-value="created">Дата: сначала новые</button></div>' : '') + '</div>' + recentCombo + '<button type="button" class="ozon-ext-btn ' + (state.hideCanceled ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-canceled" aria-pressed="' + state.hideCanceled + '">Скрыть отменённые</button><button type="button" class="ozon-ext-btn ' + (state.hideDone ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="hide-done" aria-pressed="' + state.hideDone + '">Скрыть выполненные</button><button type="button" class="ozon-ext-btn ' + (state.onlyThemes ? '' : 'ozon-ext-btn-surface') + '" data-strategy-action="only-themes" aria-pressed="' + state.onlyThemes + '">Только тематики</button>' + ((state.search || state.componentFilter.size || state.issueType || state.statusFilter.size || state.labelFilter.size || state.recentCreated || state.onlyThemes || state.hideCanceled || state.hideDone) ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="reset-filters">Сбросить фильтры</button>' : '') + (state.loaded ? '<button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="create">+ Создать тематику</button>' : '') + '</div>' + (state.notice && !actions?.notify ? '<div class="ozon-strategy-notice" role="status">' + escape(state.notice) + ' <button type="button" class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="dismiss-notice" aria-label="Закрыть уведомление">✕</button></div>' : '') + (state.filtersError ? '<div class="ozon-strategy-message" role="alert">' + escape(state.filtersError) + ' <button type="button" class="ozon-ext-btn" data-strategy-action="retry-filters">Повторить</button></div>' : '');
+         const visibleColumns = layout.order.filter(id => !layout.hidden.includes(id));
+         const settings = state.settings ? '<aside class="ozon-dev-settings ozon-dev-settings-stable ozon-strategy-settings" role="dialog" aria-label="Настройки таблицы"><header class="ozon-dev-editor-head"><strong>Настройки таблицы</strong><button class="ozon-ext-btn ozon-ext-btn-surface" data-dev-action="settings-cancel" data-strategy-action="settings-close" aria-label="Закрыть">✕</button></header><label><input type="checkbox" data-strategy-group-components' + (layout.byComponent ? ' checked' : '') + '> Группировать по компонентам</label><strong>Порядок столбцов</strong><p class="ozon-dev-menu-hint">Ширину можно менять за границу заголовка таблицы.</p>' + (groupingUi?.html('strategy-columns', layout.order, columnTitles, 'data-strategy-column-visible', { hidden: layout.hidden, locked: ['task'] }) || '') + '<footer><button class="ozon-ext-btn ozon-ext-btn-surface" data-strategy-action="columns-reset">По умолчанию</button><button class="ozon-ext-btn" data-strategy-action="settings-close">Готово</button></footer></aside>' : '';
+         function tableHtml(rows, loading = false) {
+@@ -1119,7 +1131,7 @@
+         const { nodes, roots, cycles, compare } = buildGraph(state.onlyThemes, true);
+         const filter = state.search.trim().toLowerCase();
+         const exact = exactIssueKey();
+-        const filtering = Boolean(filter || state.componentFilter.size || state.issueType || state.labelFilter.size || state.recentCreated);
++        const filtering = Boolean(filter || state.componentFilter.size || state.issueType || state.statusFilter.size || state.labelFilter.size || state.recentCreated);
+         const recentAsOf = Date.now();
+         const recentCutoff = recentAsOf - state.recentCreated * 24 * 60 * 60 * 1000;
+         const matches = new Set();
+@@ -1131,6 +1143,8 @@
+                     return;
+                 if (state.issueType && node.type !== state.issueType)
+                     return;
++                if (state.statusFilter.size && !state.statusFilter.has(node.status))
++                    return;
+                 if (state.labelFilter.size && !(state.labelFilter.has('') && !node.labels.length) && !node.labels.some((label) => state.labelFilter.has(label)))
+                     return;
+                 if (state.recentCreated) {
+@@ -1460,7 +1474,7 @@
+             const byKey = new Map(options.map((item) => [item.key, item]));
+             const query = String(editor?.query || '').trim().toLowerCase();
+             const visible = new Set();
+-            const pending = options.filter(item => !query || (item.key + ' ' + item.summary).toLowerCase().includes(query)).map(item => item.key);
++            const pending = options.filter(item => !query || [item.key,item.summary,item.epicName].join(' ').toLowerCase().includes(query)).map(item => item.key);
+             while (pending.length) {
+                 const key = pending.pop();
+                 if (visible.has(key))
+@@ -1507,7 +1521,7 @@
+                         '" aria-expanded="' + open + '" aria-label="' + (open ? 'Свернуть ' : 'Развернуть ') + escape(item.key) + '"' +
+                         (editor.busy ? ' disabled' : '') + '><span class="ozon-theme-chevron" aria-hidden="true"></span></button>'
+                     : '<span class="ozon-strategy-theme-toggle-space" aria-hidden="true"></span>';
+-                const match = !query || (item.key + ' ' + item.summary).toLowerCase().includes(query);
++                const match = !query || [item.key,item.summary,item.epicName].join(' ').toLowerCase().includes(query);
+                 const text = '<span class="ozon-mono">' + escape(item.key) + '</span><span class="ozon-strategy-theme-title">' + escape(item.summary) + '</span>' +
+                     (item.components ? '<span class="ozon-strategy-theme-components">' + escape(item.components) + '</span>' : '');
+                 const milestone = isFcrmThemeMilestone(item.summary);
+@@ -1665,7 +1679,7 @@
+                 return;
+             data.forEach((item) => { if (item.key)
+                 epicMetadata.set(item.key, { summary: item.fields?.summary || item.key, status: item.fields?.status?.name || 'Не указан', category: item.fields?.status?.statusCategory?.key || '' }); });
+-            editor.options = data.filter((item) => item.key !== editor.key && canAssignEpic(editor.key,item.key) && /^(epic|эпик)$/i.test(item.fields?.issuetype?.name || '') && (!query || [item.key, item.fields?.summary, epicNameField ? item.fields?.[epicNameField] : '', ...(item.fields?.labels || [])].some(value => String(value || '').toLocaleLowerCase().includes(query)))).slice(0, 100).map((item) => ({ key: item.key, summary: item.fields?.summary || item.key, status: item.fields?.status?.name || 'Не указан', category: item.fields?.status?.statusCategory?.key || '', components: (item.fields?.components || []).map((c) => c.name).join(', ') || 'Без компонента' }));
++            editor.options = data.filter((item) => item.key !== editor.key && canAssignEpic(editor.key,item.key) && /^(epic|эпик)$/i.test(item.fields?.issuetype?.name || '') && (!query || [item.key, item.fields?.summary, epicNameField ? (typeof item.fields?.[epicNameField] === 'string' ? item.fields[epicNameField] : item.fields?.[epicNameField]?.value || item.fields?.[epicNameField]?.name || '') : ''].some(value => String(value || '').toLocaleLowerCase().includes(query)))).slice(0, 100).map((item) => ({ key: item.key, summary: item.fields?.summary || item.key, status: item.fields?.status?.name || 'Не указан', category: item.fields?.status?.statusCategory?.key || '', components: (item.fields?.components || []).map((c) => c.name).join(', ') || 'Без компонента' }));
+         }
+         catch (error) {
+             if (serial === epicSearchSerial && state.editor === editor)
+@@ -1816,6 +1830,39 @@
+                     [...nextList.querySelectorAll('[data-strategy-component-filter]')].find(option => option.dataset.strategyComponentFilter === value)?.focus({ preventScroll: true });
+                 });
+         }
++        const statusPopover = root.querySelector('.ozon-strategy-status-popover');
++        if (statusPopover) {
++            const overshoot = Math.max(0, statusPopover.getBoundingClientRect().right - window.innerWidth + 12);
++            if (overshoot) statusPopover.style.transform = 'translateX(-' + overshoot + 'px)';
++            const statusSearch = statusPopover.querySelector('#ozon-strategy-status-search');
++            const list = statusPopover.querySelector('.ozon-dev-filter-list');
++            const options = [...list.querySelectorAll('[data-strategy-status-filter]')];
++            const empty = list.querySelector('[data-status-empty]');
++            const filterOptions = () => {
++                const query = state.statusQuery.trim().toLowerCase();
++                let hasMatch = false;
++                for (const input of options) { const option = input.closest('label'); option.hidden = !option.textContent.toLowerCase().includes(query); hasMatch ||= !option.hidden; }
++                empty.hidden = hasMatch;
++            };
++            filterOptions();
++            statusSearch.addEventListener('input', () => { state.statusQuery = statusSearch.value; filterOptions(); list.scrollTop = 0; });
++            statusPopover.parentElement?.addEventListener('keydown', event => {
++                if (event.key !== 'Escape') return;
++                event.preventDefault(); event.stopPropagation(); state.statusOpen = false; onRender();
++                root.querySelector('[data-strategy-action="status-menu"]')?.focus({preventScroll:true});
++            });
++            for (const input of options) input.addEventListener('change', () => {
++                const value = input.dataset.strategyStatusFilter;
++                if (input.checked) state.statusFilter.add(value); else state.statusFilter.delete(value);
++                state.filterCollapsed.clear();
++                const scrollTop = list.scrollTop;
++                onRender();
++                const nextList = root.querySelector('.ozon-strategy-status-popover .ozon-dev-filter-list');
++                if (!nextList) return;
++                nextList.scrollTop = scrollTop;
++                [...nextList.querySelectorAll('[data-strategy-status-filter]')].find(option => option.dataset.strategyStatusFilter === value)?.focus({preventScroll:true});
++            });
++        }
+         const labelSearch = root.querySelector('#ozon-strategy-label-search');
+         const labelPopover = root.querySelector('.ozon-strategy-label-popover:not(.ozon-strategy-component-popover)');
+         if (labelPopover) {
+@@ -1859,9 +1906,9 @@
+             outsideBound = true;
+             document.addEventListener('pointerdown', event => {
+                 const target = event.target;
+-                if ((!state.componentOpen && !state.issueTypeOpen && !state.labelOpen && !state.sortOpen && !state.recentOpen) || target?.closest('.ozon-ext-toolbar-combo'))
++                if ((!state.componentOpen && !state.issueTypeOpen && !state.labelOpen && !state.sortOpen && !state.recentOpen && !state.statusOpen) || target?.closest('.ozon-ext-toolbar-combo'))
+                     return;
+-                state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = state.recentOpen = false;
++                state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = state.recentOpen = state.statusOpen = false;
+                 document.querySelectorAll('.ozon-strategy-filters .ozon-ext-toolbar-popover:not(.ozon-depth-options)').forEach(popover => popover.remove());
+                 document.querySelectorAll('.ozon-strategy-filters .ozon-ext-toolbar-trigger[aria-expanded="true"]:not([data-table-depth])').forEach(trigger => trigger.setAttribute('aria-expanded', 'false'));
+             }, true);
+@@ -1985,6 +2032,7 @@
+         root.querySelectorAll('[data-strategy-action]').forEach(button => button.addEventListener('click', async (event) => {
+             event.stopPropagation();
+             if (button.dataset.strategyAction === 'component-menu') {
++                state.statusOpen = false;
+                 state.recentOpen = false;
+                 state.componentOpen = !state.componentOpen;
+                 state.issueTypeOpen = false;
+@@ -1997,6 +2045,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'type-menu') {
++                state.statusOpen = false;
+                 state.recentOpen = false;
+                 state.issueTypeOpen = !state.issueTypeOpen;
+                 state.componentOpen = false;
+@@ -2006,6 +2055,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'label-menu') {
++                state.statusOpen = false;
+                 state.recentOpen = false;
+                 state.labelOpen = !state.labelOpen;
+                 state.labelQuery = '';
+@@ -2017,6 +2067,20 @@
+                     document.getElementById('ozon-strategy-label-search')?.focus({ preventScroll: true });
+                 return;
+             }
++            if (button.dataset.strategyAction === 'status-menu') {
++                state.statusOpen = !state.statusOpen;
++                state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = state.recentOpen = false;
++                state.statusQuery = '';
++                onRender();
++                if (state.statusOpen) root.querySelector('#ozon-strategy-status-search')?.focus({preventScroll:true});
++                else root.querySelector('[data-strategy-action="status-menu"]')?.focus({preventScroll:true});
++                return;
++            }
++            if (button.dataset.strategyAction === 'statuses-clear') {
++                state.statusFilter.clear(); state.statusQuery = ''; state.filterCollapsed.clear(); onRender();
++                root.querySelector('#ozon-strategy-status-search')?.focus({preventScroll:true});
++                return;
++            }
+             if (button.dataset.strategyAction === 'labels-clear') {
+                 state.labelFilter.clear();
+                 state.labelQuery = '';
+@@ -2046,6 +2110,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'sort-menu') {
++                state.statusOpen = false;
+                 state.recentOpen = false;
+                 state.sortOpen = !state.sortOpen;
+                 state.issueTypeOpen = false;
+@@ -2061,6 +2126,7 @@
+                 return;
+             }
+             if (button.dataset.strategyAction === 'recent-menu') {
++                state.statusOpen = false;
+                 state.recentOpen = !state.recentOpen;
+                 state.componentOpen = state.issueTypeOpen = state.labelOpen = state.sortOpen = false;
+                 onRender();
+@@ -2093,6 +2159,7 @@
+                 state.componentOpen = false;
+                 state.componentQuery = '';
+                 state.issueType = '';
++                state.statusFilter.clear(); state.statusOpen = false; state.statusQuery = '';
+                 state.labelFilter.clear();
+                 state.labelOpen = false;
+                 state.labelQuery = '';
+@@ -2772,7 +2839,7 @@
+             pointsField = selected[0]?.pointsField || '';
+             sprintField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-sprint')?.id || '';
+             epicField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-link')?.id || fields.find((field) => /^(epic link|ссылка на эпик)$/i.test(String(field.name || field.untranslatedName || '').trim()))?.id || '';
+-            epicNameField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-label')?.id || fields.find((field) => /^epic name$/i.test(String(field.name || field.untranslatedName || '').trim()))?.id || '';
++            epicNameField = fields.find((field) => field.schema?.custom === 'com.pyxis.greenhopper.jira:gh-epic-label')?.id || fields.find((field) => /^(epic name|epic label|epic метка|метка эпика|название эпика|имя эпика)$/i.test(String(field.name || field.untranslatedName || '').trim()))?.id || '';
+             const backlogOptions = selected.map(item => ({ id: 'backlog-' + item.id, name: 'Бэклог · ' + item.name, state: 'backlog', boardId: item.boardId, pointsField: item.pointsField, teamName: item.name, isBacklog: true }));
+             state.sprints = Array.from(new Map([...result, ...backlogOptions].map(item => [String(item.id), item])).values()).sort(sprintSort);
+         }
+@@ -3271,7 +3338,7 @@
+     function viewControls(part) {
+         const all = state.groups.flatMap(group => group.issues);
+         const epics = new Map();
+-        epicCatalogItems.forEach(raw => { const fields = raw.fields || {}; epics.set(raw.key, { epicKey: raw.key, epicTitle: fields.summary || raw.key, epicStatus: fields.status?.name || 'Статус недоступен', epicCategory: fields.status?.statusCategory?.key || '', epicComponent: (fields.components || []).map((item) => item.name).filter(Boolean).join(', '), epicSearch: epicNameField ? fields[epicNameField] || '' : '' }); });
++        epicCatalogItems.forEach(raw => { const fields = raw.fields || {}; epics.set(raw.key, { epicKey: raw.key, epicTitle: fields.summary || raw.key, epicStatus: fields.status?.name || 'Статус недоступен', epicCategory: fields.status?.statusCategory?.key || '', epicComponent: (fields.components || []).map((item) => item.name).filter(Boolean).join(', '), epicSearch: epicNameField ? (typeof fields[epicNameField] === 'string' ? fields[epicNameField] : fields[epicNameField]?.value || fields[epicNameField]?.name || '') : '' }); });
+         const epicOptions = [{ value: '', label: 'Все' }, { value: '__none', label: 'Без эпика' }, ...[...epics.values()].sort((a, b) => a.epicKey.localeCompare(b.epicKey, 'ru', { numeric: true })).map(issue => ({ value: issue.epicKey, label: issue.epicKey + ' · ' + issue.epicStatus + ' · ' + issue.epicTitle, status: issue.epicStatus, category: issue.epicCategory, summary: issue.epicTitle, component: issue.epicComponent, searchText: issue.epicSearch }))];
+         const streams = [...new Set(all.map(issue => issue.stream).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+         const streamOptions = [{ value: '', label: 'Все' }, { value: '__none', label: 'Без стрима' }, ...streams.map(stream => ({ value: stream, label: streamDisplay(stream) }))];
+@@ -3463,7 +3530,7 @@
+                             return true;
+                         const fields = issue.fields || {};
+                         const epicName = epicNameField ? fields[epicNameField] : '';
+-                        const values = [issue.key, fields.summary, epicName, ...(Array.isArray(fields.labels) ? fields.labels : [])];
++                        const values = [issue.key, fields.summary, typeof epicName === 'string' ? epicName : epicName?.value || epicName?.name || ''];
+                         return values.some(value => String(value || '').toLocaleLowerCase().includes(normalized));
+                     }).slice(0, 100).map((issue) => ({ value: issue.key, raw: issue, label: issue.key + ' · ' + (issue.fields?.status?.name || '') + ' · ' + (issue.fields?.summary || '') }));
+                     editor.options = [{ value: null, label: 'Без эпика' }, ...options];
+@@ -4114,12 +4181,7 @@
+         section?.addEventListener('click', event => {
+             if (event.target.closest('.ozon-ext-toolbar-combo,.ozon-dev-editor,.ozon-dev-settings'))
+                 return;
+-            if (state.editor && !state.editor.busy) {
+-                state.editor = null;
+-                ++editorRequest;
+-                onRender();
+-                return;
+-            }
++            if (state.editor) return;
+             if (state.menu || state.teamOpen || state.sprintsOpen) {
+                 state.menu = '';
+                 state.teamOpen = false;
+@@ -10668,6 +10730,7 @@
+   let closedSprintIds = new Set();
+   let closedSprintNames = new Set();
+   let epicNameByKey = {}; // Все эпики (для отображения названий)
++  const epicNameLabelByKey = {};
+   let epicStatusByKey = {};
+   let epicLabelsByKey = {};
+   let epicObprojectByFcrmEpicKey = {};
+@@ -10957,6 +11020,7 @@
+       if (fields.summary) epicNameByKey[issue.key] = String(fields.summary);
+       if (fields.status) epicStatusByKey[issue.key] = readStatusName(fields.status, '');
+       if (Array.isArray(fields.labels)) epicLabelsByKey[issue.key] = fields.labels;
++      if (discoveredFields.epicName && Object.hasOwn(fields,discoveredFields.epicName)) { const value = fields[discoveredFields.epicName]; epicNameLabelByKey[issue.key] = String(typeof value === 'string' ? value : value?.value || value?.name || ''); }
+       if (!Object.prototype.hasOwnProperty.call(fields, 'customfield_20100')) return;
+       let value = fields.customfield_20100;
+       if (Array.isArray(value)) value = value[0];
+@@ -13020,11 +13084,56 @@
+     } catch (e) {}
+   }
+ 
++  const epicSearchCatalogCache = new Map();
++  function epicSearchText(issue, epicNameField) {
++    const fields = issue.fields || {}, raw = epicNameField ? fields[epicNameField] : '';
++    const epicLabel = typeof raw === 'string' ? raw : raw?.value || raw?.name || '';
++    return [issue.key,fields.summary,epicLabel].filter(Boolean).join(' ').toLocaleLowerCase();
++  }
++  async function loadEpicSearchCatalog(scope, epicNameField, signal) {
++    const cacheKey = scope + '|' + (epicNameField || ''), cached = epicSearchCatalogCache.get(cacheKey);
++    if (cached && Date.now() - cached.at < 120000) return cached.issues;
++    const fields = [...new Set(['summary','status','components','issuetype','labels',epicNameField].filter(Boolean))].join(',');
++    const jql = (scope ? scope + ' AND ' : '') + 'issuetype = Epic ORDER BY updated DESC';
++    async function page(startAt) {
++      const params = new URLSearchParams({jql,fields,startAt:String(startAt),maxResults:'100'});
++      const response = await fetch('/rest/api/2/search?' + params.toString(), {cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'},signal});
++      if (!response.ok) throw new Error('Не удалось загрузить эпики Jira (HTTP ' + response.status + ')');
++      const data = await response.json();
++      if (!Array.isArray(data.issues) || !Number.isFinite(Number(data.total)) || (data.startAt != null && Number(data.startAt) !== startAt)) throw new Error('Jira вернула неполный список эпиков.');
++      return data;
++    }
++    const first = await page(0), total = Number(first.total), issues = [...first.issues], seen = new Set(issues.map(issue => issue.key));
++    if (!issues.length && total) throw new Error('Jira вернула неполный список эпиков.');
++    const step = issues.length || 100;
++    for (let start = issues.length; start < total;) {
++      const offsets = [start,start+step,start+step*2].filter(offset => offset < total);
++      const pages = await Promise.all(offsets.map(page));
++      for (let i=0;i<pages.length;i++) {
++        if (!pages[i].issues.length || (i < pages.length - 1 && pages[i].issues.length !== step)) throw new Error('Jira вернула неполный список эпиков.');
++        for (const issue of pages[i].issues) if (issue.key && !seen.has(issue.key)) {seen.add(issue.key);issues.push(issue);}
++      }
++      start = offsets.at(-1) + pages.at(-1).issues.length;
++    }
++    if (signal?.aborted) throw new DOMException('Поиск отменён','AbortError');
++    epicSearchCatalogCache.set(cacheKey,{at:Date.now(),issues});
++    return issues;
++  }
++
+   async function searchProductEpicsInJira(query, issueKey) {
+     const project = epicAssignmentProject(issueKey) || CONFIG.projectKey;
+     const qClean = String(query || '').trim().replace(/["\\]/g, '');
+     const exact = /(?:^|\/browse\/)([A-Z][A-Z0-9_]*-\d+)(?:[/?#].*)?$/i.exec(qClean)?.[1];
+     if (exact && !canAssignEpic(issueKey,exact)) return;
++    if (qClean && !exact) {
++      try {
++        await discoverJiraIssueFields();
++        const catalog = await loadEpicSearchCatalog('project = ' + project,discoveredFields.epicName,AbortSignal.timeout(30000));
++        const epics = catalog.filter(issue => getIssueProjectKey(issue.key) === project && epicSearchText(issue,discoveredFields.epicName).includes(qClean.toLocaleLowerCase()));
++        cacheEpicMetadata(epics);
++        epics.forEach(issue => { const name = issue.fields?.summary || issue.key; epicNameByKey[issue.key] = name; if (project === CONFIG.projectKey) fcrmEpicNameByKey[issue.key] = name; });
++      } catch (_) { /* Existing Jira text search still applies if the full catalog is unavailable. */ }
++    }
+ 
+     // Use GreenHopper's project filter and verify returned keys below.
+     try {
+@@ -13122,7 +13231,7 @@
+           fields.find(field => names.test(nameOf(field)))?.id;
+         discoveredFields.sprint = fieldId('gh-sprint', /^(sprint|спринт)$/) || discoveredFields.sprint;
+         discoveredFields.epicLink = fieldId('gh-epic-link', /^(epic link|epic связь|ссылка на эпик)$/) || discoveredFields.epicLink;
+-        discoveredFields.epicName = fieldId('gh-epic-label', /^(epic name|название эпика|имя эпика)$/) || discoveredFields.epicName;
++        discoveredFields.epicName = fieldId('gh-epic-label', /^(epic name|epic label|epic метка|метка эпика|название эпика|имя эпика)$/) || discoveredFields.epicName;
+         discoveredFields.storyPoints = fields.find(field => /^(story points?|стори поинты)$/.test(nameOf(field)))?.id || discoveredFields.storyPoints;
+         const owners = fields.filter(field => /заказчик|^owner$|^customer$/.test(nameOf(field)));
+         const exact = owners.filter(field => nameOf(field).includes('заказчик') && nameOf(field).includes('owner'));
+@@ -14564,7 +14673,7 @@
+       const filteredEpics = Object.keys(assignmentEpics).filter((k) => {
+         if (!q) return true;
+         const name = (assignmentEpics[k] || '').toLowerCase();
+-        return k.toLowerCase().includes(q) || name.includes(q);
++        return k.toLowerCase().includes(q) || name.includes(q) || (epicNameLabelByKey[k] || '').toLowerCase().includes(q);
+       });
+       epicPopoverHtml = `
+         <aside role="dialog" aria-label="Эпик задачи" class="ozon-ext-inner-ctrl ozon-ext-combo-popover ozon-ext-epic-picker-popover" style="min-width:290px;padding:6px;display:flex;flex-direction:column;gap:5px;" onclick="event.stopPropagation();">
+@@ -15299,7 +15408,7 @@
+     const filteredSbEpics = epicKeys.filter((k) => {
+       if (!sbEpicQ) return true;
+       const nm = (epicMap[k] || '').toLowerCase();
+-      return k.toLowerCase().includes(sbEpicQ) || nm.includes(sbEpicQ);
++      return k.toLowerCase().includes(sbEpicQ) || nm.includes(sbEpicQ) || (epicNameLabelByKey[k] || '').toLowerCase().includes(sbEpicQ);
+     });
+ 
+     // Фильтрация для Input-Select компонента задачи
+@@ -15840,7 +15949,7 @@
+     const current = options.find(option => option.value === value);
+     const open = activeToolbarFilter === id;
+     const query = toolbarFilterSearch.trim().toLowerCase();
+-    const matches = options.filter(option => !query || option.label.toLowerCase().includes(query));
++    const matches = options.filter(option => !query || (option.label + (id === 'epic' ? ' ' + (epicNameLabelByKey[option.value] || '') : '')).toLowerCase().includes(query));
+     if (id === 'epic' && /^fcrm-\d+$/i.test(query) && !matches.some(option => String(option.value).toLowerCase() === query)) matches.push({value:query.toUpperCase(),label:query.toUpperCase()});
+     const optionLabel = (option) => {
+       if (option.value !== 'all' && id === 'status') return getStatusBadgeHtml(option.label);
+@@ -16044,10 +16153,9 @@
+       const anchor = cell.querySelector('a[href*="/browse/"]');
+       const key = /\/browse\/([A-Z][A-Z0-9_]*-\d+)/i.exec(anchor?.getAttribute('href') || '')?.[1]?.toUpperCase();
+       if (!key || cell.querySelector('[data-refresh-single-issue]')) return;
+-      const button = document.createElement('button'); button.type = 'button'; button.className = 'ozon-ext-inner-ctrl ozon-ext-btn ozon-ext-btn-surface';
++      const button = document.createElement('button'); button.type = 'button'; button.className = 'ozon-ext-inner-ctrl ozon-ext-refresh-ref';
+       button.dataset.refreshSingleIssue = key; button.title = 'Обновить данные ' + key + ' из Jira'; button.setAttribute('aria-label', button.title);
+-      button.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:2px';
+-      button.innerHTML = singleIssueRefreshes.has(key) ? '<span class="ozon-ext-spinner" aria-hidden="true"></span>' : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/></svg>';
++      button.innerHTML = singleIssueRefreshes.has(key) ? '<span class="ozon-ext-spinner" aria-hidden="true"></span>' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/></svg>';
+       button.disabled = singleIssueRefreshes.size > 0;
+       const view = activeDashboardView;
+       button.addEventListener('click', event => {event.preventDefault();event.stopPropagation();void refreshListIssue(key,view);});
+@@ -16838,7 +16946,49 @@
+     } catch (_) { finish(null); }
+   }
+ 
++  let sidebarAdviceTooltipOwner = null;
++  function hideSidebarAdviceTooltip() {
++    const tooltip = document.getElementById('ozon-sidebar-advice-portal');
++    if (tooltip) tooltip.hidden = true;
++    if (sidebarAdviceTooltipOwner?.isConnected && sidebarAdviceTooltipOwner.dataset.originalAdviceDesc)
++      sidebarAdviceTooltipOwner.setAttribute('aria-describedby',sidebarAdviceTooltipOwner.dataset.originalAdviceDesc);
++    sidebarAdviceTooltipOwner = null;
++  }
++  function sidebarAdviceTooltipPosition(target, panel, size, viewport) {
++    const margin = 8, left = Math.max(margin,panel?.left + margin || margin), right = Math.min(viewport.width - margin,panel?.right - margin || viewport.width - margin);
++    const top = Math.max(margin,panel?.top + margin || margin), bottom = Math.min(viewport.height - margin,panel?.bottom - margin || viewport.height - margin);
++    const x = Math.max(left,Math.min(target.left,right - size.width));
++    const below = target.bottom + 5, above = target.top - size.height - 5;
++    const y = below + size.height <= bottom ? below : Math.max(top,Math.min(above,bottom - size.height));
++    return {left:x,top:y,maxWidth:Math.max(1,right-left),maxHeight:Math.max(1,bottom-top)};
++  }
++  function showSidebarAdviceTooltip(indicator) {
++    if (indicator.dataset.tooltipDismissed) return;
++    const source = indicator.nextElementSibling;
++    if (!source?.textContent?.trim()) return;
++    let tooltip = document.getElementById('ozon-sidebar-advice-portal');
++    if (!tooltip) {
++      tooltip = document.createElement('div'); tooltip.id = 'ozon-sidebar-advice-portal'; tooltip.className = 'ozon-sidebar-advice-portal'; tooltip.setAttribute('role','tooltip'); document.body.appendChild(tooltip);
++    }
++    if (sidebarAdviceTooltipOwner && sidebarAdviceTooltipOwner !== indicator) hideSidebarAdviceTooltip();
++    sidebarAdviceTooltipOwner = indicator;
++    if (!indicator.dataset.originalAdviceDesc) indicator.dataset.originalAdviceDesc = indicator.getAttribute('aria-describedby') || '';
++    indicator.setAttribute('aria-describedby',tooltip.id);
++    tooltip.textContent = source.textContent;
++    const root = document.getElementById('ozon-structure-root'), theme = root ? getComputedStyle(root) : null;
++    tooltip.style.background = theme?.getPropertyValue('--ozon-fcrm-surface').trim() || '#fff';
++    tooltip.style.color = theme?.getPropertyValue('--ozon-fcrm-text').trim() || '#18253b';
++    tooltip.style.borderColor = theme?.getPropertyValue('--ozon-fcrm-border').trim() || '#dbe4f0';
++    const viewport = {width:window.innerWidth,height:window.innerHeight}, panel = document.getElementById('ozon-ext-sidebar-panel')?.getBoundingClientRect();
++    const bounds = sidebarAdviceTooltipPosition(indicator.getBoundingClientRect(),panel,{width:0,height:0},viewport);
++    tooltip.style.maxWidth = Math.min(300,bounds.maxWidth) + 'px'; tooltip.style.maxHeight = bounds.maxHeight + 'px';
++    tooltip.hidden = false;
++    const pos = sidebarAdviceTooltipPosition(indicator.getBoundingClientRect(),panel,tooltip.getBoundingClientRect(),viewport);
++    tooltip.style.left = pos.left + 'px'; tooltip.style.top = pos.top + 'px';
++  }
++
+   function renderStructure() {
++    hideSidebarAdviceTooltip();
+     let root = document.getElementById('ozon-structure-root');
+     if (!isTargetBoardPage() || !isStructureVisible) {
+       if (dashboardFullscreen) setDashboardFullscreen(root, false);
+@@ -17281,14 +17431,20 @@
+         }
+       });
+     });
++    if (!root.__ozonAdvicePortalBound) {
++      root.__ozonAdvicePortalBound = true;
++      root.addEventListener('scroll',hideSidebarAdviceTooltip,true);
++      window.addEventListener('resize',hideSidebarAdviceTooltip);
++    }
+     root.querySelectorAll('[data-sidebar-advice-tooltip]').forEach(indicator => {
++      indicator.addEventListener('mouseenter',() => showSidebarAdviceTooltip(indicator));
++      indicator.addEventListener('mouseleave',() => { if (document.activeElement !== indicator) hideSidebarAdviceTooltip(); });
++      indicator.addEventListener('focus',() => showSidebarAdviceTooltip(indicator));
++      indicator.addEventListener('blur',() => { hideSidebarAdviceTooltip(); delete indicator.dataset.tooltipDismissed; });
+       indicator.addEventListener('keydown',event => {
+         if (event.key !== 'Escape' || indicator.dataset.tooltipDismissed) return;
+-        event.stopPropagation();
+-        event.preventDefault();
+-        indicator.dataset.tooltipDismissed = 'true';
++        event.stopPropagation(); event.preventDefault(); indicator.dataset.tooltipDismissed = 'true'; hideSidebarAdviceTooltip();
+       });
+-      indicator.addEventListener('blur',() => { delete indicator.dataset.tooltipDismissed; });
+     });
+     root.querySelectorAll('[data-ticket-search-run]').forEach(button => {
+       button.addEventListener('click', async () => {
+@@ -17638,6 +17794,7 @@
+           tbody.innerHTML = buildTableRowsHtml(filtered);
+           document.getElementById("ozon-ext-toggle-done").textContent = doneToggleLabel(doneCount);
+           bindTableBodyEvents(tbody);
++          decorateSingleIssueRefresh(tbody);
+           restoreAllScrollPositions(saved);
+         }
+       });
+@@ -19250,9 +19407,18 @@
+       const summary = task?.summary || issue?.fields?.summary || '';
+       if (summary) panel.querySelector('.component-editor-head')?.insertAdjacentHTML('afterend', '<div class="component-editor-context" title="' + escapeHtml(summary) + '">' + escapeHtml(summary) + '</div>');
+     }
+-    let priorityEditor = null;
++    let priorityEditor = null, componentEditor = null, planningEditor = null;
++    function closeOtherSideEditors(kind) {
++      if ((kind !== 'priority' && priorityEditor?.dataset.busy === 'true') ||
++          (kind !== 'planning' && planningEditor?.dataset.busy === 'true') ||
++          (kind !== 'component' && componentEditor?.isConnected && componentEditor.querySelector('[data-save]:disabled'))) return false;
++      if (kind !== 'priority') priorityEditor?.closePriority(false);
++      if (kind !== 'planning') planningEditor?.closePlanningEditor(false);
++      if (kind !== 'component') { componentEditor?.remove(); componentEditor = null; }
++      return true;
++    }
+     async function openPriorityEditor(key,trigger) {
+-      if (!key) return;
++      if (!key || !closeOtherSideEditors('priority')) return;
+       if (priorityEditor?.dataset.busy==='true') return;
+       priorityEditor?.closePriority(false);
+       const panel = document.createElement('aside'); priorityEditor = panel;
+@@ -19323,12 +19489,10 @@
+       event.preventDefault(); event.stopImmediatePropagation();
+       openPriorityEditor(button.getAttribute('data-priority-key') || button.getAttribute('data-key'),button);
+     }, true);
+-    document.addEventListener('pointerdown', event => { if (priorityEditor?.isConnected && event.target instanceof Element && !priorityEditor.contains(event.target)) priorityEditor.closePriority(false); }, true);
+     document.addEventListener('keydown', event => { if (isStructureVisible && event.key==='Escape' && priorityEditor?.isConnected) {event.stopImmediatePropagation();priorityEditor.closePriority();} },true);
+     // Общий редактор компонентов для таблиц и связей во всех представлениях.
+-    let componentEditor = null;
+     async function openComponentEditor(key) {
+-      if (!key) return;
++      if (!key || !closeOtherSideEditors('component')) return;
+       componentEditor?.remove();
+       const panel = document.createElement('aside');
+       componentEditor = panel;
+@@ -19437,8 +19601,6 @@
+       if (target.getAttribute('data-action') === 'open-ip-comp-combo') { const task = tasks.find((item) => item.key === selectedTaskKey); key = task?.inProjectLinks?.[Number(target.getAttribute('data-link-idx'))]?.key || ''; }
+       openComponentEditor(key);
+     }, true);
+-    document.addEventListener('pointerdown', (event) => { if (componentEditor?.isConnected && event.target instanceof Element && !componentEditor.contains(event.target)) { componentEditor.remove(); componentEditor = null; event.stopImmediatePropagation(); } }, true);
+-    let planningEditor = null;
+     const planningTriggers = [
+       '#ozon-sb-epic-trigger', '[data-action="open-table-epic-combo"]',
+       '[data-action="toggle-search-select"][data-select-id="sidebar-sprint"]',
+@@ -19516,33 +19678,29 @@
+ 
+     async function searchPlanningEpics(key, search, epicName, signal, fromReport) {
+       const query = search.trim().replace(/["\\*?~]/g,' ').trim();
+-      const project = epicAssignmentProject(key);
+-      const projects = new Set(['FCRM','OBPROJECT']);
++      const project = epicAssignmentProject(key), projects = new Set(['FCRM','OBPROJECT']);
+       const ownProject = getIssueProjectKey(key);
+       if (!project && fromReport && /^[A-Z][A-Z0-9_]*$/.test(ownProject)) projects.add(ownProject);
+       const requested = /(?:^|\/browse\/)([A-Z][A-Z0-9_]*-\d+)(?:[/?#].*)?$/i.exec(query)?.[1].toUpperCase();
+       if (requested && !canAssignEpic(key,requested)) return [];
+       const exact = requested && (project || fromReport || projects.has(getIssueProjectKey(requested))) ? requested : '';
+-      const projectClause = project ? 'project = ' + project : exact && fromReport ? '' : 'project in (' + [...projects].join(', ') + ')';
+-      let jql = (projectClause ? projectClause + ' AND ' : '') + 'issuetype = Epic';
+-      if (exact) jql += ' AND key = ' + JSON.stringify(exact);
+-      else if (query) {
+-        const text = JSON.stringify(query + '*');
+-        const conditions = ['summary ~ ' + text];
+-        const epicNameId = /^customfield_(\d+)$/.exec(epicName || '')?.[1];
+-        if (epicNameId) conditions.push('cf[' + epicNameId + '] ~ ' + text);
+-        if (/^[\w.-]+$/.test(query)) conditions.push('labels = ' + JSON.stringify(query));
+-        jql += ' AND (' + conditions.join(' OR ') + ')';
++      const scope = project ? 'project = ' + project : exact && fromReport ? '' : 'project in (' + [...projects].join(', ') + ')';
++      let issues;
++      if (exact || !query) {
++        const fields = [...new Set(['summary','status','components','issuetype','labels',epicName].filter(Boolean))].join(',');
++        const jql = (scope ? scope + ' AND ' : '') + 'issuetype = Epic' + (exact ? ' AND key = ' + JSON.stringify(exact) : '') + ' ORDER BY updated DESC';
++        const params = new URLSearchParams({jql,fields,maxResults:exact ? '1' : '60'});
++        const response = await fetch('/rest/api/2/search?' + params.toString(), {cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'},signal});
++        if (!response.ok) throw new Error('Не удалось найти эпик Jira (HTTP ' + response.status + ')');
++        const data = await response.json(); if (!Array.isArray(data.issues)) throw new Error('Jira не вернула список эпиков'); issues = data.issues;
++      } else {
++        issues = await loadEpicSearchCatalog(scope,epicName,signal);
+       }
+-      const params = new URLSearchParams({jql:jql + ' ORDER BY updated DESC',fields:'summary,status,components,issuetype,labels',maxResults:'60'});
+-      const response = await fetch('/rest/api/2/search?' + params.toString(), {cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'},signal});
+-      if (!response.ok) throw new Error('Не удалось найти эпики в Jira (HTTP ' + response.status + ')');
+-      const data = await response.json();
+-      if (!Array.isArray(data.issues)) throw new Error('Jira не вернула список эпиков');
+-      return data.issues.filter(issue => issue.key !== key && /^[A-Z][A-Z0-9_]*-\d+$/.test(issue.key) &&
+-        canAssignEpic(key,issue.key) && (exact && (project || fromReport) ? issue.key === exact : project || projects.has(getIssueProjectKey(issue.key))) &&
+-        isEpicIssueType(issue.fields?.issuetype?.name))
+-        .map(issue => ({id:issue.key,name:issue.fields.summary || issue.key,fields:issue.fields}));
++      const normalized = query.toLocaleLowerCase();
++      return issues.filter(issue => issue.key !== key && /^[A-Z][A-Z0-9_]*-\d+$/.test(issue.key) && canAssignEpic(key,issue.key) &&
++        (exact && (project || fromReport) ? issue.key === exact : project || projects.has(getIssueProjectKey(issue.key))) &&
++        isEpicIssueType(issue.fields?.issuetype?.name) && (!normalized || epicSearchText(issue,epicName).includes(normalized)))
++        .slice(0,60).map(issue => ({id:issue.key,name:issue.fields.summary || issue.key,fields:issue.fields}));
+     }
+ 
+     async function savePlanningAssignee(key, option) {
+@@ -19641,7 +19799,7 @@
+     }
+ 
+     function openPlanningEditor(key, kind, trigger) {
+-      if (!key || planningEditor?.dataset.busy === 'true') return;
++      if (!key || planningEditor?.dataset.busy === 'true' || !closeOtherSideEditors('planning')) return;
+       planningEditor?.closePlanningEditor(false);
+       const panel = document.createElement('aside');
+       planningEditor = panel;
+@@ -19697,7 +19855,9 @@
+         list.innerHTML = displayed.length ? displayed.map((option,index) => {
+           const selected = option.id === current?.id;
+           const details = isSprint ? getSprintStateBadgeHtml(option.name, (option.state || '').toUpperCase()) : (option.fields?.status?.name ? getStatusBadgeHtml(option.fields.status.name) : '');
+-          const secondaryText = !isSprint && option.id && (!isAssignee || option.id !== option.name) ? '<small class="ozon-planning-option-key">' + escapeHtml([option.id,...(option.fields?.components || []).map(component => component.name)].filter(Boolean).join(' · ')) + '</small>' : '';
++          const epicLabel = !isSprint && !isAssignee && fields.epicName ? option.fields?.[fields.epicName] : '';
++          const labelText = typeof epicLabel === 'string' ? epicLabel : epicLabel?.value || epicLabel?.name || '';
++          const secondaryText = !isSprint && option.id && (!isAssignee || option.id !== option.name) ? '<small class="ozon-planning-option-key">' + escapeHtml([option.id,labelText && labelText !== option.name ? labelText : '',...(option.fields?.components || []).map(component => component.name)].filter(Boolean).join(' · ')) + '</small>' : '';
+           const row = '<button type="button" class="component-editor-option' + (selected ? ' is-selected' : '') + '" aria-pressed="' + selected + '" data-option="' + index + '"' + (busy ? ' disabled' : '') + '>' + (isAssignee ? jiraPeople.avatar(option.person) : '') + '<span class="ozon-planning-option-text">' + secondaryText + '<span>' + escapeHtml(option.name) + '</span></span>' + details + '</button>';
+           return isAssignee && option.person?.login ? '<div class="ozon-person-line">' + row + jiraPeople.copyButton(option.person) + '</div>' : row;
+         }).join('') : '<p>Ничего не найдено</p>';
+@@ -19770,8 +19930,10 @@
+       });
+ 
+       void (async () => {
+-        const fieldList = isSprint ? ['summary','issuetype','components','sprint','closedSprints',fields.sprint] : isAssignee ? ['summary','assignee'] : ['summary','epic',fields.epic];
+         try {
++          await discoverJiraIssueFields().catch(() => {});
++          Object.assign(fields,planningFields());
++          const fieldList = isSprint ? ['summary','issuetype','components','sprint','closedSprints',fields.sprint] : isAssignee ? ['summary','assignee'] : ['summary','epic',fields.epic];
+           const issue = await readPlanningIssue(key,fieldList,lifetime.signal);
+           if (!panel.isConnected) return;
+           if (!isSprint && !isAssignee && epicAssignmentProject(key) && issue.key !== key) {
+@@ -19840,9 +20002,6 @@
+       const kind = action === 'edit-assignee' ? 'assignee' : trigger.id === 'ozon-sb-epic-trigger' || action.includes('epic') ? 'epic' : 'sprint';
+       openPlanningEditor(key,kind,trigger);
+     },true);
+-    document.addEventListener('pointerdown', event => {
+-      if (planningEditor?.isConnected && event.target instanceof Element && !planningEditor.contains(event.target)) planningEditor.closePlanningEditor(false);
+-    },true);
+     document.addEventListener('keydown', event => {
+       if (isStructureVisible && event.key === 'Escape' && planningEditor?.isConnected) {
+         event.stopImmediatePropagation();
+@@ -19908,17 +20067,6 @@
+         document.querySelector('.ozon-ext-create-menu')?.remove();
+       }
+       if (otherLinkMenuOpen && target instanceof Element && !target.closest('.ozon-ext-other-link-menu, [data-action="toggle-other-link-menu"]')) { otherLinkMenuOpen = false; document.querySelector('.ozon-ext-other-link-menu')?.remove(); }
+-      if (!(target instanceof Element) || target.closest('.ozon-ext-combo-popover, [role="dialog"]:not(#ozon-dev-editor-panel):not(#o3ds-layer), #ozon-ext-sidebar-resizer')) return;
+-      const panels = ['#o3ds-layer', '.ozon-dev-settings', '#ozon-dev-editor-panel'];
+-      const panel = panels.map(selector => document.querySelector(selector)).find(Boolean);
+-      if (panel?.id === 'o3ds-layer' && target.closest('#ozon-ext-sidebar-panel, #ozon-ext-sidebar-resizer')) return;
+-      if (!panel || panel.contains(target)) return;
+-      setTimeout(() => {
+-        if (!panel.isConnected) return;
+-        if (panel.id === 'o3ds-layer') { document.dispatchEvent(new CustomEvent('ozon-close-assistant')); return; }
+-        if (panel.matches('.ozon-dev-settings')) { panel.querySelector('[data-dev-action="settings-cancel"]')?.click(); return; }
+-        if (panel.id === 'ozon-dev-editor-panel') panel.querySelector('[data-dev-action="close-editor"]')?.click();
+-      }, 0);
+     }, true);
+     if (activeDashboardView === 'product') prepareProductFilters();
+     if (activeDashboardView === 'strategy') strategicDashboard.prepareFilters();
+@@ -19943,14 +20091,13 @@
+         !e.target.closest('#ozon-ext-toggle-col-order') &&
+         !e.target.closest('.ozon-ext-product-settings')
+       ) {
+-        if (activeTableCombo || sbEpicComboOpen || sbCompComboOpen || sbIpCompOpenIdx !== null || sbIpSprintOpenIdx !== null || isColOrderPanelOpen || activeToolbarFilter || activeSearchSelectId) {
++        if (activeTableCombo || sbEpicComboOpen || sbCompComboOpen || sbIpCompOpenIdx !== null || sbIpSprintOpenIdx !== null || activeToolbarFilter || activeSearchSelectId) {
+           activeTableCombo = null;
+           tableUserSearchResults = [];
+           sbEpicComboOpen = false;
+           sbCompComboOpen = false;
+           sbIpCompOpenIdx = null;
+           sbIpSprintOpenIdx = null;
+-          isColOrderPanelOpen = false;
+           activeToolbarFilter = '';
+           toolbarFilterSearch = '';
+           activeSearchSelectId = '';
