@@ -75,6 +75,9 @@ export function createSlideEditor() {
   }
   const validLinkView = value => value.value==='standard' || (value.value==='text' && ['prominent','compact'].includes(value.variantAnchor));
   const validTaskStatus = value => ['dot','badge'].includes(value.value);
+  const CALENDAR_VIEW_KEY='fcrmSlideEditorCalendarView',CALENDAR_VIEW_KIND='fcrm-slide-editor/calendar-view/v1';
+  const validCalendarView = value => ['compact','bands'].includes(value.view) && [1,2,3].includes(value.legendColumns);
+  const calendarViewSetting = plan => markedSetting(plan,CALENDAR_VIEW_KEY,CALENDAR_VIEW_KIND,validCalendarView)?.value || {view:'compact',legendColumns:1};
   const linkViewSetting = link => markedSetting(link,LINK_VIEW_KEY,LINK_VIEW_KIND,validLinkView);
   const taskStatusSetting = task => markedSetting(task,TASK_STATUS_KEY,TASK_STATUS_KIND,validTaskStatus);
   function writeMarkedSetting(owner,prefix,kind,valid,patch) {
@@ -1903,7 +1906,19 @@ export function createSlideEditor() {
       const visible=events.filter(e=>e.end>=period.start && e.start<=period.end);
       result.periodLabel=periodLabel(period,calendar);
       y+=safeText(ctx,ops,result.periodLabel,0,y,width,16,calendar.axisWeight,palette.mutedText,issues,'axis')+5;
-      if(period.mode==='week') {
+      const view=calendarViewSetting(calendar);
+      if(view.view==='compact') {
+        function runs(start,end) {const out=[];let last=null;for(let d=start;d<=end;d++){const es=visible.filter(e=>d>=e.start && d<=e.end),key=es.length>1?es.map(e=>e.number).join(' + '):'';if(!key){last=null;continue;}if(last && last.key===key && last.end===d-1)last.end=d;else{last={start:d,end:d,key};out.push(last);}}return out;}
+        function runLabel(r){return labelDay(r.start)+(r.end===r.start?'':' – '+labelDay(r.end))+': события '+r.key;}
+        function details(rs,x,top,w){for(const r of rs)top+=safeText(ctx,ops,runLabel(r),x,top,w,14,calendar.legendWeight,palette.mutedText,issues,'overlap')+3;return top;}
+        function dayCell(day,x,top,w,h,belongs=true){const es=belongs?visible.filter(e=>day>=e.start && day<=e.end):[];if(es.length){const fill=es[0].fill,st=bandStyle(fill,palette);rect(ops,x+1,top+1,Math.max(1,w-2),h-2,fill,4,st.stroke,st.strokeWidth,st.secondStroke,st.secondStrokeWidth);}const ink=es.length?contrastInk(es[0].fill):belongs?palette.text:palette.faded;const date=String(dayParts(day).day),reserve=es.length>1?7:0;ctx.font=font(calendar.axisWeight,16);if(ctx.measureText(date).width>w-reserve-2)addIssue(issues,'date-width','Дата и отметка пересечения не помещаются: увеличьте ширину календаря');text(ops,date,x+(w-reserve)/2,top+3,16,calendar.axisWeight,ink,'center');if(es.length>1)text(ops,'+',x+w-1,top+1,9,700,ink,'right');cells.push({date:isoDay(day),ordinal:day,x,y:top,w,h,inMonth:belongs,eventIds:es.map(e=>e.id)});}
+        if(period.mode==='week'){const gap=4,cw=(width-gap*6)/7,ch=48;if(cw<25)addIssue(issues,'width','Неделя календаря не помещается по ширине');for(let i=0;i<7;i++){const xx=i*(cw+gap);ctx.font=font(calendar.axisWeight,16);if(ctx.measureText(WEEKDAYS[i]).width>cw-4)addIssue(issues,'weekday-width','Названия дней недели не помещаются');rect(ops,xx,y,cw,ch,palette.surface,6);text(ops,WEEKDAYS[i],xx+cw/2,y+4,16,calendar.axisWeight,palette.muted,'center');dayCell(period.start+i,xx+2,y+23,cw-4,23);}y=details(runs(period.start,period.end),0,y+ch+6,width)+6;}
+        else {const cols=period.months.length===1?1:Math.max(1,Math.min(3,Math.floor((width+10)/200))),gap=10,cw=(width-gap*(cols-1))/cols;
+          const models=period.months.map(month=>{const first=firstDay(month.year,month.month),start=monday(first),length=monthCountDays(month.year,month.month),weeks=Math.ceil((first-start+length)/7),rs=runs(first,first+length-1);let extra=0;for(const run of rs){ctx.font=font(calendar.legendWeight,14);extra+=Math.max(1,wrap(ctx,runLabel(run),cw-16,ctx.font).length)*17+3;}return {month,first,start,length,weeks,rs,height:61+weeks*25+extra};});
+          const rows=Math.ceil(models.length/cols),rowHeights=Array.from({length:rows},(_,i)=>Math.max(...models.slice(i*cols,(i+1)*cols).map(m=>m.height))),rowYs=[];let total=0;for(const h of rowHeights){rowYs.push(total);total+=h+gap;}
+          models.forEach((m,index)=>{const xx=(index%cols)*(cw+gap),yy=y+rowYs[Math.floor(index/cols)],cell=(cw-16)/7;rect(ops,xx,yy,cw,rowHeights[Math.floor(index/cols)],palette.surface,8);const name=MONTHS[m.month.month-1]+' '+m.month.year;ctx.font=font(calendar.axisWeight,16);if(ctx.measureText(name).width>cw-12)addIssue(issues,'month-title','Название месяца не помещается по ширине');text(ops,name,xx+cw/2,yy+9,16,calendar.axisWeight,palette.text,'center');WEEKDAYS.forEach((v,i)=>{ctx.font=font(calendar.axisWeight,16);if(ctx.measureText(v).width>cell-4)addIssue(issues,'weekday-width','Названия дней недели не помещаются');text(ops,v,xx+8+cell*(i+.5),yy+32,16,calendar.axisWeight,palette.muted,'center');});for(let row=0;row<m.weeks;row++)for(let col=0;col<7;col++){const d=m.start+row*7+col;dayCell(d,xx+8+col*cell,yy+53+row*25,cell,24,d>=m.first && d<m.first+m.length);}details(m.rs,xx+8,yy+53+m.weeks*25,cw-16);});y+=Math.max(0,total-gap)+8;
+        }
+      } else if(period.mode==='week') {
         const gap=4,cw=(width-gap*6)/7,week=weekSegments(visible,period.start,period.end);
         const laneCount=week.reduce((maximum,segment)=>Math.max(maximum,segment.lane+1),0);
         // 4px top + 16px weekday + 4px + 16px date + 4px gap,
@@ -1979,17 +1994,8 @@ export function createSlideEditor() {
         y+=Math.max(0,total-gap)+8;
       }
       if(visible.length) {
-        line(ops,0,y,width,y,palette.line);y+=8;
-        for(const e of visible) {
-          const code=String(e.number);ctx.font=font(calendar.axisWeight,16);
-          const markerWidth=Math.max(24,ctx.measureText(code).width+8),style=bandStyle(e.fill,palette,[palette.background]);
-          rect(ops,0,y,markerWidth,24,e.fill,5,style.stroke,style.strokeWidth,style.secondStroke,style.secondStrokeWidth);
-          text(ops,code,markerWidth/2,y+4,16,calendar.axisWeight,contrastInk(e.fill),'center',{entityId:e.id,role:'legend-number'});
-          const dates=labelDay(e.start)+(e.end===e.start?'':' – '+labelDay(e.end));
-          const textX=markerWidth+8,dateHeight=safeText(ctx,ops,dates,textX,y,width-textX,16,e.dateWeight ?? calendar.axisWeight,palette.mutedText,issues,e.id);
-          y+=Math.max(24,dateHeight)+2;
-          if(e.label) y+=safeText(ctx,ops,e.label,textX,y,width-textX,16,e.labelWeight ?? calendar.legendWeight,palette.text,issues,e.id)+3;
-        }
+        line(ops,0,y,width,y,palette.line);y+=8;const cols=view.legendColumns,gap=10,colWidth=(width-gap*(cols-1))/cols;if(colWidth<100)addIssue(issues,'legend-width','Легенде не хватает ширины: выберите меньше столбцов');
+        for(let base=0;base<visible.length;base+=cols){const rows=visible.slice(base,base+cols).map((e,index)=>{const x=index*(colWidth+gap),code=String(e.number);ctx.font=font(calendar.axisWeight,16);const mw=Math.max(24,ctx.measureText(code).width+8),style=bandStyle(e.fill,palette,[palette.background]);const dates=labelDay(e.start)+(e.end===e.start?'':' – '+labelDay(e.end)),label=e.label?' · '+e.label:'',tx=x+mw+8,tw=Math.max(1,colWidth-mw-8);ctx.font=font(e.dateWeight ?? calendar.axisWeight,16);const dw=ctx.measureText(dates).width;ctx.font=font(e.labelWeight ?? calendar.legendWeight,16);const lw=ctx.measureText(label).width;let h=24;if(dw+lw<=tw && !/[\r\n]/.test(label)){text(ops,dates,tx,y+3,16,e.dateWeight ?? calendar.axisWeight,palette.mutedText);if(label)text(ops,label,tx+dw,y+3,16,e.labelWeight ?? calendar.legendWeight,palette.text);}else{let cursor=y;cursor+=safeText(ctx,ops,dates,tx,cursor,tw,16,e.dateWeight ?? calendar.axisWeight,palette.mutedText,issues,e.id);if(e.label)cursor+=safeText(ctx,ops,e.label,tx,cursor,tw,16,e.labelWeight ?? calendar.legendWeight,palette.text,issues,e.id);h=Math.max(24,cursor-y);}rect(ops,x,y,mw,24,e.fill,5,style.stroke,style.strokeWidth,style.secondStroke,style.secondStrokeWidth);text(ops,code,x+mw/2,y+4,16,calendar.axisWeight,contrastInk(e.fill),'center',{entityId:e.id,role:'legend-number'});return {id:e.id,number:e.number,x,y,w:colWidth,h};});segments.push(...rows);y+=Math.max(...rows.map(r=>r.h))+4;}
       }
       result.height=y;return finishLayout(result,opts);
     }
@@ -2637,6 +2643,8 @@ export function createSlideEditor() {
         if(plan.mode==='quarter')html+='<label>Квартал<select '+attr('quarter')+'>'+[1,2,3,4].map(n=>'<option value="'+n+'" '+(Number(plan.quarter)===n?'selected':'')+'>Q'+n+'</option>').join('')+'</select></label>';
         else html+='<label>Месяц<select '+attr('month')+'>'+['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'].map((name,i)=>'<option value="'+(i+1)+'" '+(Number(plan.month)===i+1?'selected':'')+'>'+name+'</option>').join('')+'</select></label>';
       }
+      const calendarView=calendarViewSetting(plan);
+      html+='<label>Вид событий<select '+attr('calendarView')+'><option value="compact" '+(calendarView.view==='compact'?'selected':'')+'>На датах</option><option value="bands" '+(calendarView.view==='bands'?'selected':'')+'>Полосы под датами</option></select></label><label>Столбцы легенды<select '+attr('calendarLegendColumns')+'>'+[1,2,3].map(n=>'<option value="'+n+'" '+(calendarView.legendColumns===n?'selected':'')+'>'+n+'</option>').join('')+'</select></label>';
       html+='<label>Толщина легенды<select '+attr('legendWeight')+' aria-label="Толщина легенды">'+weightOptions(plan.legendWeight)+'</select></label>'+entityRows(item,'events')+'<button type="button" data-se-action="add-event">+ Добавить событие</button>';
     }else{
       html+='<label>Начало периода<input type="text" inputmode="numeric" placeholder="ГГГГ-ММ-ДД" '+attr('start')+' value="'+escapeHtml(plan.start || '')+'"></label><label>Конец периода<input type="text" inputmode="numeric" placeholder="ГГГГ-ММ-ДД" '+attr('end')+' value="'+escapeHtml(plan.end || '')+'"></label>'+entityRows(item,'activities')+'<button type="button" data-se-action="add-activity">+ Добавить активность</button>';
@@ -2927,7 +2935,7 @@ export function createSlideEditor() {
       const summary=container?.querySelector('[data-se-entity="'+CSS.escape(entity.id)+'"] > summary');if(summary)summary.textContent=entity.label || 'Без названия';
     } else if(target.dataset.sePlanField && item){
       const plan=item[target.dataset.sePlan],key=target.dataset.sePlanField;if(!plan)return;
-      plan[key]=key.endsWith('Weight')?Number(target.value):target.value;sectionState.set(sectionKey(item,target.dataset.sePlan),true);
+      if(target.dataset.sePlan==='calendar' && (key==='calendarView' || key==='calendarLegendColumns')){const old=calendarViewSetting(plan),view=key==='calendarView'?target.value:old.view,legendColumns=key==='calendarLegendColumns'?Number(target.value):old.legendColumns;if(!['compact','bands'].includes(view) || ![1,2,3].includes(legendColumns))return false;writeMarkedSetting(plan,CALENDAR_VIEW_KEY,CALENDAR_VIEW_KIND,validCalendarView,{view,legendColumns});}else plan[key]=key.endsWith('Weight')?Number(target.value):target.value;sectionState.set(sectionKey(item,target.dataset.sePlan),true);
     } else if(target.dataset.seTableRowField && item?.tables) {
       sectionState.set(sectionKey(item,'table'),true);
       const table=item.tables.find(value=>value.id===target.dataset.seTableId),row=table?.rows.find(value=>value.id===target.dataset.seRowId);if(!row)return;
