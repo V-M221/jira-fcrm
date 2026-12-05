@@ -3,7 +3,7 @@ export function createSlideEditor() {
   'use strict';
   const STORAGE_KEY = 'fcrm.slide-editor.v1';
   const UI_PREF_KEY = 'fcrm.slide-editor.ui.v237';
-  const DB_NAME = 'fcrm-slide-deck', DB_STORE = 'decks', DB_KEY = 'current-237', DB_236_KEY = 'current';
+  const DB_NAME = 'fcrm-slide-deck', DB_STORE = 'decks', DB_KEY = 'current-238', DB_237_KEY = 'current-237', DB_236_KEY = 'current';
   const WIDTH = 1280, HEIGHT = 720, MARGIN = 53.44, GAP = 19.62;
   const TEXT_FONT = '"FCRM Slide Text", Arial, sans-serif';
   const DISPLAY_FONT = '"FCRM Slide Display", Arial, sans-serif';
@@ -49,7 +49,7 @@ export function createSlideEditor() {
     ? {id:uid(), kind:'section', text:'Новый раздел', weight:700}
     : {id:uid(), kind:'item', number:'', text:'Новый пункт', highlight:'', numberWeight:400, textWeight:400, highlightWeight:700,highlightColorMode:'inherit'};
   const images = new Map(), mounted = new WeakSet(), imageRequests = new WeakMap();
-  let doc = newDoc(), firstSlide = {id:uid(),document:doc}, deck = {schema:2,activeId:firstSlide.id,slides:[firstSlide]};
+  let doc = newDoc(), firstSlide = {id:uid(),document:doc}, deck = {schema:3,activeId:firstSlide.id,slides:[firstSlide]};
   let selected = null, container = null, saved = false, corrupt = false, corruptRecoveryApproved = false, storageError = '', message = '', messageKind = 'info', preview = false, hits = [], linkRects = [], problems = [];
   let initialNote = 'Новый слайд', pendingConfirm = null, activeTableRow = null, activeBadgeId = null, activeEntityId = null, fontsReady = Promise.resolve(), fontWarning = '', viewportBound = false, fitFrame = 0, canvasZoom = 1, addType = 'group', addColumn = 0, layoutObserver = null;
   let inspectorWidth=320,inspectorDrag=null;
@@ -57,15 +57,19 @@ export function createSlideEditor() {
   try {const pref=JSON.parse(localStorage.getItem(UI_PREF_KEY) || '{}');if(Number.isFinite(pref.inspectorWidth))inspectorWidth=Math.max(280,Math.min(640,pref.inspectorWidth));if(Number.isFinite(pref.canvasZoom))canvasZoom=Math.max(1,Math.min(3,pref.canvasZoom));}catch(error){}
   const sectionState = new Map();let lastInspectorKey='',confirmReturnFocus='';
   let db = null, ready = false, openPending = null, initializationPending = null, expectedRevision = null, expectedGeneration, expectedRecordRaw, corruptBackup = null, corruptSource = '', unsupportedRecord = false, recoverableRecordBackup = null, localRevision = 0, savedRevision = 0, writing = false, conflict = false, saveFailed = false;
+  let recoveryBaseline = null;
+  let detachedCorruptBackup = false, corruptBackupDownloaded = false;
   let committedLegacyDigest = null, desiredLegacyDigest = null, legacyNotice = null, legacyCheckError = '', legacyCheckBlocked = false, legacyChecking = false, legacyRecheckPending = null;
   let legacyFreshPending=null,legacyFreshAgain=false;
   let presentations=[],activePresentationId='main',source236Committed=null,source236Desired=null,source236AckRaw=undefined,source236PendingCopy=null,source236Recovery=[],source236Notice=null,source236Error='',source236RecoverableBackup=null,source236Checking=null,source236Recheck=false,source236Blocked=false,source236DecisionPending=false,source236Retrying=false;
+  let source237Committed=null,source237Desired=null,source237AckRaw=undefined,source237PendingCopy=null,source237Recovery=[],source237Notice=null,source237Error='',source237RecoverableBackup=null,source237Checking=null,source237Recheck=false,source237Blocked=false,source237DecisionPending=false;
 
   function validDocument(value) {
     if (!value || typeof value !== 'object' || value.schema !== 1 || typeof value.title !== 'string' || typeof value.section !== 'string' ||
         (value.template !== undefined && !['content','cover'].includes(value.template)) ||
         ['coverSubtitle','coverSpeakers','coverDate','subsystem'].some(key=>value[key]!==undefined && typeof value[key]!=='string') ||
         !Object.hasOwn(layouts,value.layout) || !Array.isArray(value.columns) || value.columns.length !== layouts[value.layout].length) return false;
+    if(value.columnAlignments!==undefined && (!Array.isArray(value.columnAlignments) || value.columnAlignments.length!==value.columns.length || !value.columnAlignments.every(v=>['flow','bottom'].includes(v))))return false;
     const ids = new Set(), rowIds = new Set(), badgeIds = new Set(), tableIds = new Set(), entityIds = new Set(), allowed = new Set(['text','card','accent','group','island','image','calendar']);
     const validWeight = v => v === undefined || WEIGHTS.includes(Number(v));
     if (!validWeight(value.titleWeight) || !validWeight(value.sectionWeight) || !validWeight(value.subsystemWeight) ||
@@ -95,6 +99,7 @@ export function createSlideEditor() {
       if(item.themeMode!==undefined && !['inherit','auto','custom'].includes(item.themeMode))return false;
       if(item.themePalette!==undefined && typeof item.themePalette!=='string' && (!item.themePalette || typeof item.themePalette!=='object' || Array.isArray(item.themePalette)))return false;
       if(item.colorMode!==undefined && !['inherit','auto','explicit'].includes(item.colorMode))return false;
+      if(item.linksLayout!==undefined && !['vertical','horizontal'].includes(item.linksLayout))return false;
       if (item.imageShade !== undefined && (!Number.isFinite(Number(item.imageShade)) || Number(item.imageShade)<0 || Number(item.imageShade)>80)) return false;
       if (item.badge !== undefined) {
         const b = item.badge;
@@ -109,9 +114,9 @@ export function createSlideEditor() {
       if (item.table !== undefined && !validTable(item.table)) return false;
       if(item.tables!==undefined && (!Array.isArray(item.tables) || !item.tables.every(table=>{if(!table || typeof table.id!=='string' || !table.id || tableIds.has(table.id))return false;tableIds.add(table.id);return validTable(table);})))return false;
       const unique=value=>{if(!value || typeof value.id!=='string' || !value.id || entityIds.has(value.id))return false;entityIds.add(value.id);return true;};
-      if(item.links!==undefined && (!Array.isArray(item.links) || !item.links.every(link=>unique(link) && ['jira','planner'].includes(link.type) && typeof link.label==='string' && typeof link.url==='string' && (link.status===undefined || typeof link.status==='string') && validWeight(link.labelWeight) && validWeight(link.statusWeight))))return false;
+      if(item.links!==undefined && (!Array.isArray(item.links) || !item.links.every(link=>unique(link) && ['jira','planner'].includes(link.type) && typeof link.label==='string' && typeof link.url==='string' && (link.status===undefined || typeof link.status==='string') && (link.variant===undefined || ['prominent','compact'].includes(link.variant)) && (link.appearance===undefined || ['color','neutral'].includes(link.appearance)) && (link.jiraTitle===undefined || ['outside','inside'].includes(link.jiraTitle)) && (link.statusVisible===undefined || typeof link.statusVisible==='boolean') && (link.statusColorMode===undefined || ['inherit','explicit','neutral'].includes(link.statusColorMode)) && (link.statusColor===undefined || /^#[0-9a-f]{6}$/i.test(link.statusColor)) && validWeight(link.labelWeight) && validWeight(link.statusWeight))))return false;
       const validEntityColor=value=>(value.color===undefined || typeof value.color==='string') && (value.colorMode===undefined || ['inherit','auto','explicit'].includes(value.colorMode));
-      if(item.tasks!==undefined && (!Array.isArray(item.tasks) || !item.tasks.every(task=>unique(task) && typeof task.label==='string' && typeof task.status==='string' && (task.url===undefined || typeof task.url==='string') && (task.linkId===undefined || typeof task.linkId==='string') && validEntityColor(task) && validWeight(task.labelWeight) && validWeight(task.statusWeight))))return false;
+      if(item.tasks!==undefined && (!Array.isArray(item.tasks) || !item.tasks.every(task=>unique(task) && typeof task.label==='string' && typeof task.status==='string' && (task.url===undefined || typeof task.url==='string') && (task.linkId===undefined || typeof task.linkId==='string') && (task.showNumber===undefined || typeof task.showNumber==='boolean') && (task.contentLayout===undefined || ['vertical','horizontal'].includes(task.contentLayout)) && validEntityColor(task) && validWeight(task.labelWeight) && validWeight(task.statusWeight))))return false;
       if(item.gantt!==undefined){const plan=item.gantt;if(!unique(plan) || typeof plan.start!=='string' || typeof plan.end!=='string' || (plan.title!==undefined && typeof plan.title!=='string') || !validWeight(plan.titleWeight) || !validWeight(plan.axisWeight) || !Array.isArray(plan.activities) || !plan.activities.every(a=>unique(a) && typeof a.label==='string' && typeof a.start==='string' && typeof a.end==='string' && validEntityColor(a) && validWeight(a.labelWeight)))return false;}
       if(item.calendar!==undefined){const calendar=item.calendar;if(!unique(calendar) || !['week','month','quarter','three-months'].includes(calendar.mode) || (calendar.title!==undefined && typeof calendar.title!=='string') || !Array.isArray(calendar.events) || !validWeight(calendar.titleWeight) || !validWeight(calendar.axisWeight) || !validWeight(calendar.legendWeight) || !calendar.events.every(e=>unique(e) && typeof e.label==='string' && typeof e.start==='string' && typeof e.end==='string' && validEntityColor(e) && validWeight(e.labelWeight) && validWeight(e.dateWeight)))return false;}
       if (item.type === 'group') return Array.isArray(item.children) && (item.innerColumns === undefined || [1,2,3].includes(Number(item.innerColumns))) && item.children.every(child => validItem(child,true,depth+1));
@@ -120,7 +125,7 @@ export function createSlideEditor() {
     return value.columns.every(column => Array.isArray(column) && column.every(item => validItem(item)));
   }
   function validDeck(value) {
-    if (!value || ![1,2].includes(value.schema) || !Array.isArray(value.slides) || !value.slides.length || typeof value.activeId!=='string') return false;
+    if (!value || ![1,2,3].includes(value.schema) || !Array.isArray(value.slides) || !value.slides.length || typeof value.activeId!=='string') return false;
     const ids=new Set();
     return value.slides.every(slide=>{
       if(!slide || typeof slide.id!=='string' || !slide.id || ids.has(slide.id) || !validDocument(slide.document))return false;
@@ -158,7 +163,7 @@ export function createSlideEditor() {
     const nextPresentations=Array.isArray(record.presentations)?record.presentations.map(item=>({...item,deck:upgradeDeck(item.deck)})):[{id:'main',name:'Основная презентация',deck:nextDeck}];
     const nextActive=record.activePresentationId || 'main',active=nextPresentations.find(item=>item.id===nextActive);if(active)active.deck=nextDeck;
     expectedRevision=record.revision;expectedGeneration=record.generation;expectedRecordRaw=raw;
-    deck=nextDeck;doc=nextDoc;source236Committed=record.source236 ?? null;source236Desired=source236Committed;presentations=nextPresentations;activePresentationId=nextActive;
+    deck=nextDeck;doc=nextDoc;source236Committed=record.source236 ?? null;source236Desired=source236Committed;source237Committed=record.source237 ?? null;source237Desired=source237Committed;presentations=nextPresentations;activePresentationId=nextActive;
   }
   function openDatabase() {
     if (db) return Promise.resolve(db);
@@ -201,7 +206,7 @@ export function createSlideEditor() {
     copy.columns.forEach(visit);return copy;
   }
   function upgradeDeck(value) {
-    const copy=JSON.parse(JSON.stringify(value));copy.schema=2;copy.slides.forEach(slide=>{slide.document=upgradeDocument(slide.document);});return copy;
+    const copy=JSON.parse(JSON.stringify(value));copy.schema=3;copy.slides.forEach(slide=>{slide.document=upgradeDocument(slide.document);});return copy;
   }
   function duplicateValue(value) {
     const copy=JSON.parse(JSON.stringify(value)),ids=new Map();
@@ -212,33 +217,71 @@ export function createSlideEditor() {
   async function snapshot236(record) {
     if(record===undefined)return {raw:undefined,fingerprint:null,revision:null,record:undefined};
     if(!isLosslessJson(record)){
-      let recoverable=null;try{if(validDeck(record?.deck) && isLosslessJson(record.deck))recoverable=JSON.stringify({format:'fcrm-slide-deck-backup',deck:upgradeDeck(record.deck)},null,2);}catch(error){}
+      let recoverable=null;try{if(validDeck(record?.deck) && isLosslessJson(record.deck))recoverable=JSON.stringify({format:'fcrm-slide-deck-backup-v3',deck:upgradeDeck(record.deck)},null,2);}catch(error){}
       throw Object.assign(new Error('Запись 3.5.236 нельзя полностью представить в JSON'),{sourceUnsupported:true,recoverable});
     }
     const raw=JSON.stringify(record);if(typeof raw!=='string' || !globalThis.crypto?.subtle)throw new Error('Не удалось проверить презентацию 3.5.236');
     const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
     return {raw,fingerprint:[...new Uint8Array(bytes)].map(value=>value.toString(16).padStart(2,'0')).join(''),revision:record?.revision ?? null,record};
   }
+  function validSource237(record) {
+    return !!record && Number.isSafeInteger(record.revision) && record.revision>0 &&
+      validDeck(record.deck) && [1,2].includes(record.deck.schema) && validPresentations(record) &&
+      (record.presentations===undefined || record.presentations.every(item=>[1,2].includes(item.deck.schema)));
+  }
+  async function snapshot237(record) {
+    if(record===undefined)return {raw:undefined,fingerprint:null,revision:null,record:undefined};
+    if(!isLosslessJson(record)) {
+      let recoverable=null;
+      try {
+        if(validSource237(record) && isLosslessJson(record.deck) && (record.presentations===undefined || record.presentations.every(item=>isLosslessJson(item)))) {
+          const backup={format:'fcrm-slide-deck-backup-v3',deck:upgradeDeck(record.deck)};
+          if(record.presentations!==undefined){backup.presentations=record.presentations.map(item=>({...item,deck:upgradeDeck(item.deck)}));backup.activePresentationId=record.activePresentationId;const active=backup.presentations.find(item=>item.id===backup.activePresentationId);if(active)active.deck=backup.deck;}
+          recoverable=JSON.stringify(backup,null,2);
+        }
+      } catch(error) {}
+      throw Object.assign(new Error('Запись 3.5.237 нельзя полностью представить в JSON'),{source237Unsupported:true,recoverable});
+    }
+    const raw=JSON.stringify(record);if(typeof raw!=='string' || !globalThis.crypto?.subtle)throw new Error('Не удалось проверить презентации 3.5.237');
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+    return {raw,fingerprint:[...new Uint8Array(bytes)].map(value=>value.toString(16).padStart(2,'0')).join(''),revision:record?.revision ?? null,record};
+  }
   async function bootstrap237(database) {
+    // The current versions share the target key. 237 and 236 retain their records.
     for(let attempt=0;attempt<5;attempt++) {
       const current=await readDatabase(database);if(current!==undefined)return {record:current,created:false};
-      const old=await snapshot236(await readDatabase(database,DB_236_KEY));
-      if(old.record!==undefined && (!Number.isSafeInteger(old.record?.revision) || old.record.revision<1 || !validDeck(old.record.deck)))throw Object.assign(new Error('Сохранённая презентация 3.5.236 повреждена'),{sourceSnapshot:old});
-      const migrated=old.record===undefined?null:upgradeDeck(old.record.deck);
+      const source237=await snapshot237(await readDatabase(database,DB_237_KEY));
+      if(source237.record!==undefined && !validSource237(source237.record))throw Object.assign(new Error('Сохранённые презентации 3.5.237 повреждены'),{source237Snapshot:source237});
+      const source236=source237.record===undefined?await snapshot236(await readDatabase(database,DB_236_KEY)):null;
+      if(source236?.record!==undefined && source236 && (!Number.isSafeInteger(source236.record?.revision) || source236.record.revision<1 || !validDeck(source236.record.deck)))throw Object.assign(new Error('Сохранённая презентация 3.5.236 повреждена'),{sourceSnapshot:source236});
+      let migrated=null;
+      if(source237.record!==undefined) {
+        const source=source237.record,converted=upgradeDeck(source.deck);
+        const list=Array.isArray(source.presentations)?source.presentations.map(item=>({...item,deck:upgradeDeck(item.deck)})):[{id:'main',name:'Основная презентация',deck:converted}];
+        const active=source.activePresentationId || 'main',activeEntry=list.find(item=>item.id===active);if(!activeEntry)throw new Error('Активная презентация 3.5.237 не найдена');
+        activeEntry.deck=converted;
+        migrated={revision:1,generation:globalThis.crypto?.randomUUID?.() || uid(),deck:converted,legacyDigest:source.legacyDigest ?? null,source236:source.source236 ?? null,source237:sourceMarker(source237),presentations:list,activePresentationId:active};
+      } else if(source236?.record!==undefined) {
+        migrated={revision:1,generation:globalThis.crypto?.randomUUID?.() || uid(),deck:upgradeDeck(source236.record.deck),legacyDigest:source236.record.legacyDigest ?? null,source236:sourceMarker(source236),source237:null};
+      }
+      // The record holds the active deck twice. Structured clone preserves object
+      // aliases, while isLosslessJson deliberately rejects repeated references.
+      // Materialize the JSON representation before storing it.
+      if(migrated)migrated=JSON.parse(JSON.stringify(migrated));
       try {
         return await new Promise((resolve,reject)=>{
-          let tx,result,oldValue,newValue,gotOld=false,gotNew=false,changed=false;
+          let tx,result,old237,newValue,old236,got237=false,gotNew=false,got236=!!source237.record,changed=false;
           try {
-            tx=database.transaction(DB_STORE,'readwrite');const store=tx.objectStore(DB_STORE),a=store.get(DB_KEY),b=store.get(DB_236_KEY);
+            tx=database.transaction(DB_STORE,'readwrite');const store=tx.objectStore(DB_STORE),a=store.get(DB_KEY),b=store.get(DB_237_KEY);
             function decide(){
-              if(!gotOld || !gotNew)return;
+              if(!got237 || !gotNew || !got236)return;
               if(newValue!==undefined){result={record:newValue,created:false};return;}
-              if(JSON.stringify(oldValue)!==old.raw){changed=true;tx.abort();return;}
-              if(oldValue===undefined){result={record:undefined,created:false};return;}
-              const record={revision:1,deck:migrated,legacyDigest:oldValue.legacyDigest ?? null,source236:{revision:old.revision,fingerprint:old.fingerprint}};
-              result={record,created:true};store.put(record,DB_KEY);
+              if((old237!==undefined && !isLosslessJson(old237)) || JSON.stringify(old237)!==source237.raw || (source236 && ((old236!==undefined && !isLosslessJson(old236)) || JSON.stringify(old236)!==source236.raw))){changed=true;tx.abort();return;}
+              if(!migrated){result={record:undefined,created:false};return;}
+              result={record:migrated,created:true};store.put(migrated,DB_KEY);
             }
-            a.onsuccess=()=>{newValue=a.result;gotNew=true;decide();};b.onsuccess=()=>{oldValue=b.result;gotOld=true;decide();};
+            a.onsuccess=()=>{newValue=a.result;gotNew=true;decide();};b.onsuccess=()=>{old237=b.result;got237=true;decide();};
+            if(source236){const c=store.get(DB_236_KEY);c.onsuccess=()=>{old236=c.result;got236=true;decide();};}
           }catch(error){reject(error);return;}
           tx.oncomplete=()=>resolve(result);tx.onerror=()=>{};tx.onabort=()=>reject(changed?Object.assign(new Error('source changed'),{sourceChanged:true}):tx.error || new Error('Не удалось создать копию презентации'));
         });
@@ -250,9 +293,17 @@ export function createSlideEditor() {
   function sameMarker(first,second){return first?.revision===second?.revision && first?.fingerprint===second?.fingerprint;}
   function preserveSourceCopy(copy){if(copy && !source236Recovery.some(item=>item.id===copy.id))source236Recovery.push({...copy,downloaded:false});}
   function preserveLegacyCopy(raw){
-    try{const source=JSON.parse(raw);if(!validDocument(source))return;const slide={id:uid(),document:upgradeDocument(source)};preserveSourceCopy({id:uid(),origin:'3.5.235',name:'Выбранный старый черновик',deck:{schema:2,activeId:slide.id,slides:[slide]}});}catch(error){}
+    try{const source=JSON.parse(raw);if(!validDocument(source))return;const slide={id:uid(),document:upgradeDocument(source)};preserveSourceCopy({id:uid(),origin:'3.5.235',name:'Выбранный старый черновик',deck:{schema:3,activeId:slide.id,slides:[slide]}});}catch(error){}
   }
   function syncPresentation(){const item=presentations.find(value=>value.id===activePresentationId);if(item)item.deck=deck;}
+  function recoveryHasChanges() {
+    const active=deck.slides.find(slide=>slide.id===deck.activeId);if(active)active.document=doc;
+    syncPresentation();
+    try {return recoveryBaseline===null || JSON.stringify({presentations,activePresentationId})!==recoveryBaseline;}
+    catch(error) {return true;}
+  }
+  function recoveryDecisionPending() {return writing || legacyChecking || source236DecisionPending || source237DecisionPending || !!source236PendingCopy || !!source237PendingCopy;}
+  function importDecisionPending() {return source236DecisionPending || source237DecisionPending || !!source236PendingCopy || !!source237PendingCopy || (corrupt && writing);}
   function checkSource236() {
     if(!ready || !db || source236Blocked)return Promise.resolve();
     if(source236Checking){source236Recheck=true;return source236Checking;}
@@ -271,6 +322,60 @@ export function createSlideEditor() {
       finally{source236Checking=null;}
     })();
     return source236Checking;
+  }
+  function source237Collection(record) {
+    if(!validSource237(record))return null;
+    const source=Array.isArray(record.presentations)?record.presentations:[{id:'main',name:'Основная презентация',deck:record.deck}];
+    const sourceActive=record.activePresentationId || 'main',items=[];let activeId='';
+    for(const entry of source){const id=uid();items.push({id,name:'Копия 3.5.237: '+(entry.name || 'Презентация'),deck:upgradeDeck(entry.deck)});if(entry.id===sourceActive)activeId=id;}
+    const active=items.find(entry=>entry.id===activeId);if(!active)return null;
+    return {id:uid(),presentations:items,activePresentationId:activeId,deck:active.deck};
+  }
+  function preserveSource237Copy(copy) {if(copy && !source237Recovery.some(item=>item.id===copy.id))source237Recovery.push({...copy,downloaded:false});}
+  function source237Backup(copy) {return {format:'fcrm-slide-deck-backup-v3',deck:copy.deck,presentations:copy.presentations,activePresentationId:copy.activePresentationId};}
+  function checkSource237() {
+    if(!ready || !db || source237Blocked)return Promise.resolve();
+    if(source237Checking){source237Recheck=true;return source237Checking;}
+    source237Checking=(async()=>{
+      try {
+        do {
+          source237Recheck=false;
+          const snap=await snapshot237(await readDatabase(db,DB_237_KEY)),marker=sourceMarker(snap);
+          if(source237AckRaw!==undefined && source237Notice?.state==='pending')continue;
+          if(!sameMarker(marker,source237Committed)) {
+            if(snap.record===undefined){if(!source237Error){source237Error='Презентации 3.5.237 сейчас недоступны. Данные в этом окне сохранены отдельно.';if(container)render();}}
+            else if(!source237Notice || source237Notice.fingerprint!==snap.fingerprint){source237Notice={...snap,valid:validSource237(snap.record),state:'available'};source237Error='';if(container)render();}
+          } else if(source237Notice?.state!=='pending') {if(source237Notice || source237Error){source237Notice=null;source237Error='';if(container)render();}}
+        }while(source237Recheck);
+      } catch(error) {
+        source237RecoverableBackup=error.source237Unsupported?error.recoverable:null;
+        source237Error=error.source237Unsupported?'Запись 3.5.237 содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись не изменена.':'Не удалось проверить изменения презентаций 3.5.237. Повторите проверку; данные не изменены.';
+        if(container)render();
+      } finally {source237Checking=null;}
+    })();return source237Checking;
+  }
+  async function chooseSource237(choice,expectedRaw,selectedRecord) {
+    if(source237DecisionPending)return;
+    const selectedCopy=choice==='copy'?source237Collection(selectedRecord):null;
+    if(source236PendingCopy || source236DecisionPending){preserveSource237Copy(selectedCopy);source237Error='Сначала завершите перенос презентации 3.5.236. Выбранные презентации 3.5.237 можно скачать отдельно.';render();return;}
+    source237DecisionPending=true;source237Notice=null;source237Error='Проверяем презентации 3.5.237 перед сохранением решения.';render();
+    try {
+      const snap=await snapshot237(await readDatabase(await openDatabase(),DB_237_KEY));
+      if(snap.raw!==expectedRaw){preserveSource237Copy(selectedCopy);source237Error='Презентации 3.5.237 снова изменились. Проверьте обновлённую версию.';if(snap.record!==undefined)source237Notice={...snap,valid:validSource237(snap.record),state:'available'};return;}
+      if(source237Blocked){
+        const existing=await readDatabase(db);
+        if(existing!==undefined){preserveSource237Copy(selectedCopy);source237Blocked=false;conflict=true;storageError='В другой вкладке уже создана презентация. Скачайте текущую и выбранную копии перед загрузкой сохранённой.';return;}
+        expectedRevision=0;source237Blocked=false;
+      }
+      if(choice==='copy'){
+        if(!selectedCopy || !validSource237(snap.record))throw new Error('invalid');
+        syncPresentation();source237PendingCopy=selectedCopy;
+      }
+      source237Desired=sourceMarker(snap);source237AckRaw=snap.raw;source237Notice={...snap,valid:validSource237(snap.record),state:'pending'};source237Error='';
+      if(corrupt)corruptRecoveryApproved=true;
+      save();
+    } catch(error){preserveSource237Copy(selectedCopy);source237Error='Не удалось проверить презентации 3.5.237. Данные текущего окна сохранены в памяти; повторите проверку.';}
+    finally{source237DecisionPending=false;render();}
   }
   async function readLegacySnapshot() {
     const raw=localStorage.getItem(STORAGE_KEY);if(raw===null)return null;
@@ -298,16 +403,24 @@ export function createSlideEditor() {
   function restoreLegacy(snapshot) {
     if(!snapshot)return;
     if(!snapshot.document){corruptBackup=snapshot.raw;corruptSource='legacy';throw new Error('Формат черновика не распознан');}
-    doc=upgradeDocument(snapshot.document);firstSlide={id:uid(),document:doc};deck={schema:2,activeId:firstSlide.id,slides:[firstSlide]};
+    doc=upgradeDocument(snapshot.document);firstSlide={id:uid(),document:doc};deck={schema:3,activeId:firstSlide.id,slides:[firstSlide]};
     saved=true;initialNote='Черновик восстановлен в этом браузере';
+  }
+  function corruptStatusText() {
+    return corruptSource==='legacy'?'Не удалось прочитать старый черновик. Исходная запись сохранена.':'Не удалось прочитать текущие сохранённые презентации. Исходная запись сохранена.';
   }
   async function initialize() {
     try {
       let database,record;
       try {database=await openDatabase();}catch(error){source236Blocked=true;source236Error='Локальное хранилище недоступно. После восстановления доступа повторите проверку 3.5.236.';throw error;}
       try {record=(await bootstrap237(database)).record;}catch(error){
-        source236Blocked=true;source236RecoverableBackup=error.sourceUnsupported?error.recoverable:null;source236Error=error.sourceUnsupported?'Запись 3.5.236 содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись не изменена.':error.sourceSnapshot?'Презентация 3.5.236 повреждена. Скачайте исходную запись и выберите, как продолжить.':'Не удалось проверить презентацию 3.5.236. Повторите проверку; исходные данные сохранены.';
-        if(error.sourceSnapshot)source236Notice={...error.sourceSnapshot,valid:false,state:'available'};
+        if(error.source237Snapshot || error.source237Unsupported){
+          source237Blocked=true;source237RecoverableBackup=error.source237Unsupported?error.recoverable:null;source237Error=error.source237Unsupported?'Запись 3.5.237 содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись не изменена.':'Презентации 3.5.237 повреждены. Скачайте исходную запись и выберите, как продолжить.';
+          if(error.source237Snapshot)source237Notice={...error.source237Snapshot,valid:false,state:'available'};
+        }else{
+          source236Blocked=true;source236RecoverableBackup=error.sourceUnsupported?error.recoverable:null;source236Error=error.sourceUnsupported?'Запись 3.5.236 содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись не изменена.':error.sourceSnapshot?'Презентация 3.5.236 повреждена. Скачайте исходную запись и выберите, как продолжить.':'Не удалось проверить презентацию 3.5.236. Повторите проверку; исходные данные сохранены.';
+          if(error.sourceSnapshot)source236Notice={...error.sourceSnapshot,valid:false,state:'available'};
+        }
         try {const legacy=await readLegacySnapshot();if(legacy){legacyNotice=legacy;legacyCheckBlocked=true;}}
         catch(legacyError){legacyCheckBlocked=true;legacyCheckError='Не удалось проверить старый черновик. Повторите проверку; исходная запись сохранена.';}
         throw error;
@@ -320,7 +433,7 @@ export function createSlideEditor() {
             // JSON cannot faithfully represent arbitrary structured-clone data.
             // Offer a separate working backup only when every presentation in
             // the record can be serialized; never label it as the full record.
-            try{if(validDeck(record?.deck) && validPresentations(record) && isLosslessJson(record.deck) && (record.presentations===undefined || record.presentations.every(item=>isLosslessJson(item)))){const backup={format:'fcrm-slide-deck-backup',deck:record.deck};if(record.presentations!==undefined){backup.presentations=record.presentations;backup.activePresentationId=record.activePresentationId;}recoverableRecordBackup=JSON.stringify(backup,null,2);}}catch(error){recoverableRecordBackup=null;}
+            try{if(validDeck(record?.deck) && validPresentations(record) && isLosslessJson(record.deck) && (record.presentations===undefined || record.presentations.every(item=>isLosslessJson(item)))){const backup={format:'fcrm-slide-deck-backup-v3',deck:upgradeDeck(record.deck)};if(record.presentations!==undefined){backup.presentations=record.presentations.map(item=>({...item,deck:upgradeDeck(item.deck)}));backup.activePresentationId=record.activePresentationId;const active=backup.presentations.find(item=>item.id===backup.activePresentationId);if(active)active.deck=backup.deck;}recoverableRecordBackup=JSON.stringify(backup,null,2);}}catch(error){recoverableRecordBackup=null;}
           } else try {corruptBackup=JSON.stringify(record,null,2);}catch(error){corruptBackup=null;}
           // A damaged record cannot be trusted to carry a meaningful revision.
           // Compare its complete original bytes in the replacement transaction.
@@ -344,43 +457,48 @@ export function createSlideEditor() {
         try {restoreLegacy(legacy);} catch(error) {corrupt=true;legacyNotice=legacy;legacyCheckBlocked=!!legacy;throw error;}
       }
     } catch(error) {
-      if(source236Blocked && expectedRevision===null && !legacyNotice && !legacyCheckBlocked){
+      if((source236Blocked || source237Blocked) && expectedRevision===null && !legacyNotice && !legacyCheckBlocked){
         try{const legacy=await readLegacySnapshot();if(legacy?.document){desiredLegacyDigest=legacy.digest;restoreLegacy(legacy);}else if(legacy){legacyNotice=legacy;legacyCheckBlocked=true;}}
         catch(legacyError){legacyCheckBlocked=true;legacyCheckError='Не удалось проверить старый черновик. Повторите проверку; исходная запись сохранена.';}
       }
-      if(!corrupt && expectedRevision===null && !source236Blocked) {
+      if(!corrupt && expectedRevision===null && !source236Blocked && !source237Blocked) {
         try {
           const legacy=await readLegacySnapshot();desiredLegacyDigest=legacy?.digest ?? null;
           try {restoreLegacy(legacy);}catch(legacyError){corrupt=true;legacyNotice=legacy;legacyCheckBlocked=!!legacy;}
         } catch(legacyError) {legacyCheckBlocked=true;}
       }
       saved=false;saveFailed=true;
-      storageError=source236Blocked?source236Error:unsupportedRecord?'Запись содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись сохранена в браузере и не будет заменена.':corrupt?'Не удалось прочитать сохранённую презентацию. Исходная запись сохранена.':
+      storageError=source237Blocked?source237Error:source236Blocked?source236Error:unsupportedRecord?'Запись содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись сохранена в браузере и не будет заменена.':corrupt?corruptStatusText():
         legacyCheckBlocked?'Не удалось проверить старый черновик. Изменения останутся в этом окне; повторите проверку перед сохранением.':
         'Локальное хранилище недоступно. Изменения останутся в этом окне; повторите сохранение.';
       initialNote='Не удалось восстановить презентацию';
-    } finally {if(!presentations.length)presentations=[{id:'main',name:'Основная презентация',deck}];ready=true;render();if(!source236Blocked)checkSource236();}
+    } finally {
+      if(!presentations.length)presentations=[{id:'main',name:'Основная презентация',deck}];
+      if(corrupt){syncPresentation();try{recoveryBaseline=JSON.stringify({presentations,activePresentationId});}catch(error){recoveryBaseline=null;}}
+      ready=true;render();if(!source236Blocked)checkSource236();if(!source237Blocked)checkSource237();
+    }
   }
-  window.addEventListener('beforeunload', event => { if ((!saved && localRevision>savedRevision) || source236DecisionPending || source236PendingCopy || legacyChecking || source236Recovery.some(item=>!item.downloaded)) { event.preventDefault(); event.returnValue = ''; } });
+  window.addEventListener('beforeunload', event => { if ((!saved && localRevision>savedRevision) || (detachedCorruptBackup && !corruptBackupDownloaded) || source236DecisionPending || source236PendingCopy || source237DecisionPending || source237PendingCopy || legacyChecking || source236Recovery.some(item=>!item.downloaded) || source237Recovery.some(item=>!item.downloaded)) { event.preventDefault(); event.returnValue = ''; } });
   function save() {
     exportErrors=[];container?.querySelector('[data-se-export-errors]')?.remove();
     const active=deck.slides.find(slide=>slide.id===deck.activeId);if(active)active.document=doc;
     localRevision++;saved=false;saveFailed=false;
     syncPresentation();
-    if (!conflict && (!corrupt || corruptRecoveryApproved) && !legacyCheckBlocked && !source236Blocked) { storageError='';pumpSave(); }
+    if (!conflict && (!corrupt || corruptRecoveryApproved) && !legacyCheckBlocked && !source236Blocked && !source237Blocked) { storageError='';pumpSave(); }
+    else if(source237Blocked){saveFailed=true;storageError=source237Error || 'Не удалось проверить презентации 3.5.237. Изменения остаются в этом окне.';}
     else if(source236Blocked){saveFailed=true;storageError=source236Error || 'Не удалось проверить презентацию 3.5.236. Изменения остаются в этом окне.';}
     else if(legacyCheckBlocked){saveFailed=true;storageError=legacyChecking?'Проверяем старый черновик. Изменения остаются в этом окне.':legacyNotice?.state==='available'?'Выберите, как поступить со старым черновиком, прежде чем сохранять презентацию.':'Не удалось проверить старый черновик. Изменения остаются в этом окне; повторите проверку перед сохранением.';}
-    updateStatus();checkSource236();
+    updateStatus();checkSource236();checkSource237();
   }
   function pumpSave() {
-    if (!ready || writing || conflict || (corrupt && !corruptRecoveryApproved) || saveFailed || legacyCheckBlocked || legacyChecking || source236Blocked || localRevision===savedRevision) return;
+    if (!ready || writing || conflict || (corrupt && !corruptRecoveryApproved) || saveFailed || legacyCheckBlocked || legacyChecking || source236Blocked || source237Blocked || localRevision===savedRevision) return;
     if (!db || expectedRevision===null) {saveFailed=true;storageError='Локальное хранилище недоступно. Изменения остаются в этом окне; повторите сохранение.';updateStatus();return;}
-    let snapshot,snapshotPresentations;const pendingCopy=source236PendingCopy;
-    try {syncPresentation();snapshot=JSON.parse(JSON.stringify(pendingCopy?.deck || deck));snapshotPresentations=JSON.parse(JSON.stringify(presentations));if(pendingCopy)snapshotPresentations.push(JSON.parse(JSON.stringify(pendingCopy)));}catch(error){saveFailed=true;corruptRecoveryApproved=false;if(source236PendingCopy){preserveSourceCopy(source236PendingCopy);source236PendingCopy=null;source236AckRaw=undefined;source236Desired=source236Committed;source236Notice=null;}storageError='Не удалось подготовить сохранение. Изменения остаются в этом окне.';updateStatus();if(container)render();checkSource236();return;}
-    const thisRevision=localRevision, expected=expectedRevision, expectedRecordGeneration=expectedGeneration, expectedRecordBytes=expectedRecordRaw, snapshotLegacyDigest=desiredLegacyDigest, snapshotSource=source236Desired, expectedSourceRaw=source236AckRaw, snapshotActivePresentation=pendingCopy?.id || activePresentationId, expectedCorruptRecovery=corrupt && corruptRecoveryApproved, replacingDamagedRecord=typeof expected==='object' && expected!==null, priorRevision=typeof expected==='number'?expected:expected?.revision, rollover=!(Number.isSafeInteger(priorRevision) && priorRevision>=0 && priorRevision<Number.MAX_SAFE_INTEGER), nextRevision=rollover?1:priorRevision+1, nextGeneration=(replacingDamagedRecord || rollover || typeof expectedRecordGeneration!=='string' || !expectedRecordGeneration)?(globalThis.crypto?.randomUUID?.() || uid()):expectedRecordGeneration;
-    const nextRecord={revision:nextRevision,generation:nextGeneration,deck:snapshot,legacyDigest:snapshotLegacyDigest,source236:snapshotSource,presentations:snapshotPresentations,activePresentationId:snapshotActivePresentation};
+    let snapshot,snapshotPresentations;const pendingCopy=source236PendingCopy,pending237=source237PendingCopy;
+    try {syncPresentation();snapshot=JSON.parse(JSON.stringify(pending237?.deck || pendingCopy?.deck || deck));snapshotPresentations=JSON.parse(JSON.stringify(presentations));if(pendingCopy)snapshotPresentations.push(JSON.parse(JSON.stringify(pendingCopy)));if(pending237)snapshotPresentations.push(...JSON.parse(JSON.stringify(pending237.presentations)));}catch(error){saveFailed=true;if(source236AckRaw!==undefined || source237AckRaw!==undefined)corruptRecoveryApproved=false;if(source236PendingCopy){preserveSourceCopy(source236PendingCopy);source236PendingCopy=null;source236AckRaw=undefined;source236Desired=source236Committed;source236Notice=null;}if(source237PendingCopy){preserveSource237Copy(source237PendingCopy);source237PendingCopy=null;source237AckRaw=undefined;source237Desired=source237Committed;source237Notice=null;}storageError='Не удалось подготовить сохранение. Изменения остаются в этом окне.';updateStatus();if(container)render();checkSource236();checkSource237();return;}
+    const thisRevision=localRevision, expected=expectedRevision, expectedRecordGeneration=expectedGeneration, expectedRecordBytes=expectedRecordRaw, snapshotLegacyDigest=desiredLegacyDigest, snapshotSource=source236Desired, expectedSourceRaw=source236AckRaw, snapshotSource237=source237Desired, expectedSource237Raw=source237AckRaw, snapshotActivePresentation=pending237?.activePresentationId || pendingCopy?.id || activePresentationId, expectedCorruptRecovery=corrupt && corruptRecoveryApproved, replacingDamagedRecord=typeof expected==='object' && expected!==null, priorRevision=typeof expected==='number'?expected:expected?.revision, rollover=!(Number.isSafeInteger(priorRevision) && priorRevision>=0 && priorRevision<Number.MAX_SAFE_INTEGER), nextRevision=rollover?1:priorRevision+1, nextGeneration=(replacingDamagedRecord || rollover || typeof expectedRecordGeneration!=='string' || !expectedRecordGeneration)?(globalThis.crypto?.randomUUID?.() || uid()):expectedRecordGeneration;
+    const nextRecord={revision:nextRevision,generation:nextGeneration,deck:snapshot,legacyDigest:snapshotLegacyDigest,source236:snapshotSource,source237:snapshotSource237,presentations:snapshotPresentations,activePresentationId:snapshotActivePresentation};
     let nextRecordRaw;try{nextRecordRaw=JSON.stringify(nextRecord);}catch(error){saveFailed=true;storageError='Не удалось подготовить сохранение. Изменения остаются в этом окне.';updateStatus();return;}writing=true;updateStatus();
-    let tx,wasConflict=false,sourceChanged=false;
+    let tx,wasConflict=false,sourceChanged=false,source237Changed=false;
     try {
       tx=db.transaction(DB_STORE,'readwrite');
       const store=tx.objectStore(DB_STORE),request=store.get(DB_KEY);
@@ -390,20 +508,26 @@ export function createSlideEditor() {
           const matches=old===undefined ? !replacingDamagedRecord && actual===expected && expectedRecordBytes===undefined : isLosslessJson(old) && (replacingDamagedRecord ? JSON.stringify(old)===expected.corrupt : actual===expected && old.generation===expectedRecordGeneration && expectedRecordBytes!==undefined && JSON.stringify(old)===expectedRecordBytes);
           if(!matches){wasConflict=true;tx.abort();return;}
           const put=()=>store.put(nextRecord,DB_KEY);
-          if(expectedSourceRaw!==undefined){const source=store.get(DB_236_KEY);source.onsuccess=()=>{try{if(!isLosslessJson(source.result) || JSON.stringify(source.result)!==expectedSourceRaw){sourceChanged=true;tx.abort();return;}put();}catch(error){tx.abort();}};}
-          else put();
+          const check237=()=>{if(expectedSource237Raw===undefined){put();return;}const source=store.get(DB_237_KEY);source.onsuccess=()=>{try{if(!isLosslessJson(source.result) || JSON.stringify(source.result)!==expectedSource237Raw){source237Changed=true;tx.abort();return;}put();}catch(error){tx.abort();}};};
+          if(expectedSourceRaw!==undefined){const source=store.get(DB_236_KEY);source.onsuccess=()=>{try{if(!isLosslessJson(source.result) || JSON.stringify(source.result)!==expectedSourceRaw){sourceChanged=true;tx.abort();return;}check237();}catch(error){tx.abort();}};}
+          else check237();
         } catch(error) {tx.abort();}
       };
     } catch(error) {
-      writing=false;saveFailed=true;corruptRecoveryApproved=false;
+      writing=false;saveFailed=true;if(expectedSourceRaw!==undefined || expectedSource237Raw!==undefined)corruptRecoveryApproved=false;
       if(source236PendingCopy){preserveSourceCopy(source236PendingCopy);source236PendingCopy=null;source236AckRaw=undefined;source236Desired=source236Committed;source236Notice=null;}
-      storageError='Не удалось сохранить презентацию. Изменения остаются в этом окне; повторите проверку.';updateStatus();if(container)render();checkSource236();return;
+      if(source237PendingCopy){preserveSource237Copy(source237PendingCopy);source237PendingCopy=null;source237AckRaw=undefined;source237Desired=source237Committed;source237Notice=null;}
+      storageError='Не удалось сохранить презентацию. Изменения остаются в этом окне; повторите проверку.';updateStatus();if(container)render();checkSource236();checkSource237();return;
     }
     tx.oncomplete=()=>{
       writing=false;expectedRevision=nextRevision;expectedGeneration=nextGeneration;expectedRecordRaw=nextRecordRaw;savedRevision=thisRevision;
-      if(expectedCorruptRecovery){corrupt=false;corruptRecoveryApproved=false;corruptBackup=null;}
+      if(expectedCorruptRecovery){corrupt=false;corruptRecoveryApproved=false;corruptBackup=null;recoverableRecordBackup=null;detachedCorruptBackup=false;corruptBackupDownloaded=false;}
       committedLegacyDigest=snapshotLegacyDigest;
-      source236Committed=snapshotSource;
+      source236Committed=snapshotSource;source237Committed=snapshotSource237;
+      if(expectedSource237Raw!==undefined && source237AckRaw===expectedSource237Raw){
+        source237AckRaw=undefined;if(source237Notice?.state==='pending')source237Notice=null;
+        if(pending237 && source237PendingCopy?.id===pending237.id){presentations.push(...source237PendingCopy.presentations);activePresentationId=source237PendingCopy.activePresentationId;deck=source237PendingCopy.deck;doc=deck.slides.find(slide=>slide.id===deck.activeId).document;selected=null;activeTableRow=null;source237PendingCopy=null;}
+      }
       if(expectedSourceRaw!==undefined && source236AckRaw===expectedSourceRaw){
         source236AckRaw=undefined;if(source236Notice?.state==='pending')source236Notice=null;
         if(pendingCopy && source236PendingCopy?.id===pendingCopy.id){presentations.push(source236PendingCopy);activePresentationId=source236PendingCopy.id;deck=source236PendingCopy.deck;doc=deck.slides.find(slide=>slide.id===deck.activeId).document;selected=null;activeTableRow=null;source236PendingCopy=null;}
@@ -413,21 +537,23 @@ export function createSlideEditor() {
         setMessage(decision==='restored'?'Старый черновик восстановлен.':decision==='added'?'Старый черновик добавлен отдельным слайдом.':'Старый черновик не перенесён; исходная запись сохранена.');
         if(container)render();
       }
-      saved=localRevision===savedRevision;storageError='';if(container && (expectedSourceRaw!==undefined || expectedCorruptRecovery))render();else updateStatus();checkSource236();checkLegacyFresh();if(!saved)pumpSave();
+      saved=localRevision===savedRevision;storageError='';if(container && (expectedSourceRaw!==undefined || expectedSource237Raw!==undefined || expectedCorruptRecovery))render();else updateStatus();checkSource236();checkSource237();checkLegacyFresh();if(!saved)pumpSave();
     };
     const failed=()=>{
-      writing=false;saved=false;saveFailed=true;corruptRecoveryApproved=false;
+      writing=false;saved=false;saveFailed=true;if(wasConflict || sourceChanged || source237Changed || expectedSourceRaw!==undefined || expectedSource237Raw!==undefined)corruptRecoveryApproved=false;
       if(source236PendingCopy){preserveSourceCopy(source236PendingCopy);source236PendingCopy=null;source236AckRaw=undefined;source236Desired=source236Committed;source236Notice=null;}
+      if(source237PendingCopy){preserveSource237Copy(source237PendingCopy);source237PendingCopy=null;source237AckRaw=undefined;source237Desired=source237Committed;source237Notice=null;}
       if(wasConflict){source236AckRaw=undefined;source236Desired=source236Committed;source236Notice=null;conflict=true;storageError='Презентация изменилась в другой вкладке. Ваши изменения не перезаписаны: скачайте свою копию перед загрузкой сохранённой версии.';}
       else if(sourceChanged){source236Desired=source236Committed;source236AckRaw=undefined;source236Notice=null;storageError='Презентация 3.5.236 снова изменилась. Выберите обновлённую версию; текущие данные остаются в памяти.';checkSource236();}
-      else {storageError='Не удалось сохранить презентацию. Изменения остаются в этом окне; освободите место и повторите проверку.';checkSource236();}
+      else if(source237Changed){source237Desired=source237Committed;source237AckRaw=undefined;source237Notice=null;storageError='Презентации 3.5.237 снова изменились. Выберите обновлённую версию; текущие данные остаются в памяти.';checkSource237();}
+      else {storageError='Не удалось сохранить презентацию. Изменения остаются в этом окне; освободите место и повторите проверку.';checkSource236();checkSource237();}
       updateStatus();if(container)render();
     };
     tx.onabort=failed;tx.onerror=()=>{};
   }
   async function retrySave() {
-    if(conflict || corrupt)return;
-    if(source236Blocked){await retrySource236();return;}
+    if(conflict || (corrupt && !corruptRecoveryApproved))return;
+    if(source237Blocked || source236Blocked){await retrySource236();return;}
     if(legacyCheckBlocked) {await recheckLegacy();return;}
     try {
       const database=await openDatabase();
@@ -450,7 +576,7 @@ export function createSlideEditor() {
       if(legacyNotice?.state!=='pending')try{legacy=await readLegacySnapshot();}catch(error){legacyError=error;}
       syncPresentation();
       const wasEdited=localRevision>savedRevision,previousActive=activePresentationId,previous=wasEdited?JSON.parse(JSON.stringify(presentations)):[];
-      if(record!==undefined && !boot.created && wasEdited && expectedRevision===null){source236Blocked=false;source236Error='';conflict=true;saveFailed=true;storageError='В другой вкладке уже создана презентация. Скачайте свою копию перед загрузкой сохранённой.';render();return;}
+      if(record!==undefined && !boot.created && wasEdited && expectedRevision===null){source236Blocked=false;source236Error='';source237Blocked=false;source237Error='';conflict=true;saveFailed=true;storageError='В другой вкладке уже создана презентация. Скачайте свою копию перед загрузкой сохранённой.';render();return;}
       if(record!==undefined){
         adoptRecord(record);committedLegacyDigest=record.legacyDigest ?? null;desiredLegacyDigest=committedLegacyDigest;
         if(wasEdited){
@@ -468,9 +594,15 @@ export function createSlideEditor() {
         else if(legacy){desiredLegacyDigest=legacy.digest;restoreLegacy(legacy);presentations=[{id:'main',name:'Основная презентация',deck}];activePresentationId='main';}
         else initialNote='Новый слайд';
       }
-      source236Blocked=false;source236Error='';saveFailed=legacyCheckBlocked;storageError=legacyCheckBlocked?(legacyCheckError || 'Выберите, как поступить со старым черновиком, прежде чем сохранять презентацию.'):'';
-      if(wasEdited && !legacyCheckBlocked)pumpSave();render();checkSource236();
+      source236Blocked=false;source236Error='';source237Blocked=false;source237Error='';saveFailed=legacyCheckBlocked;storageError=legacyCheckBlocked?(legacyCheckError || 'Выберите, как поступить со старым черновиком, прежде чем сохранять презентацию.'):'';
+      if(wasEdited && !legacyCheckBlocked)pumpSave();render();checkSource236();checkSource237();
     }catch(error){
+      if(error.source237Snapshot || error.source237Unsupported){
+        source237Blocked=true;saveFailed=true;source237RecoverableBackup=error.source237Unsupported?error.recoverable:null;
+        source237Error=error.source237Unsupported?'Запись 3.5.237 содержит данные, которые нельзя полностью сохранить в JSON. Исходная запись не изменена.':'Презентации 3.5.237 повреждены. Скачайте исходную запись и выберите, как продолжить.';
+        if(error.source237Snapshot)source237Notice={...error.source237Snapshot,valid:false,state:'available'};
+        storageError=source237Error;render();return;
+      }
       source236Blocked=true;saveFailed=true;
       if(error.sourceSnapshot){
         source236Notice={...error.sourceSnapshot,valid:false,state:'available'};
@@ -482,13 +614,14 @@ export function createSlideEditor() {
   async function chooseSource236(choice,expectedRaw,selectedRecord) {
     if(source236DecisionPending)return;
     const selectedCopy=choice==='copy' && selectedRecord && validDeck(selectedRecord.deck)?{id:uid(),origin:'3.5.236',name:'Выбранная копия презентации 3.5.236',deck:upgradeDeck(selectedRecord.deck)}:null;
+    if(source237PendingCopy || source237DecisionPending){preserveSourceCopy(selectedCopy);source236Error='Сначала завершите перенос презентаций 3.5.237. Выбранную презентацию 3.5.236 можно скачать отдельно.';render();return;}
     source236DecisionPending=true;source236Notice=null;source236Error='Проверяем презентацию 3.5.236 перед сохранением решения.';render();
     try {
       const snap=await snapshot236(await readDatabase(await openDatabase(),DB_236_KEY));
       if(snap.raw!==expectedRaw){preserveSourceCopy(selectedCopy);source236Error='Презентация 3.5.236 снова изменилась. Проверьте обновлённую версию.';if(snap.record!==undefined)source236Notice={...snap,valid:Number.isSafeInteger(snap.record?.revision) && snap.record.revision>0 && validDeck(snap.record.deck),state:'available'};return;}
       if(source236Blocked){
         const existing=await readDatabase(db);
-        if(existing!==undefined){source236Blocked=false;conflict=true;storageError='В другой вкладке уже создана презентация. Скачайте текущую копию перед загрузкой сохранённой.';return;}
+        if(existing!==undefined){preserveSourceCopy(selectedCopy);source236Blocked=false;conflict=true;storageError='В другой вкладке уже создана презентация. Скачайте текущую и выбранную копии перед загрузкой сохранённой.';return;}
         expectedRevision=0;source236Blocked=false;
       }
       if(choice==='copy'){
@@ -509,7 +642,7 @@ export function createSlideEditor() {
       if(!notice || notice.raw!==expectedRaw){preserveLegacyCopy(expectedRaw);legacyNotice=notice;legacyCheckBlocked=true;setMessage('Старый черновик изменился. Проверьте обновлённую версию и подтвердите выбор снова.','error');return;}
       if(!notice.document)throw new Error('invalid');
       const restored=upgradeDocument(notice.document),slide={id:uid(),document:restored};
-      if(localRevision===0){doc=restored;firstSlide=slide;deck={schema:2,activeId:slide.id,slides:[slide]};}
+      if(localRevision===0){doc=restored;firstSlide=slide;deck={schema:3,activeId:slide.id,slides:[slide]};}
       else {deck.slides.push(slide);deck.activeId=slide.id;doc=restored;}
       selected=null;activeTableRow=null;legacyCheckBlocked=false;desiredLegacyDigest=notice.digest;notice.state='pending';notice.decision='restored';legacyNotice=notice;save();
     }catch(error){preserveLegacyCopy(expectedRaw);legacyCheckBlocked=true;legacyCheckError='Не удалось проверить старый черновик. Повторите проверку; исходная запись сохранена.';}
@@ -518,8 +651,8 @@ export function createSlideEditor() {
   function updateStatus() {
     if (!container) return;
     const el = container.querySelector('[data-se-save]');
-    if (el) { const unsavedCopy=source236Recovery.some(item=>!item.downloaded);el.textContent = source236DecisionPending?'Проверяем выбранную презентацию…':storageError || (unsavedCopy?'Выбранная копия не сохранена; скачайте её.':source236Error || (saved ? 'Сохранено в этом браузере' : writing || localRevision>savedRevision ? 'Сохранение…' : initialNote)); el.classList.toggle('se-error',!!(storageError || source236Error || unsavedCopy) && !source236DecisionPending); }
-    const retry = container.querySelector('[data-se-retry]'); if (retry) {retry.hidden = !storageError || corrupt || conflict;retry.disabled=legacyChecking;}
+    if (el) { const unsavedCopy=source236Recovery.some(item=>!item.downloaded) || source237Recovery.some(item=>!item.downloaded);el.textContent = source236DecisionPending || source237DecisionPending?'Проверяем выбранную презентацию…':storageError || (unsavedCopy?'Выбранная копия не сохранена; скачайте её.':source237Error || source236Error || (saved ? 'Сохранено в этом браузере' : writing || localRevision>savedRevision ? 'Сохранение…' : initialNote)); el.classList.toggle('se-error',!!(storageError || source236Error || source237Error || unsavedCopy) && !source236DecisionPending && !source237DecisionPending); }
+    const retry = container.querySelector('[data-se-retry]'); if (retry) {retry.hidden = !storageError || (corrupt && !corruptRecoveryApproved) || conflict;retry.disabled=legacyChecking;}
     const notice = container.querySelector('[data-se-font-notice]'); if (notice) { notice.hidden = !fontWarning; notice.textContent = fontWarning; }
     fitCanvas();scheduleFit();
   }
@@ -612,6 +745,7 @@ export function createSlideEditor() {
     const FONT = '"FCRM Slide Display", Arial, sans-serif';
     const GAP_TEXT = 5, GAP_BADGES = 6, GAP_COLUMNS = 8, MIN_TEXT = 85;
     const W = [300,400,700];
+    const graphemeSegmenter=globalThis.Intl?.Segmenter ? new Intl.Segmenter('ru',{granularity:'grapheme'}) : null;
     const font = (value,size,fallback=400) => (W.includes(Number(value)) ? Number(value) : fallback) + ' ' + size + 'px ' + FONT;
     const hex = (value,fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
     const label = (v) => String(v ?? '');
@@ -649,6 +783,88 @@ export function createSlideEditor() {
         if(line || out.length===start)out.push(line.trimEnd());
       }
       return out;
+    }
+    function flowingBody(ctx,input,available,bodyY,lineHeight,badges,problems) {
+      const result=[];
+      let nextY=bodyY;
+      const graphemes=text=>{
+        if(graphemeSegmenter)return Array.from(graphemeSegmenter.segment(text),part=>part.segment);
+        // Keep combining marks, emoji modifiers, joiners and flag pairs with
+        // their base even on older browsers without Intl.Segmenter.
+        const parts=[];let regionalRun=0;
+        for(const ch of text) {
+          const n=ch.codePointAt(0),regional=n>=0x1f1e6&&n<=0x1f1ff;
+          const attach=/\p{M}/u.test(ch)||(n>=0x1f3fb&&n<=0x1f3ff)||ch==='\u200d'||parts[parts.length-1]?.endsWith('\u200d')||(regional && regionalRun%2===1);
+          if(attach && parts.length)parts[parts.length-1]+=ch;else parts.push(ch);
+          regionalRun=regional?regionalRun+1:0;
+        }
+        return parts;
+      };
+      const whitespace=part=>/^\s+$/u.test(part);
+      function fit(parts,start,width) {
+        let current='',end=start,lastSpace=-1;
+        while(end<parts.length) {
+          const next=current+parts[end];
+          if(ctx.measureText(next).width>width+.05) {
+            // Always consume one complete grapheme so a very narrow column
+            // cannot loop forever. The issue blocks an incomplete PDF.
+            if(end===start)return {text:parts[end],next:end+1,tooWide:true};
+            break;
+          }
+          current=next;if(whitespace(parts[end]))lastSpace=end;end++;
+        }
+        if(end<parts.length && lastSpace>start) {
+          const text=parts.slice(start,lastSpace).join('').trimEnd();
+          if(text)return {text,next:lastSpace+1,tooWide:false};
+        }
+        return {text:current.trimEnd(),next:end,tooWide:false};
+      }
+      function availableAt(y,text) {
+        const metrics=ctx.measureText(text),asc=metrics.actualBoundingBoxAscent,desc=metrics.actualBoundingBoxDescent;
+        const known=Number.isFinite(asc)&&Number.isFinite(desc)&&(asc!==0 || desc!==0);
+        const top=known?y-asc:y,bottom=known?y+desc:y+lineHeight;
+        let width=available;
+        for(const badge of badges) {
+          if(top<badge.y+badge.height && bottom>badge.y)width=Math.min(width,badge.x-GAP_COLUMNS);
+        }
+        return Math.max(1,width);
+      }
+      for(const paragraph of label(input).replace(/\r/g,'').split('\n')) {
+        const parts=graphemes(paragraph);let index=0,produced=false;
+        while(index<parts.length) {
+          while(index<parts.length && whitespace(parts[index]))index++;
+          if(index>=parts.length)break;
+          let y=nextY,width=available,candidate;
+          // A glyph can extend a little above a top-baseline. If the row
+          // starts just below a badge, move that row below the obstacle so it
+          // can actually use the full width without clipping the glyph.
+          const full=fit(parts,index,available),fullMetrics=ctx.measureText(full.text);
+          if(Number.isFinite(fullMetrics.actualBoundingBoxAscent)) {
+            let shift=0;
+            for(const badge of badges) {
+              const edge=badge.y+badge.height;
+              if(y>=edge && y-fullMetrics.actualBoundingBoxAscent<edge)
+                shift=Math.max(shift,edge-(y-fullMetrics.actualBoundingBoxAscent)+.01);
+            }
+            // The first description line must stay beside the title; if it
+            // needs a larger shift, keep the line in the narrow column instead.
+            if(result.length || shift<=2)y+=shift;
+          }
+          // Re-evaluate the actual glyph bounds after every narrower wrap. A
+          // second badge can intersect the shorter resulting line differently.
+          for(let attempt=0;attempt<=badges.length;attempt++) {
+            candidate=fit(parts,index,width);
+            const nextWidth=availableAt(y,candidate.text);
+            if(nextWidth>=width-.05)break;
+            width=nextWidth;
+          }
+          if(candidate.tooWide || ctx.measureText(candidate.text).width>width+.05)
+            issue(problems,'body-width','Описание не помещается по ширине');
+          result.push({text:candidate.text,y,width});nextY=y+lineHeight;index=candidate.next;produced=true;
+        }
+        if(!produced){result.push({text:'',y:nextY,width:available});nextY+=lineHeight;}
+      }
+      return result;
     }
     function measure(ctx,options={}) {
       const title=label(options.title),body=label(options.body),available=Math.max(1,Number(options.available)||1),pad=Math.max(0,Number(options.pad)||0);
@@ -694,12 +910,8 @@ export function createSlideEditor() {
         if(fullTitle.length>2)issue(problems,'title-lines','Заголовок не помещается целиком');
         for(const line of titleLines)if(ctx.measureText(line).width>textWidth+.05)issue(problems,'title-width','Заголовок не помещается по ширине');
         const titleHeight=titleLines.length*titleLineHeight;
-        ctx.font=bodyFont;const fullBody=body?lines(ctx,body,textWidth):[],bodyLines=fullBody.slice(0,5);
-        if(fullBody.length>5)issue(problems,'body-lines','Описание не помещается целиком');
-        for(const line of bodyLines)if(ctx.measureText(line).width>textWidth+.05)issue(problems,'body-width','Описание не помещается по ширине');
-        const bodyY=titleHeight+(titleHeight && bodyLines.length ? GAP_TEXT : 0),bodyHeight=bodyLines.length*bodyLineHeight;
-        const textHeight=bodyLines.length?bodyY+bodyHeight:titleHeight;
-        let topY=inline?0:(textHeight+(textHeight && topRows.length ? GAP_TEXT:0));
+        const bodyY=titleHeight+(titleHeight && body ? GAP_TEXT : 0);
+        let topY=0;
         if(inline && titleLines.length && top.length && top[0].main) {
           ctx.font=titleFont;const titleCenter=boundsCenter(ctx,titleLines[0],titleSize);
           ctx.font=font(top[0].data.textWeight,badgeFontSize,400);const badgeCenter=boundsCenter(ctx,top[0].main,badgeFontSize);
@@ -707,14 +919,24 @@ export function createSlideEditor() {
           // Negative coordinates still fit within the owner's upper padding and do not move text.
           topY=Math.max(-pad,titleCenter-badgeCenter-textOffset);
         }
-        const positions=[];
-        let nextY=topY;
-        for(const row of topRows) {
-          let px=available-row.width;
-          for(const b of row.badges){positions.push({...b,x:px,y:nextY});px+=b.width+GAP_BADGES;}
-          nextY+=row.height+GAP_BADGES;
+        function positionTop(startY) {
+          const positions=[];let nextY=startY;
+          for(const row of topRows) {
+            let px=available-row.width;
+            for(const b of row.badges){positions.push({...b,x:px,y:nextY});px+=b.width+GAP_BADGES;}
+            nextY+=row.height+GAP_BADGES;
+          }
+          return {positions,bottom:topRows.length?nextY-GAP_BADGES:0};
         }
-        const topBottom=topRows.length?nextY-GAP_BADGES:0;
+        // Inline badges have a fixed position derived from the first title
+        // line. When they cannot fit next to text they flow below all text.
+        let topLayout=positionTop(topY);
+        ctx.font=bodyFont;
+        const bodyRows=body?flowingBody(ctx,body,available,bodyY,bodyLineHeight,inline?topLayout.positions:[],problems):[];
+        const bodyLines=bodyRows.map(row=>row.text);
+        const textHeight=bodyRows.length?bodyRows[bodyRows.length-1].y+bodyLineHeight:titleHeight;
+        if(!inline){topY=textHeight+(textHeight && topRows.length ? GAP_TEXT:0);topLayout=positionTop(topY);}
+        const positions=topLayout.positions,topBottom=topLayout.bottom;
         const height=Math.max(0,textHeight,topBottom);
         const bottomRows=pack(bottom,available);let bottomHeight=0;
         for(const row of bottomRows)bottomHeight+=row.height;
@@ -722,7 +944,7 @@ export function createSlideEditor() {
         const bottomPositions=[];let by=0;
         for(const row of bottomRows){let px=available-row.width;for(const b of row.badges){bottomPositions.push({...b,x:px,y:by});px+=b.width+GAP_BADGES;}by+=row.height+GAP_BADGES;}
         return {height,bottomHeight,issues:problems,available,pad,titleFont,bodyFont,titleSize,bodySize,titleLineHeight,bodyLineHeight,
-          titleLines,bodyLines,titleY:0,bodyY,textHeight,textWidth,titleColor:hex(options.titleColor,'#ffffff'),bodyColor:hex(options.bodyColor,'#ffffff'),top:positions,bottom:bottomPositions,inline};
+          titleLines,bodyLines,bodyRows,titleY:0,bodyY:bodyRows.length?bodyRows[0].y:bodyY,textHeight,textWidth,titleColor:hex(options.titleColor,'#ffffff'),bodyColor:hex(options.bodyColor,'#ffffff'),top:positions,bottom:bottomPositions,inline};
       } finally {ctx.restore();}
     }
     function roundRect(ctx,x,y,w,h,r,fill) {
@@ -737,9 +959,13 @@ export function createSlideEditor() {
         ctx.save();ctx.beginPath();ctx.rect(ox,oy+layout.titleY-2,layout.textWidth,layout.titleLines.length*layout.titleLineHeight+4);ctx.clip();
         ctx.font=layout.titleFont;ctx.fillStyle=layout.titleColor;
         layout.titleLines.forEach((line,i)=>ctx.fillText(line,ox,oy+layout.titleY+i*layout.titleLineHeight));ctx.restore();
-        ctx.save();ctx.beginPath();ctx.rect(ox,oy+layout.bodyY-2,layout.textWidth,layout.bodyLines.length*layout.bodyLineHeight+4);ctx.clip();
         ctx.font=layout.bodyFont;ctx.fillStyle=layout.bodyColor;
-        layout.bodyLines.forEach((line,i)=>ctx.fillText(line,ox,oy+layout.bodyY+i*layout.bodyLineHeight));ctx.restore();
+        layout.bodyRows.forEach(row=>{
+          const m=ctx.measureText(row.text),asc=m.actualBoundingBoxAscent,desc=m.actualBoundingBoxDescent;
+          const above=Number.isFinite(asc)?Math.max(2,asc+1):2,below=Number.isFinite(desc)?Math.max(layout.bodyLineHeight+2,desc+1):layout.bodyLineHeight+2;
+          ctx.save();ctx.beginPath();ctx.rect(ox,oy+row.y-above,row.width,above+below);ctx.clip();
+          ctx.fillText(row.text,ox,oy+row.y);ctx.restore();
+        });
         function drawBadge(b,bx,by) {
           const fill=hex(b.data.color,'#2559F6');roundRect(ctx,bx,by,b.width,b.height,b.data.compound?7:5,fill);
           ctx.save();ctx.textAlign='center';ctx.textBaseline='top';ctx.beginPath();ctx.rect(bx+5,by+2,Math.max(0,b.width-10),b.data.compound?15:16);ctx.clip();
@@ -814,6 +1040,12 @@ export function createSlideEditor() {
     function automaticInk(surface) {
       return contrast(surface,'#ffffff') >= contrast(surface,'#000000') ? '#ffffff' : '#000000';
     }
+    function neutralSurface(background) {
+      // Both choices are achromatic. Pick the more distinguishable one for
+      // the actual parent background; do not recolour user data or status.
+      const dark='#202226',light='#e5e5e5';
+      return contrast(background,dark)>=contrast(background,light)?dark:light;
+    }
     function addIssue(issues, code, message, entityId, severity = 'error') {
       const id = String(entityId ?? '');
       if (!issues.some(item => item.code === code && item.entityId === id && item.message === message)) {
@@ -841,9 +1073,9 @@ export function createSlideEditor() {
 
     /** Word-wrap without changing the saved string. Long tokens split at code
      * point boundaries; a single glyph wider than the column is reported. */
-    function wrap(ctx, value, width, weight, issues, entityId, field) {
+    function wrap(ctx, value, width, weight, issues, entityId, field, size=TEXT_SIZE) {
       const available=Math.max(1,width), lines=[];
-      setFont(ctx,weight);
+      setFont(ctx,weight,size);
       for (const paragraph of String(value ?? '').replace(/\r/g,'').split('\n')) {
         if (!paragraph) { lines.push('');continue; }
         const before=lines.length;
@@ -870,16 +1102,27 @@ export function createSlideEditor() {
       }
       return lines.length ? lines : [''];
     }
-    function prepareWidth(width, issues) {
+    function prepareWidth(width, issues, minWidth=100) {
       const valid=Number.isFinite(Number(width)) && Number(width)>0;
       if (!valid) addIssue(issues,'width','Не удалось определить ширину элемента','');
       const result=valid ? Number(width) : 1;
-      if (result < 100) addIssue(issues,'width','Ссылкам и статусам нужно больше места по ширине','');
+      if (result < minWidth) addIssue(issues,'width','Ссылкам и статусам нужно больше места по ширине','');
       return result;
     }
     function startLayout(kind,width,issues,opts) {
       const result={kind,width,height:0,issues,ops:[],links:[],rows:[]};
       result.palette=styleOptions(opts,issues);
+      return result;
+    }
+    function emptyLayout(kind,width,opts) {
+      const numeric=Number(width),w=Number.isFinite(numeric) && numeric>0?numeric:1;
+      const result=startLayout(kind,w,[],opts);
+      // An absent component cannot overflow or have an unreadable color.
+      result.issues.length=0;
+      if(kind==='statuses'){
+        const maxColumns=Math.max(1,Math.min(3,Number(opts.maxColumns)||3));
+        result.columns=Math.max(1,Math.min(maxColumns,Math.floor((w+GAP)/(170+GAP))));
+      }
       return result;
     }
     function validateId(id, index, seen, issues, kind) {
@@ -903,53 +1146,169 @@ export function createSlideEditor() {
       return result;
     }
 
-    /** links: [{id,type:'jira'|'planner',label,url,labelWeight,status?,statusWeight?}]. */
+    function textNaturalWidth(ctx,value,weight,size=TEXT_SIZE) {
+      setFont(ctx,weight,size);
+      return Math.max(0,...String(value ?? '').replace(/\r/g,'').split('\n').map(line=>ctx.measureText(line).width));
+    }
+    function offsetOps(target,source,x,y) {
+      for(const op of source) target.push({...op,x:op.x+x,y:op.y+y});
+    }
+    function addJiraIcon(ops,x,y,size,color) {ops.push({kind:'jira-icon',x,y,size,color});}
+
+    // Measure one complete visual link. Components can wrap inside the link,
+    // but the resulting link itself is never split between outer rows.
+    function measureLinkUnit(ctx,item,id,maxWidth,orientation,palette,issues,opts) {
+      const type=item.type==='jira'?'Jira':item.type==='planner'?'Planner':'Ссылка';
+      if(type==='Ссылка')addIssue(issues,'link-type','Выберите тип ссылки Jira или Planner',id);
+      const title=String(item.label ?? ''), status=String(item.status ?? ''),hasTitle=!!title.trim();
+      const shownStatus=item.statusVisible!==false && status.trim()?status:'';
+      const href=checkedUrl(item.url,issues,id,true);
+      const compact=item.variant==='compact', neutral=item.appearance==='neutral';
+      const backdrop=compact?hex(opts.ownerBackground,palette.surface):palette.surface;
+      if(!compact && maxWidth<100)addIssue(issues,'width','Для заметной ссылки нужно больше места по ширине',id);
+      const inside=item.type==='jira' && item.jiraTitle==='inside' && hasTitle;
+      const typeText=inside?title:type, externalTitle=inside || !hasTitle?'':title;
+      // Old prominent labels remain 14px when a separate 16px title is shown.
+      // A type label that is the only name, and all compact variants, are 16px.
+      const typeSize=compact || inside || !externalTitle ? 16 : 14;
+      const typeWeight=inside?item.labelWeight:700;
+      const icon=item.type==='jira' && (compact || inside),iconPart=icon?20:0;
+      const typePadX=compact?8:9,typePadY=compact?5:typeSize===14?4:3;
+      const legacyStatus=!compact && item.statusColorMode===undefined;
+      const typeLine=typeSize===14?18:20,statusPadX=7,statusPadY=legacyStatus?1:5;
+      const outer=compact?0:PAD,innerMax=Math.max(1,maxWidth-outer*2),segmentGap=compact?6:GAP;
+      const protectedTitle=compact && !!opts.backgroundImage,titlePadX=protectedTitle?5:0,titlePadY=protectedTitle?3:0;
+      const typeNatural=Math.ceil(textNaturalWidth(ctx,typeText,typeWeight,typeSize))+typePadX*2+iconPart;
+      const titleNatural=externalTitle?Math.ceil(textNaturalWidth(ctx,externalTitle,item.labelWeight))+titlePadX*2:0;
+      const statusNatural=shownStatus?Math.ceil(textNaturalWidth(ctx,shownStatus,item.statusWeight))+statusPadX*2:0;
+      const totalNatural=typeNatural+(titleNatural?segmentGap+titleNatural:0)+(statusNatural?segmentGap+statusNatural:0);
+      const wanted=totalNatural+outer*2;
+      const unitWidth=compact?Math.min(maxWidth,Math.max(1,wanted)):
+        orientation==='horizontal'?Math.min(maxWidth,Math.max(150,wanted)):maxWidth;
+      const innerWidth=Math.max(1,unitWidth-outer*2),segments=[];
+
+      const typeWidth=Math.min(innerWidth,Math.max(1,typeNatural));
+      const typeTextWidth=Math.max(1,typeWidth-typePadX*2-iconPart);
+      if(typeWidth-typePadX*2-iconPart<1)addIssue(issues,'width','Не хватает места для типа ссылки',id);
+      const typeLines=wrap(ctx,typeText,typeTextWidth,typeWeight,issues,id,'Тип ссылки',typeSize);
+      const typeHeight=typeSize===14 && !compact ? Math.max(23,(typeLines.length-1)*typeLine+typeSize+typePadY*2) : Math.max(compact?30:23,typeLines.length*typeLine+typePadY*2);
+      segments.push({kind:'type',w:typeWidth,h:typeHeight,lines:typeLines,weight:typeWeight,size:typeSize,lineHeight:typeLine,padX:typePadX,padY:typePadY,icon});
+      if(externalTitle) {
+        if(compact && !protectedTitle && contrast(palette.text,backdrop)<4.5)
+          addIssue(issues,'text-contrast','Цвет названия ссылки слабо различим на фоне острова',id,'warning');
+        const titleWidth=Math.min(innerWidth,Math.max(1,titleNatural));
+        const textWidth=Math.max(1,titleWidth-titlePadX*2);
+        if(titleWidth-titlePadX*2<1)addIssue(issues,'width','Не хватает места для названия ссылки',id);
+        const lines=wrap(ctx,externalTitle,textWidth,item.labelWeight,issues,id,'Название ссылки');
+        segments.push({kind:'title',w:titleWidth,h:lines.length*LINE_HEIGHT+titlePadY*2,lines,weight:item.labelWeight,padX:titlePadX,padY:titlePadY,protectedTitle});
+      }
+      if(shownStatus) {
+        const statusWidth=Math.min(innerWidth,Math.max(1,statusNatural));
+        const textWidth=Math.max(1,statusWidth-statusPadX*2);
+        if(statusWidth-statusPadX*2<1)addIssue(issues,'width','Не хватает места для статуса ссылки',id);
+        const lines=wrap(ctx,shownStatus,textWidth,item.statusWeight,issues,id,'Статус ссылки');
+        segments.push({kind:'status',w:statusWidth,h:Math.max(legacyStatus?23:30,lines.length*LINE_HEIGHT+statusPadY*2),lines,weight:item.statusWeight,padX:statusPadX,padY:statusPadY});
+      }
+      const lines=[];let current=[],lineW=0,lineH=0;
+      function flush(){if(current.length){lines.push({items:current,w:lineW,h:lineH});current=[];lineW=0;lineH=0;}}
+      for(const segment of segments){
+        const gap=current.length?segmentGap:0;
+        if(current.length && lineW+gap+segment.w>innerWidth+.001)flush();
+        const offset=current.length?segmentGap:0;
+        current.push({...segment,x:lineW+offset});lineW+=offset+segment.w;lineH=Math.max(lineH,segment.h);
+      }
+      flush();
+      const contentHeight=lines.reduce((sum,line,index)=>sum+line.h+(index?segmentGap:0),0);
+      const unitHeight=Math.max(compact?30:47,contentHeight+outer*2),unitOps=[];
+      if(!compact)addRect(unitOps,0,0,unitWidth,unitHeight,palette.surface,8,palette.border);
+      let yy=outer;
+      for(const line of lines){
+        for(const segment of line.items){
+          const xx=outer+segment.x,sy=yy+(line.h-segment.h)/2;
+          if(segment.kind==='type'){
+            const fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff';
+            const stroke=neutral?ink:'';
+            addRect(unitOps,xx,sy,segment.w,segment.h,fill,5,stroke);
+            if(segment.icon)addJiraIcon(unitOps,xx+segment.padX,sy+(segment.h-16)/2,16,ink);
+            segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX+(segment.icon?20:0),sy+segment.padY+i*segment.lineHeight,segment.weight,ink,segment.size));
+          } else if(segment.kind==='title'){
+            if(segment.protectedTitle){
+              const dark='#000000',light='#ffffff',fill=contrast(palette.text,dark)>=contrast(palette.text,light)?dark:light;
+              addRect(unitOps,xx,sy,segment.w,segment.h,fill,4);
+            }
+            segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX,sy+segment.padY+i*LINE_HEIGHT,segment.weight,palette.text));
+          } else {
+            // Legacy links without a mode use a neutral outlined status, as
+            // shown in the inspector. New links explicitly set inherit.
+            const mode=item.statusColorMode || 'neutral';
+            const requested=mode==='explicit'?item.statusColor:item.resolvedStatusColor;
+            if(mode==='explicit' && !/^#[0-9a-f]{6}$/i.test(requested || ''))addIssue(issues,'status-color','Проверьте цвет статуса ссылки',id);
+            const fill=mode==='neutral'?neutralSurface(backdrop):hex(requested,palette.accent);
+            const ink=automaticInk(fill);
+            const stroke=mode==='neutral'?ink:'';
+            if(mode!=='neutral' && contrast(fill,backdrop)<3)addIssue(issues,'status-contrast','Цвет статуса слабо различим на фоне ссылки',id,'warning');
+            addRect(unitOps,xx,sy,segment.w,segment.h,fill,5,stroke);
+            segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX,sy+segment.padY+i*LINE_HEIGHT,segment.weight,ink));
+          }
+        }
+        yy+=line.h+segmentGap;
+      }
+      const accessible=type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:'');
+      return {id,type,title,href,accessible,compact,w:unitWidth,h:unitHeight,ops:unitOps};
+    }
+
+    /** links: [{id,type,label,url,labelWeight,variant,appearance,jiraTitle,
+     * status,statusWeight,statusVisible,statusColorMode,statusColor}].
+     * opts.layout is 'vertical' (default) or 'horizontal'. PDF uses visual
+     * x/y/w/h; row.hit/link.hit are independently clipped interaction boxes. */
     function measureLinks(ctx, links, width, opts={}) {
-      const issues=[], w=prepareWidth(width,issues), result=startLayout('links',w,issues,opts);
-      if (!Array.isArray(links)) { addIssue(issues,'links-invalid','Список ссылок не распознан','');return result; }
-      const ids=new Set(), {ops,palette}=result;let y=0;
+      if(Array.isArray(links) && links.length===0)return emptyLayout('links',width,opts);
+      const issues=[], w=prepareWidth(width,issues,54), result=startLayout('links',w,issues,opts);
+      if(!Array.isArray(links)){addIssue(issues,'links-invalid','Список ссылок не распознан','');return result;}
+      const ids=new Set(),orientation=opts.layout==='horizontal'?'horizontal':'vertical',units=[];
       ctx.save();
       try {
         links.forEach((value,index)=>{
-          const item=value && typeof value==='object' ? value : {}, id=validateId(item.id,index,ids,issues,'link');
-          const type=item.type==='jira' ? 'Jira' : item.type==='planner' ? 'Planner' : 'Ссылка';
-          if (type==='Ссылка') addIssue(issues,'link-type','Выберите тип ссылки Jira или Planner',id);
-          const title=String(item.label ?? ''), visibleTitle=title || 'Без названия';
-          const status=String(item.status ?? '');
-          const href=checkedUrl(item.url,issues,id,true);
-          setFont(ctx,700,14);const desiredTypeWidth=Math.ceil(ctx.measureText(type).width)+18;
-          const available=Math.max(1,w-PAD*2), typeWidth=Math.min(desiredTypeWidth,available);
-          if(typeWidth+0.01<desiredTypeWidth) addIssue(issues,'width','Название типа ссылки не помещается',id);
-          const inline=available-typeWidth-GAP >= 85;
-          const labelX=inline ? PAD+typeWidth+GAP : PAD;
-          const labelWidth=Math.max(1,w-PAD-labelX);
-          const labelY=inline ? PAD : PAD+23+GAP;
-          const lines=wrap(ctx,visibleTitle,labelWidth,item.labelWeight,issues,id,'Название ссылки');
-          const statusLines=status ? wrap(ctx,status,labelWidth,item.statusWeight,issues,id,'Статус ссылки') : [];
-          const labelHeight=lines.length*LINE_HEIGHT, statusHeight=statusLines.length*LINE_HEIGHT;
-          setFont(ctx,item.labelWeight);const labelTextWidth=lines.length===1?ctx.measureText(lines[0]).width:0;
-          setFont(ctx,item.statusWeight);const statusTextWidth=statusLines.length===1?ctx.measureText(statusLines[0]).width:0;
-          const statusInline=statusLines.length===1 && lines.length===1 && labelX+labelTextWidth+10+statusTextWidth<=w-PAD;
-          const statusX=statusInline?labelX+labelTextWidth+10:labelX,statusY=statusInline?labelY:labelY+labelHeight+4;
-          const textBottom=Math.max(labelY+labelHeight,statusHeight?statusY+statusHeight:0);
-          const h=Math.max(46,textBottom+PAD,PAD+23+PAD);
-          addRect(ops,0,y,w,h,palette.surface,8,palette.border);
-          const typeBackground='#2559f6';
-          addRect(ops,PAD,y+PAD,typeWidth,23,typeBackground,5);
-          addText(ops,type,PAD+9,y+PAD+4,700,'#ffffff',14);
-          lines.forEach((line,i)=>addText(ops,line,labelX,y+labelY+i*LINE_HEIGHT,item.labelWeight,palette.text));
-          statusLines.forEach((line,i)=>addText(ops,line,statusX,y+statusY+i*LINE_HEIGHT,item.statusWeight,palette.muted));
-          const row={entityId:id,x:0,y,w,h,type,label:title};result.rows.push(row);
-          if(href) result.links.push({x:0,y,w,h,url:href,label:type+' · '+visibleTitle+(status?' · '+status:''),entityId:id});
-          y+=h+GAP;
+          const item=value && typeof value==='object'?value:{},id=validateId(item.id,index,ids,issues,'link');
+          units.push(measureLinkUnit(ctx,item,id,w,orientation,result.palette,issues,opts));
         });
+        let y=0,current=[],lineWidth=0,lineHeight=0;
+        function flush(){
+          if(!current.length)return;
+          for(const cell of current){
+            const visualY=y+(lineHeight-cell.unit.h)/2,hit={x:cell.x,y,w:cell.slotWidth,h:lineHeight};
+            offsetOps(result.ops,cell.unit.ops,cell.x,visualY);
+            const row={entityId:cell.unit.id,x:cell.x,y:visualY,w:cell.unit.w,h:cell.unit.h,type:cell.unit.type,label:cell.unit.title,hit};
+            result.rows.push(row);
+            if(cell.unit.href)result.links.push({x:row.x,y:row.y,w:row.w,h:row.h,hit,url:cell.unit.href,label:cell.unit.accessible+' · ссылка '+(cell.unit.index+1)+' из '+units.length,entityId:cell.unit.id});
+          }
+          y+=lineHeight;current=[];lineWidth=0;lineHeight=0;
+        }
+        units.forEach((unit,index)=>{
+          unit.index=index;
+          const interactive=unit.compact || orientation==='horizontal';
+          const slotWidth=interactive?Math.min(w,Math.max(54,unit.w)):unit.w;
+          const slotHeight=interactive?Math.max(orientation==='vertical' && unit.compact?52:54,unit.h):unit.h;
+          if(orientation==='vertical' && current.length){
+            const previous=current[current.length-1].unit;
+            flush();
+            // Adjacent short compact links share the reserved interaction
+            // spacing; longer, wrapped links retain the usual visual gap.
+            if(!(previous.compact && unit.compact && previous.h<=52 && unit.h<=52))y+=GAP;
+          }
+          let gap=current.length?GAP:0;
+          if(orientation==='horizontal' && current.length && lineWidth+gap+slotWidth>w+.001){flush();y+=GAP;gap=0;}
+          current.push({unit,x:lineWidth+gap,slotWidth});lineWidth+=gap+slotWidth;lineHeight=Math.max(lineHeight,slotHeight);
+        });
+        flush();result.height=y;
       } finally {ctx.restore();}
-      result.height=links.length?y-GAP:0;return capHeight(result,opts);
+      return capHeight(result,opts);
     }
 
     /** tasks: [{id,label,status,url?,linkId?,labelWeight,statusWeight,color?}].
      * Resolve a task's linkId to its target URL before calling this function. */
     function measureStatuses(ctx, tasks, width, opts={}) {
+      if(Array.isArray(tasks) && tasks.length===0)return emptyLayout('statuses',width,opts);
       const issues=[], w=prepareWidth(width,issues), result=startLayout('statuses',w,issues,opts);
       if (!Array.isArray(tasks)) { addIssue(issues,'tasks-invalid','Список статусов не распознан','');return result; }
       const ids=new Set(), {ops,palette}=result, minCard=170;
@@ -964,17 +1323,27 @@ export function createSlideEditor() {
           const status=String(item.status ?? ''), visibleStatus=status || 'Статус не задан';
           const href=checkedUrl(item.url,issues,id,Boolean(item.linkId));
           const available=Math.max(1,cardW-PAD*2);
-          const titleLines=wrap(ctx,visibleTitle,available,item.labelWeight,issues,id,'Название задачи');
-          const statusLines=wrap(ctx,visibleStatus,Math.max(1,available-14),item.statusWeight,issues,id,'Статус задачи');
           // The reference presents numbered stages. This number is derived from
           // the current order; it does not overwrite the user's task data.
-          const sequence=String(index+1).padStart(2,'0'), titleY=PAD+LINE_HEIGHT+5;
-          const statusY=titleY+titleLines.length*LINE_HEIGHT+8;
-          const h=Math.max(62,statusY+statusLines.length*LINE_HEIGHT+PAD);
+          const sequence=String(index+1).padStart(2,'0'),showNumber=item.showNumber!==false;
+          const horizontal=item.contentLayout==='horizontal',arrowReserve=href?22:0;
+          let titleX=PAD,titleY=showNumber&&!horizontal?PAD+LINE_HEIGHT+5:PAD;
+          if(horizontal && showNumber){setFont(ctx,700);titleX+=Math.ceil(ctx.measureText(sequence).width)+GAP;}
+          const titleAvailable=Math.max(1,cardW-titleX-PAD-(horizontal||!showNumber?arrowReserve:0));
+          const titleLines=wrap(ctx,visibleTitle,titleAvailable,item.labelWeight,issues,id,'Название задачи');
+          let statusX=PAD,statusY=titleY+titleLines.length*LINE_HEIGHT+8;
+          let statusLines=wrap(ctx,visibleStatus,Math.max(1,available-14),item.statusWeight,issues,id,'Статус задачи');
+          if(horizontal && titleLines.length===1 && !/[\r\n]/.test(visibleStatus)){
+            setFont(ctx,item.labelWeight);const titleWidth=ctx.measureText(titleLines[0]).width;
+            setFont(ctx,item.statusWeight);const statusWidth=ctx.measureText(visibleStatus).width;
+            const inlineX=titleX+titleWidth+GAP;
+            if(inlineX+14+statusWidth<=cardW-PAD-arrowReserve){statusX=inlineX;statusY=titleY;statusLines=[visibleStatus];}
+          }
+          const h=Math.max(showNumber?62:46,statusY+statusLines.length*LINE_HEIGHT+PAD);
           const marker=hex(item.color,palette.accent);
           if(item.color && !/^#[0-9a-f]{6}$/i.test(item.color)) addIssue(issues,'status-color','Проверьте цвет статуса',id);
           if(contrast(marker,palette.surface)<3) addIssue(issues,'status-contrast','Цвет отметки статуса слабо различим на фоне',id,'warning');
-          return {id,title,visibleTitle,status,visibleStatus,href,titleLines,statusLines,sequence,titleY,statusY,h,marker,item};
+          return {id,title,visibleTitle,status,visibleStatus,href,titleLines,statusLines,sequence,showNumber,titleX,titleY,statusX,statusY,h,marker,item};
         });
         for(let start=0;start<cards.length;start+=count) {
           const row=cards.slice(start,start+count),rowHeight=Math.max(...row.map(card=>card.h));
@@ -982,21 +1351,21 @@ export function createSlideEditor() {
             const x=column*(cardW+GAP),item=card.item;
             addRect(ops,x,y,cardW,rowHeight,palette.surface,8,palette.border);
             const numberInk=contrast(palette.accent,palette.surface)>=4.5?palette.accent:palette.text;
-            addText(ops,card.sequence,x+PAD,y+PAD,700,numberInk);
+            if(card.showNumber)addText(ops,card.sequence,x+PAD,y+PAD,700,numberInk);
             if (card.href) {
               // Reserve the right side of the sequence row for a link indicator.
               // Draw it as a vector rather than a font glyph: the fallback font
               // need not contain an arrow. Text starts below this row.
               setFont(ctx,700,TEXT_SIZE);
               const iconSize=14;
-              if(ctx.measureText(card.sequence).width+iconSize+8>cardW-PAD*2)
+              if(card.showNumber && ctx.measureText(card.sequence).width+iconSize+8>cardW-PAD*2)
                 addIssue(issues,'width','Не хватает места для признака ссылки в карточке',card.id);
               const iconInk=contrast(numberInk,palette.surface)>=4.5?numberInk:automaticInk(palette.surface);
               addLinkIcon(ops,x+cardW-PAD-iconSize,y+PAD+2,iconSize,iconInk);
             }
-            card.titleLines.forEach((line,i)=>addText(ops,line,x+PAD,y+card.titleY+i*LINE_HEIGHT,item.labelWeight,palette.text));
-            addCircle(ops,x+PAD+4,y+card.statusY+8,4,card.marker);
-            card.statusLines.forEach((line,i)=>addText(ops,line,x+PAD+14,y+card.statusY+i*LINE_HEIGHT,item.statusWeight,palette.text));
+            card.titleLines.forEach((line,i)=>addText(ops,line,x+card.titleX,y+card.titleY+i*LINE_HEIGHT,item.labelWeight,palette.text));
+            addCircle(ops,x+card.statusX+4,y+card.statusY+8,4,card.marker);
+            card.statusLines.forEach((line,i)=>addText(ops,line,x+card.statusX+14,y+card.statusY+i*LINE_HEIGHT,item.statusWeight,palette.text));
             const box={entityId:card.id,x,y,w:cardW,h:rowHeight,label:card.title,status:card.status};result.rows.push(box);
             if(card.href) result.links.push({x,y,w:cardW,h:rowHeight,url:card.href,label:'Задача · '+card.visibleTitle+' · '+card.visibleStatus+' · Открыть ссылку',entityId:card.id});
           });
@@ -1017,7 +1386,9 @@ export function createSlideEditor() {
       if (!clip) return [];
       return layout.links.flatMap(link=>{
         const rect=intersect({x:x+link.x,y:y+link.y,w:link.w,h:link.h},clip);
-        return rect ? [{...link,...rect}] : [];
+        const sourceHit=link.hit || link;
+        const hit=intersect({x:x+sourceHit.x,y:y+sourceHit.y,w:sourceHit.w,h:sourceHit.h},clip);
+        return rect && hit ? [{...link,...rect,hit}] : [];
       });
     }
     function draw(ctx,layout,x,y,clipRect) {
@@ -1040,6 +1411,16 @@ export function createSlideEditor() {
             ctx.moveTo(op.x+op.size*.2,op.y+op.size*.8);ctx.lineTo(op.x+op.size*.8,op.y+op.size*.2);
             ctx.moveTo(op.x+op.size*.4,op.y+op.size*.2);ctx.lineTo(op.x+op.size*.8,op.y+op.size*.2);ctx.lineTo(op.x+op.size*.8,op.y+op.size*.6);
             ctx.stroke();ctx.restore();
+          } else if(op.kind==='jira-icon' && op.size>0) {
+            // CC0 Jira mark used in the approved UX reference. Keep it as a
+            // vector so it works even when the local slide font lacks glyphs.
+            ctx.save();ctx.translate(op.x,op.y);ctx.scale(op.size/24,op.size/24);ctx.fillStyle=op.color;
+            if(typeof Path2D==='function') {
+              ctx.fill(new Path2D('M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z'));
+            } else {
+              ctx.beginPath();ctx.moveTo(12,1);ctx.lineTo(23,12);ctx.lineTo(12,23);ctx.lineTo(1,12);ctx.closePath();ctx.fill();
+            }
+            ctx.restore();
           }
         }
       } finally {ctx.restore();}
@@ -1722,9 +2103,10 @@ export function createSlideEditor() {
       const header=badgeLayout.measure(ctx,{title:item.title,body:inlineImage?'':item.body,titleWeight:item.titleWeight,bodyWeight:item.bodyWeight,badges:themedBadges(item,theme),available,titleSize:isChild?16:18,bodySize:isChild?14:16,pad,titleColor:item.type==='accent'?bodyColor:title.color,bodyColor});
       for(const problem of header.issues)issue(item.id,problem.message+' «'+(item.title || 'элемент')+'»',problem.entityId || '',problem.entityId?'badge':'');
       ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);const afterImage=inlineImage && item.body?splitLines(ctx,item.body,available):[];
-      if(afterImage.length>5)issue(item.id,'Текст «'+(item.title || 'элемент')+'» не помещается');
-      const table=measureTables(item,available,isChild,theme,background),contentSurface=theme.palette?.islandBg || '#101216',contentText=themes.resolveColor({theme,property:'text',fallback:'#ffffff',background:contentSurface}).color,linkOptions={palette:{surface:contentSurface,text:contentText,muted:contentText,accent:theme.palette?.accent || '#6a9cfc'}};
-      const links=linkVisuals.measureLinks(ctx,item.links || [],available,linkOptions),tasks=linkVisuals.measureStatuses(ctx,(item.tasks || []).map(task=>({...task,color:themes.resolveColor({explicit:task.color,mode:task.colorMode,theme,property:'accent',fallback:'#2559F6'}).color,...(task.linkId?{url:slideLinks.get(task.linkId)?.url || ''}:{})})),available,linkOptions);
+      if(afterImage.some(line=>ctx.measureText(line).width>available+.05))issue(item.id,'Текст «'+(item.title || 'элемент')+'» не помещается по ширине');
+      const table=measureTables(item,available,isChild,theme,background),contentSurface=theme.palette?.islandBg || '#101216',contentText=themes.resolveColor({theme,property:'text',fallback:'#ffffff',background:contentSurface}).color,linkOptions={layout:item.linksLayout || 'vertical',ownerBackground:background,backgroundImage,palette:{surface:contentSurface,text:contentText,muted:contentText,accent:theme.palette?.accent || '#6a9cfc'}};
+      const linkData=(item.links || []).map(link=>({...link,resolvedStatusColor:themes.resolveColor({theme,property:'accent',fallback:'#2559F6'}).color}));
+      const links=linkVisuals.measureLinks(ctx,linkData,available,linkOptions),tasks=linkVisuals.measureStatuses(ctx,(item.tasks || []).map(task=>({...task,color:themes.resolveColor({explicit:task.color,mode:task.colorMode,theme,property:'accent',fallback:'#2559F6'}).color,...(task.linkId?{url:slideLinks.get(task.linkId)?.url || ''}:{})})),available,linkOptions);
       for(const [kind,layout] of [['links',links],['tasks',tasks]])for(const problem of layout.issues){if(problem.severity==='warning')warnings.push({id:item.id,label:problem.message});else if(!(opts.select && problem.code==='url' && document.activeElement?.dataset.seEntityField==='url' && document.activeElement?.dataset.seEntityId===problem.entityId))issue(item.id,problem.message+' «'+(item.title || 'элемент')+'»',problem.entityId || '',kind);}
       const planOptions={palette:{background,surface:background,text:bodyColor,muted:bodyColor,mutedText:bodyColor,faded:mutedInk(bodyColor,background),accents:theme.palette?.accent?[theme.palette.accent]:undefined}};
       const themedPlan=(plan,field)=>({...plan,[field]:(plan[field] || []).map(entry=>({...entry,color:themes.resolveColor({explicit:entry.color,mode:entry.colorMode,theme,property:'accent',fallback:'#2559F6'}).color}))});
@@ -1733,7 +2115,7 @@ export function createSlideEditor() {
       for(const [kind,layout] of [['activities',gantt],['events',calendar]])if(layout)for(const problem of layout.issues){if(problem.severity==='warning')warnings.push({id:item.id,label:problem.message});else issue(item.id,problem.message+' «'+(item.title || 'элемент')+'»',problem.entityId || '',kind);}
       let cursor=pad+header.height;
       if(inlineImage)cursor+=(header.height?8:0)+95;
-      if(afterImage.length)cursor+=(cursor>pad?6:0)+Math.min(5,afterImage.length)*19;
+      if(afterImage.length)cursor+=(cursor>pad?6:0)+afterImage.length*(isChild?19:21);
       if(table.height)cursor+=(cursor>pad?8:0)+table.height;
       if(links.height)cursor+=(cursor>pad?8:0)+links.height;
       if(tasks.height)cursor+=(cursor>pad?8:0)+tasks.height;
@@ -1754,12 +2136,12 @@ export function createSlideEditor() {
       badgeLayout.draw(ctx,data.header,x,y,w,data.h);
       let cy=y+pad+data.header.height;
       if(data.inlineImage){if(data.header.height)cy+=8;if(data.img.ready){const img=data.img.img,iw=Math.max(1,w-pad*2),factor=Math.min(iw/img.width,95/img.height);ctx.drawImage(img,x+pad+(iw-img.width*factor)/2,cy+(95-img.height*factor)/2,img.width*factor,img.height*factor);}cy+=95;}
-      if(data.afterImage.length){if(cy>y+pad)cy+=6;ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);ctx.fillStyle=data.bodyColor;data.afterImage.slice(0,5).forEach((line,i)=>ctx.fillText(line,x+pad,cy+i*19));cy+=Math.min(5,data.afterImage.length)*19;}
+      if(data.afterImage.length){if(cy>y+pad)cy+=6;ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);ctx.fillStyle=data.bodyColor;data.afterImage.forEach((line,i)=>ctx.fillText(line,x+pad,cy+i*(isChild?19:21)));cy+=data.afterImage.length*(isChild?19:21);}
       if(data.table.height){if(cy>y+pad)cy+=8;for(const op of data.table.ops){ctx.font=font(op.weight,op.size,DISPLAY_FONT,op.fallback || 400);ctx.fillStyle=op.color;ctx.fillText(op.text,x+pad+op.x,cy+op.y);}cy+=data.table.height;}
       const entityHits=[],clip={x:Math.max(0,x),y:Math.max(0,y),w:Math.max(0,Math.min(WIDTH,x+w)-Math.max(0,x)),h:Math.max(0,Math.min(HEIGHT,y+data.h)-Math.max(0,y))};
       for(const [layout,kind,drawer] of [[data.links,'links',linkVisuals.drawLinks],[data.tasks,'tasks',linkVisuals.drawStatuses]]){
         if(!layout.height)continue;if(cy>y+pad)cy+=8;
-        for(const row of layout.rows)entityHits.push({id:item.id,entityId:row.entityId,entityKind:kind,x:x+pad+row.x,y:cy+row.y,w:row.w,h:row.h});
+        for(const row of layout.rows){const box=row.hit || row,bx=x+pad+box.x,by=cy+box.y,left=Math.max(bx,clip.x),top=Math.max(by,clip.y),right=Math.min(bx+box.w,clip.x+clip.w),bottom=Math.min(by+box.h,clip.y+clip.h);if(right>left && bottom>top)entityHits.push({id:item.id,entityId:row.entityId,entityKind:kind,x:left,y:top,w:right-left,h:bottom-top});}
         for(const link of drawer(ctx,layout,x+pad,cy,clip))pageLinks.push({...link,ownerId:item.id,entityKind:kind});cy+=layout.height;
       }
       for(const [layout,kind,drawer,rows] of [[data.gantt,'activities',planVisuals.drawGantt,data.gantt?.rows],[data.calendar,'events',planVisuals.drawCalendar,data.calendar?.segments]]){
@@ -1802,8 +2184,12 @@ export function createSlideEditor() {
     }
     const widths=layouts[documentValue.layout], available=WIDTH-MARGIN*2-GAP*(widths.length-1), total=widths.reduce((a,b)=>a+b,0);let x=MARGIN;
     for(let i=0;i<widths.length;i++) {
-      const w=available*widths[i]/total;let y=116;
-      for(const item of documentValue.columns[i] || []) {
+      const w=available*widths[i]/total,items=documentValue.columns[i] || [];let y=116;
+      const heights=items.map(item=>item.type==='group'?measureGroup(item,w).h:measureBlock(item,w).h);
+      const lastY=HEIGHT-29-(heights[heights.length-1] || 0),flowLastY=116+heights.slice(0,-1).reduce((sum,h)=>sum+h+12,0);
+      const bottom=items.length>0 && documentValue.columnAlignments?.[i]==='bottom' && lastY>=flowLastY;
+      for(let index=0;index<items.length;index++) {
+        const item=items[index];if(bottom && index===items.length-1)y=lastY;
         const h=item.type==='group'?drawGroup(item,x,y,w):drawBlock(item,x,y,w);
         if(y+h>HEIGHT-29)issue(item.id,'Элемент «'+(item.title || 'без названия')+'» не помещается на слайде');
         y+=h+12;
@@ -1842,7 +2228,7 @@ export function createSlideEditor() {
     const c=canvas.getBoundingClientRect(),w=wrap.getBoundingClientRect(),scaleX=c.width/WIDTH,scaleY=c.height/HEIGHT;
     for(const entry of linkRects){
       const link=existing.get(entry.entityId) || document.createElement('a');existing.delete(entry.entityId);link.dataset.sePreviewLink=entry.entityId;link.href=entry.url;link.target='_blank';link.rel='noopener noreferrer';link.setAttribute('aria-label',entry.label);link.className='se-preview-link';
-      link.style.left=(c.left-w.left+wrap.scrollLeft+entry.x*scaleX)+'px';link.style.top=(c.top-w.top+wrap.scrollTop+entry.y*scaleY)+'px';link.style.width=(entry.w*scaleX)+'px';link.style.height=(entry.h*scaleY)+'px';if(!link.isConnected)wrap.appendChild(link);
+      const box=entry.hit || entry;link.style.left=(c.left-w.left+wrap.scrollLeft+box.x*scaleX)+'px';link.style.top=(c.top-w.top+wrap.scrollTop+box.y*scaleY)+'px';link.style.width=(box.w*scaleX)+'px';link.style.height=(box.h*scaleY)+'px';if(!link.isConnected)wrap.appendChild(link);
     }
     existing.forEach(node=>node.remove());
   }
@@ -1908,10 +2294,10 @@ export function createSlideEditor() {
   }
   const palette=['#AEFF65','#2559F6','#8E86F9','#FA0F55','#1D1F23','#FFCA56'];
   const colorNames={'#AEFF65':'Зелёный','#2559F6':'Синий','#8E86F9':'Сиреневый','#FA0F55':'Розовый','#1D1F23':'Тёмный','#FFCA56':'Жёлтый'};
-  function colorOptions(value) {
+  function colorOptions(value,selectCurrent=true) {
     const current=validColor(value,'#AEFF65').toUpperCase();
-    return (palette.includes(current)?'':'<option value="'+current+'" selected>Свой цвет '+current+'</option>')+
-      palette.map(c=>'<option value="'+c+'" '+(current===c?'selected':'')+'>'+colorNames[c]+'</option>').join('');
+    return (palette.includes(current)?'':'<option value="'+current+'" '+(selectCurrent?'selected':'')+'>Свой цвет '+current+'</option>')+
+      palette.map(c=>'<option value="'+c+'" '+(selectCurrent && current===c?'selected':'')+'>'+colorNames[c]+'</option>').join('');
   }
   function weightOptions(value,fallback=400) {
     const current=weight(value,fallback);
@@ -1989,7 +2375,7 @@ export function createSlideEditor() {
       return '<details class="se-table-row" data-se-badge-item="'+id+'" '+(activeBadgeId===b.id?'open':'')+'><summary>'+escapeHtml(summary)+'</summary>'+fields+
         '<div class="se-actions"><button type="button" data-se-badge-action="up" data-se-badge-id="'+id+'" '+(index===0?'disabled':'')+'>↑ Выше</button><button type="button" data-se-badge-action="down" data-se-badge-id="'+id+'" '+(index===badges.length-1?'disabled':'')+'>↓ Ниже</button><button type="button" class="se-delete" data-se-badge-action="delete" data-se-badge-id="'+id+'">Удалить бейдж</button></div></details>';
     }).join('');
-    return disclosure(item,'badge','Бейджи',badges.length+' · показано '+badges.filter(value=>value.enabled).length,html || '<p class="se-hint">Бейджей пока нет.</p>');
+    return disclosure(item,'badge','Бейджи',badges.length+' · показано '+badges.filter(value=>value.enabled).length,'<button type="button" data-se-action="add-badge-section">+ Добавить бейдж</button>'+(html || '<p class="se-hint">Бейджей пока нет.</p>'));
   }
   function entityList(item,kind){return kind==='links' || kind==='tasks'?(item[kind] || []):kind==='activities'?(item.gantt?.activities || []):kind==='events'?(item.calendar?.events || []):[];}
   function allSlideLinks(){const result=[];function visit(list){for(const node of list){for(const link of node.links || [])result.push(link);if(node.type==='group')visit(node.children || []);}}doc.columns.forEach(visit);return result;}
@@ -1997,11 +2383,17 @@ export function createSlideEditor() {
     const id=escapeHtml(entity.id),attr=key=>'data-se-entity-kind="'+kind+'" data-se-entity-id="'+id+'" data-se-entity-field="'+key+'"';let html='';
     if(kind==='links'){
       html+='<label>Тип ссылки<select '+attr('type')+'><option value="jira" '+(entity.type==='jira'?'selected':'')+'>Jira</option><option value="planner" '+(entity.type==='planner'?'selected':'')+'>Planner</option></select></label>';
+      html+='<label>Вид этой ссылки<select '+attr('variant')+'><option value="prominent" '+((entity.variant || 'prominent')==='prominent'?'selected':'')+'>Заметная</option><option value="compact" '+(entity.variant==='compact'?'selected':'')+'>Компактная</option></select></label><label>Оформление метки ссылки<select '+attr('appearance')+'><option value="color" '+((entity.appearance || 'color')==='color'?'selected':'')+'>Цветное</option><option value="neutral" '+(entity.appearance==='neutral'?'selected':'')+'>Нейтральное</option></select></label>';
       html+=weightedField('Название ссылки',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
+      if(entity.type==='jira')html+='<label>Название Jira<select '+attr('jiraTitle')+'><option value="outside" '+((entity.jiraTitle || 'outside')==='outside'?'selected':'')+'>Рядом с меткой</option><option value="inside" '+(entity.jiraTitle==='inside'?'selected':'')+'>Внутри метки</option></select></label>';
       html+='<label>Адрес HTTP(S)<input '+attr('url')+' value="'+escapeHtml(entity.url || '')+'" placeholder="https://…"></label>';
+      html+='<label class="se-check"><input type="checkbox" '+attr('statusVisible')+' '+(entity.statusVisible!==false?'checked':'')+'> Показывать статус этой ссылки</label>';
       html+=weightedField('Статус ссылки',attr('status'),entity.status || '',attr('statusWeight'),entity.statusWeight);
+      const statusColor=validColor(entity.statusColor,'#2559F6'),statusMode=entity.statusColorMode || 'neutral';
+      html+='<label>Цвет статуса<select '+attr('statusColorMode')+'><option value="inherit" '+(statusMode==='inherit'?'selected':'')+'>По теме</option><option value="neutral" '+(statusMode==='neutral'?'selected':'')+'>Нейтральный</option><option value="explicit" '+(statusMode==='explicit'?'selected':'')+'>Свой цвет</option></select></label><div class="se-color"><label>Готовый цвет статуса<select '+attr('statusColor')+'>'+(statusMode==='explicit'?'':'<option value="" disabled selected>Выбрать цвет</option>')+colorOptions(statusColor,statusMode==='explicit')+'</select></label><label>Свой цвет<input type="color" '+attr('statusColor')+' value="'+statusColor+'" aria-label="Свой цвет статуса ссылки"></label></div>';
       html+='<button type="button" data-se-action="open-entity" data-se-entity-kind="links" data-se-entity-id="'+id+'">Открыть ссылку</button>';
     }else if(kind==='tasks'){
+      html+='<label class="se-check"><input type="checkbox" '+attr('showNumber')+' '+(entity.showNumber!==false?'checked':'')+'> Показывать номер этой задачи</label><label>Содержимое этой задачи<select '+attr('contentLayout')+'><option value="vertical" '+((entity.contentLayout || 'vertical')==='vertical'?'selected':'')+'>Вертикально</option><option value="horizontal" '+(entity.contentLayout==='horizontal'?'selected':'')+'>Горизонтально</option></select></label>';
       html+=weightedField('Название задачи',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
       html+=weightedField('Статус задачи',attr('status'),entity.status,attr('statusWeight'),entity.statusWeight);
       html+='<label>Связанная ссылка<select '+attr('linkId')+'><option value="">Свой адрес или без ссылки</option>'+allSlideLinks().map(link=>'<option value="'+escapeHtml(link.id)+'" '+(entity.linkId===link.id?'selected':'')+'>'+escapeHtml((link.type==='planner'?'Planner: ':'Jira: ')+(link.label || 'Без названия'))+'</option>').join('')+(entity.linkId && !allSlideLinks().some(link=>link.id===entity.linkId)?'<option value="'+escapeHtml(entity.linkId)+'" selected>Связь не найдена</option>':'')+'</select></label>';
@@ -2009,7 +2401,8 @@ export function createSlideEditor() {
       html+='<button type="button" data-se-action="open-entity" data-se-entity-kind="tasks" data-se-entity-id="'+id+'">Открыть ссылку задачи</button>';
     }else{
       html+=weightedField(kind==='events'?'Название события':'Название активности',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
-      html+='<label>Начало<input type="text" inputmode="numeric" placeholder="ГГГГ-ММ-ДД" '+attr('start')+' value="'+escapeHtml(entity.start || '')+'"></label><label>Окончание'+(kind==='events'?' (необязательно)':'')+'<input type="text" inputmode="numeric" placeholder="ГГГГ-ММ-ДД" '+attr('end')+' value="'+escapeHtml(entity.end || '')+'"></label><label>Режим цвета<select '+attr('colorMode')+'><option value="inherit" '+((entity.colorMode || (entity.color?'explicit':'inherit'))==='inherit'?'selected':'')+'>По теме</option><option value="explicit" '+((entity.colorMode || (entity.color?'explicit':'inherit'))==='explicit'?'selected':'')+'>Свой цвет</option></select></label><label>Цвет<input type="color" '+attr('color')+' value="'+validColor(entity.color,'#2559F6')+'"></label>';
+      const entityColor=validColor(entity.color,'#2559F6'),entityColorMode=entity.colorMode || (entity.color?'explicit':'inherit');
+      html+='<label>Начало<input type="text" inputmode="numeric" placeholder="ГГГГ-ММ-ДД" '+attr('start')+' value="'+escapeHtml(entity.start || '')+'"></label><label>Окончание'+(kind==='events'?' (необязательно)':'')+'<input type="text" inputmode="numeric" placeholder="ГГГГ-ММ-ДД" '+attr('end')+' value="'+escapeHtml(entity.end || '')+'"></label><label>Режим цвета<select '+attr('colorMode')+'><option value="inherit" '+(entityColorMode==='inherit'?'selected':'')+'>По теме</option><option value="explicit" '+(entityColorMode==='explicit'?'selected':'')+'>Свой цвет</option></select></label><div class="se-color"><label>Готовый цвет<select '+attr('color')+'>'+(entityColorMode==='explicit'?'':'<option value="" disabled selected>Выбрать цвет</option>')+colorOptions(entityColor,entityColorMode==='explicit')+'</select></label><label>Свой цвет<input type="color" '+attr('color')+' value="'+entityColor+'" aria-label="Свой цвет '+(kind==='events'?'события':'активности')+'"></label></div>';
       if(kind==='events')html+='<label>Толщина строки дат<select '+attr('dateWeight')+' aria-label="Толщина дат события">'+weightOptions(entity.dateWeight ?? item.calendar?.axisWeight,400)+'</select></label>';
     }
     return html;
@@ -2020,7 +2413,8 @@ export function createSlideEditor() {
   }
   function entityEditor(item,kind){
     const names={links:['Ссылки Jira / Planner','+ Добавить ссылку'],tasks:['Статусы задач','+ Добавить задачу']},name=names[kind];
-    return disclosure(item,kind,name[0],entityList(item,kind).length+' шт.',entityRows(item,kind)+'<button type="button" data-se-action="add-'+(kind==='links'?'link':'task')+'">'+name[1]+'</button>');
+    const layout=kind==='links'?'<label>Расположение ссылок<select data-se-field="linksLayout"><option value="vertical" '+((item.linksLayout || 'vertical')==='vertical'?'selected':'')+'>Вертикально</option><option value="horizontal" '+(item.linksLayout==='horizontal'?'selected':'')+'>Горизонтально</option></select></label>':'';
+    return disclosure(item,kind,name[0],entityList(item,kind).length+' шт.',layout+entityRows(item,kind)+'<button type="button" data-se-action="add-'+(kind==='links'?'link':'task')+'">'+name[1]+'</button>');
   }
   function planEditor(item,kind){
     const plan=item[kind],isCalendar=kind==='calendar';
@@ -2096,7 +2490,7 @@ export function createSlideEditor() {
       '<div class="se-actions"><button type="button" data-se-action="slide-up" aria-label="Слайд выше" '+(activeIndex<=0?'disabled':'')+'>↑</button>'+
       '<button type="button" data-se-action="slide-down" aria-label="Слайд ниже" '+(activeIndex<0 || activeIndex===deck.slides.length-1?'disabled':'')+'>↓</button>'+
       '<button type="button" data-se-action="slide-copy">Дублировать</button><button type="button" class="se-delete" data-se-action="slide-delete" '+(deck.slides.length===1?'disabled':'')+'>Удалить</button></div>'+
-      '<button type="button" data-se-action="import-backup">Загрузить копию</button><input type="file" data-se-import accept="application/json,.json" hidden></div>';
+      '<div class="se-actions se-backup-actions"><button type="button" data-se-action="export-backup" aria-label="Скачать копию всех презентаций">Скачать копию</button><button type="button" data-se-action="import-backup">Загрузить копию</button></div><p class="se-hint">Копия содержит все презентации.</p><input type="file" data-se-import accept="application/json,.json" hidden></div>';
   }
   function focusSelector(element) {
     if(!element || !container?.contains(element))return '';
@@ -2114,7 +2508,7 @@ export function createSlideEditor() {
       return section?'details[data-se-section-key="'+CSS.escape(section.dataset.seSectionKey)+'"] > summary':'';
     }
     const names=['data-se-action','data-se-layout','data-se-select','data-se-slide','data-se-doc','data-se-field','data-se-badge',
-      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-image','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation'];
+      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-column-align','data-se-image','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation'];
     const attrs=names.filter(name=>element.hasAttribute(name));if(!attrs.length)return '';
     let result=element.tagName.toLowerCase();
     for(const name of attrs)result+='['+name+'="'+CSS.escape(element.getAttribute(name))+'"]';
@@ -2165,7 +2559,7 @@ export function createSlideEditor() {
       '#ozon-structure-root .se-panel label.se-check{display:flex;align-items:center;gap:8px;font-weight:500}#ozon-structure-root .se-panel input[type=checkbox]{width:16px;height:16px;accent-color:var(--ozon-fcrm-link,#005bff)}'+
       '#ozon-structure-root .se-field{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px;align-items:start}#ozon-structure-root .se-field>label{min-width:0}#ozon-structure-root .se-weight{font-size:11px}'+
       '#ozon-structure-root .se-color{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:8px;align-items:end}#ozon-structure-root .se-color input[type=color]{display:block;margin-top:5px;width:100%;height:34px;border:1px solid var(--ozon-fcrm-border,#ccd7e4);background:var(--ozon-fcrm-input,#fff);border-radius:8px;cursor:pointer}'+
-      '#ozon-structure-root .se-actions{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}#ozon-structure-root .se-delete{color:var(--ozon-negative-text,#a52c31)!important}#ozon-structure-root .se-inspector-title{display:flex;justify-content:space-between;gap:8px}'+
+      '#ozon-structure-root .se-actions{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}#ozon-structure-root .se-backup-actions{flex-wrap:nowrap}#ozon-structure-root .se-backup-actions button{flex:1 1 0;min-width:0;white-space:normal;font-size:11px}#ozon-structure-root .se-delete{color:var(--ozon-negative-text,#a52c31)!important}#ozon-structure-root .se-inspector-title{display:flex;justify-content:space-between;gap:8px}'+
       '#ozon-structure-root .se-add{display:grid;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ozon-fcrm-border,#e1e7ef);flex:0 0 auto}#ozon-structure-root .se-add select{margin:0}#ozon-structure-root .se-section{border-top:1px solid var(--ozon-fcrm-border,#e1e7ef);margin-top:14px;padding-top:12px}#ozon-structure-root .se-disclosure>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none}#ozon-structure-root .se-disclosure>summary::before{content:"▸";color:var(--ozon-fcrm-muted,#697a8c)}#ozon-structure-root .se-disclosure[open]>summary::before{content:"▾"}#ozon-structure-root .se-disclosure>summary strong{flex:1}#ozon-structure-root .se-disclosure>summary span{color:var(--ozon-fcrm-muted,#697a8c);font-size:11px;text-align:right;overflow-wrap:anywhere}'+
       '#ozon-structure-root .se-deck{border-bottom:1px solid var(--ozon-fcrm-border,#e1e7ef);margin-bottom:14px;padding-bottom:5px}#ozon-structure-root .se-deck h3 span{color:var(--ozon-fcrm-muted,#697a8c);font-weight:400}#ozon-structure-root .se-deck-list{max-height:200px;overflow:auto}#ozon-structure-root .se-app button.se-slide{width:100%;display:flex;align-items:flex-start;gap:9px;text-align:left;margin-bottom:4px}#ozon-structure-root .se-slide span{min-width:0}#ozon-structure-root .se-slide strong{display:block;overflow-wrap:anywhere}#ozon-structure-root .se-slide small{display:block;color:var(--ozon-fcrm-muted,#697a8c)}#ozon-structure-root .se-slide-number{font-weight:700;color:var(--ozon-fcrm-link,#005bff)}'+
       '#ozon-structure-root .se-table-row{margin:8px 0;padding:8px;border:1px solid var(--ozon-fcrm-border,#d5deea);background:var(--ozon-fcrm-raised,#f8fafc);border-radius:8px}#ozon-structure-root .se-table-row summary{cursor:pointer;overflow-wrap:anywhere;font-weight:600}'+
@@ -2178,11 +2572,17 @@ export function createSlideEditor() {
     '</style><section class="se-app '+(preview?'se-preview':'')+'" aria-label="Подготовка слайда">'+
       '<header class="se-head"><div><h2>Подготовка презентации</h2><p class="se-hint">Слайды 16:9 · черновик хранится только в этом браузере</p><p data-se-save role="status" class="se-hint"></p><button type="button" data-se-retry data-se-action="retry" hidden>Повторить сохранение</button></div>'+
       '<div class="se-top-actions"><button type="button" data-se-action="preview">'+(preview?'Вернуться к редактированию':'Предпросмотр')+'</button><button type="button" class="se-primary" data-se-action="pdf">Скачать PDF</button></div></header>'+
-      (pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal" role="dialog" aria-modal="true" aria-labelledby="se-dialog-title"><h3 id="se-dialog-title">Подтвердите действие</h3><p>'+escapeHtml(pendingConfirm.text)+'</p><div class="se-actions"><button type="button" data-se-action="cancel-confirm">Отмена</button><button type="button" class="se-primary" data-se-action="accept-confirm">Продолжить</button></div></div></div>':'')+
-      (corrupt?'<div class="se-alert">'+escapeHtml(storageError || 'Сохранённая презентация повреждена. Исходная запись ещё не заменена.')+(corruptBackup!==null?' <button type="button" data-se-action="export-corrupt">'+(corruptSource==='legacy'?'Скачать повреждённый старый черновик':'Скачать повреждённую презентацию')+'</button>':'')+(recoverableRecordBackup!==null?' <button type="button" data-se-action="export-recoverable-record">Скачать презентации из записи</button>':'')+' <button type="button" data-se-action="export-backup">Скачать текущие правки</button>'+(unsupportedRecord?'':' <button type="button" data-se-action="new-after-corrupt">Начать новый слайд</button>')+'</div>':'')+
+      (pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal" role="dialog" aria-modal="true" aria-labelledby="se-dialog-title" aria-describedby="se-dialog-description"><h3 id="se-dialog-title">Подтвердите действие</h3><p id="se-dialog-description">'+escapeHtml(pendingConfirm.text)+'</p><div class="se-actions"><button type="button" data-se-action="cancel-confirm">Отмена</button><button type="button" class="se-primary" data-se-action="accept-confirm">Продолжить</button></div></div></div>':'')+
+      (corrupt?'<div class="se-alert">'+escapeHtml(storageError || 'Сохранённая презентация повреждена. Исходная запись ещё не заменена.')+(corruptBackup!==null?' <button type="button" data-se-action="export-corrupt">'+(corruptSource==='legacy'?'Скачать повреждённый старый черновик':'Скачать повреждённую презентацию')+'</button>':'')+(recoverableRecordBackup!==null?' <button type="button" data-se-action="export-recoverable-record">Скачать презентации из записи</button>':'')+' <button type="button" data-se-action="export-backup">Скачать текущие правки</button>'+(unsupportedRecord || corruptRecoveryApproved?'':' <button type="button" data-se-action="new-after-corrupt">Начать новую презентацию</button>')+'</div>':'')+
+      (!corrupt && detachedCorruptBackup?'<div class="se-alert" role="alert">'+(corruptBackup!==null?'Исходная повреждённая запись доступна для скачивания из этого окна. <button type="button" data-se-action="export-corrupt">'+(corruptSource==='legacy'?'Скачать повреждённый старый черновик':'Скачать повреждённую презентацию')+'</button>':'Полную исходную запись нельзя выгрузить; доступны извлечённые презентации. <button type="button" data-se-action="export-recoverable-record">Скачать презентации из записи</button>')+(corruptBackupDownloaded?' Копия передана браузеру.':'')+'</div>':'')+
       (corrupt && legacyNotice?(unsupportedRecord?'<div class="se-message" role="status">Доступна исходная запись старого черновика. <button type="button" data-se-action="legacy-export">Скачать старый черновик</button></div>':legacyNotice.state==='pending'?'<div class="se-message" role="status">Выбор для старого черновика сохраняется…</div>':(legacyNotice.document?'<div class="se-message" role="status">Доступен старый черновик. <button type="button" data-se-action="legacy-recover">Восстановить старый черновик</button> <button type="button" data-se-action="legacy-skip">Не переносить</button></div>':
-        '<div class="se-alert" role="alert">Старый черновик тоже повреждён.'+(corruptSource==='database'?' <button type="button" data-se-action="legacy-export">Скачать повреждённый старый черновик</button>':'')+' <button type="button" data-se-action="legacy-skip">Не переносить</button></div>')):'')+
+        (corruptSource==='legacy'?'<div class="se-message" role="status">Исходный черновик можно скачать выше; продолжить можно без него. <button type="button" data-se-action="legacy-skip">Не переносить</button></div>':'<div class="se-alert" role="alert">Старый черновик тоже повреждён. <button type="button" data-se-action="legacy-export">Скачать повреждённый старый черновик</button> <button type="button" data-se-action="legacy-skip">Не переносить</button></div>'))):'')+
       (conflict?'<div class="se-alert">'+escapeHtml(storageError)+' <button type="button" data-se-action="export-backup">Скачать свою копию</button> <button type="button" data-se-action="reload-saved">Загрузить сохранённую версию</button></div>':'')+
+      source237Recovery.map(item=>'<div class="se-alert" role="alert">Выбранные презентации 3.5.237 не сохранены. Скачайте их, чтобы позднее загрузить и редактировать. <button type="button" data-se-action="source237-export-pending" data-se-recovery-id="'+escapeHtml(item.id)+'">Скачать выбранные презентации 3.5.237</button>'+(item.downloaded?' Копия передана браузеру.':'')+'</div>').join('')+
+      (source237Error?'<div class="se-alert" role="alert">'+escapeHtml(source237Error)+(source237RecoverableBackup?' <button type="button" data-se-action="source237-export-recoverable">Скачать презентации из записи 3.5.237</button>':'')+' <button type="button" data-se-action="source237-recheck">Повторить проверку</button>'+(source237Blocked?' <button type="button" data-se-action="export-backup">Скачать текущую копию</button>':'')+'</div>':'')+
+      (source237Notice?'<div class="'+(source237Notice.valid?'se-message':'se-alert')+'" role="'+(source237Notice.valid?'status':'alert')+'">'+
+        (source237Notice.state==='pending'?'Решение по презентациям 3.5.237 сохраняется…':source237Notice.valid?'Обнаружены изменения презентаций 3.5.237. Можно открыть их как отдельные редактируемые копии.':'Презентации 3.5.237 повреждены; исходную запись можно скачать.')+
+        (source237Notice.state==='pending'?'':(source237Notice.valid && !unsupportedRecord?' <button type="button" data-se-action="source237-copy">Создать отдельные копии</button>':'')+' <button type="button" data-se-action="source237-export">Скачать исходную запись 3.5.237</button>'+(unsupportedRecord?'':' <button type="button" data-se-action="source237-skip">Не переносить</button>'))+'</div>':'')+
       source236Recovery.map(item=>'<div class="se-alert" role="alert">Выбранная копия '+escapeHtml(item.origin || '3.5.236')+' не сохранена. Скачайте её, чтобы позднее загрузить и редактировать. <button type="button" data-se-action="source236-export-pending" data-se-recovery-id="'+escapeHtml(item.id)+'">Скачать выбранную копию '+escapeHtml(item.origin || '3.5.236')+'</button>'+(item.downloaded?' Копия передана браузеру.':'')+'</div>').join('')+
       (source236Error?'<div class="se-alert" role="alert">'+escapeHtml(source236Error)+(source236RecoverableBackup?' <button type="button" data-se-action="source236-export-recoverable">Скачать презентацию из записи 3.5.236</button>':'')+' <button type="button" data-se-action="source236-recheck">Повторить проверку</button>'+(source236Blocked?' <button type="button" data-se-action="export-backup">Скачать текущую копию</button>':'')+'</div>':'')+
       (source236Notice?'<div class="'+(source236Notice.valid?'se-message':'se-alert')+'" role="'+(source236Notice.valid?'status':'alert')+'">'+
@@ -2199,7 +2599,7 @@ export function createSlideEditor() {
       '<button type="button" class="se-layer '+(selected==='title'?'is-active':'')+'" data-se-select="title" aria-pressed="'+(selected==='title')+'">Основной заголовок</button>'+
       (doc.template==='cover'?['coverSubtitle','coverSpeakers','coverDate'].map(key=>'<button type="button" class="se-layer '+(selected===key?'is-active':'')+'" data-se-select="'+key+'" aria-pressed="'+(selected===key)+'">'+({coverSubtitle:'Подзаголовок',coverSpeakers:'Спикеры',coverDate:'Дата'})[key]+'</button>').join(''):tree())+'</div>'+
       (doc.template==='cover'?'':'<div class="se-add"><strong>Добавить элемент</strong><select data-se-add-type aria-label="Тип элемента">'+[['group','Группа'],['text','Текстовый блок'],['accent','Акцентная шапка'],['image','Изображение'],['calendar','Календарь']].map(([value,label])=>'<option value="'+value+'" '+(addType===value?'selected':'')+'>'+label+'</option>').join('')+'</select><select data-se-add-column aria-label="Колонка">'+doc.columns.map((_,i)=>'<option value="'+i+'" '+(addColumn===i?'selected':'')+'>Колонка '+(i+1)+'</option>').join('')+'</select><button type="button" data-se-action="add">+ Добавить</button></div>')+'</aside>'+
-      '<main class="se-panel">'+(preview?'<div class="se-toolbar"><button type="button" data-se-action="preview-previous" aria-label="Предыдущий слайд" '+(activeSlideIndex<=0?'disabled':'')+'>←</button><span aria-live="polite">Слайд '+(activeSlideIndex+1)+' из '+deck.slides.length+'</span><button type="button" data-se-action="preview-next" aria-label="Следующий слайд" '+(activeSlideIndex<0 || activeSlideIndex>=deck.slides.length-1?'disabled':'')+'>→</button></div>':(doc.template==='cover'?'<div class="se-toolbar"><strong>Титульный слайд</strong></div>':'<div class="se-toolbar"><strong>Разметка</strong>'+layoutButtons+'</div>'))+
+      '<main class="se-panel">'+(preview?'<div class="se-toolbar"><button type="button" data-se-action="preview-previous" aria-label="Предыдущий слайд" '+(activeSlideIndex<=0?'disabled':'')+'>←</button><span aria-live="polite">Слайд '+(activeSlideIndex+1)+' из '+deck.slides.length+'</span><button type="button" data-se-action="preview-next" aria-label="Следующий слайд" '+(activeSlideIndex<0 || activeSlideIndex>=deck.slides.length-1?'disabled':'')+'>→</button></div>':(doc.template==='cover'?'<div class="se-toolbar"><strong>Титульный слайд</strong></div>':'<div class="se-toolbar"><strong>Разметка</strong>'+layoutButtons+'</div><div class="se-toolbar">'+doc.columns.map((_,i)=>'<label>Колонка '+(i+1)+' <select data-se-column-align="'+i+'" aria-label="Размещение в колонке '+(i+1)+'"><option value="flow" '+((doc.columnAlignments?.[i] || 'flow')==='flow'?'selected':'')+'>Обычное</option><option value="bottom" '+(doc.columnAlignments?.[i]==='bottom'?'selected':'')+'>Последний элемент внизу</option></select></label>').join('')+'</div>'))+
       '<div class="se-toolbar"><button type="button" data-se-action="zoom-out" aria-label="Уменьшить масштаб" '+(canvasZoom<=1?'disabled':'')+'>−</button><span aria-live="polite">'+Math.round(canvasZoom*100)+'%</span><button type="button" data-se-action="zoom-in" aria-label="Увеличить масштаб" '+(canvasZoom>=3?'disabled':'')+'>+</button><button type="button" data-se-action="zoom-fit">Вписать</button></div>'+
       '<div class="se-canvas-wrap"><canvas data-se-canvas tabindex="0" aria-label="Предпросмотр слайда. Элементы также доступны в списке слоёв"></canvas></div>'+
       '<div class="se-caption"><span>Нажмите на элемент или выберите его слева</span><span>16:9</span></div><p data-se-font-notice class="se-hint" hidden></p><p class="se-hint">PDF содержит изображение слайда; текст в нём нельзя выделить.</p></main>'+
@@ -2232,6 +2632,7 @@ export function createSlideEditor() {
     } else if(target.dataset.seField && item) {
       const key=target.dataset.seField;item[key]=key.endsWith('Weight')||key==='innerColumns'||key==='imageShade'?Number(target.value):target.value;
       if(key==='color')item.colorMode='explicit';if(key==='themeMode' && target.value==='custom' && !item.themePalette)item.themePalette='blue';
+      if(key==='linksLayout')sectionState.set(sectionKey(item,'links'),true);
       if(key==='title') {
         syncLayerNames();
         const detail=container?.querySelector('.se-inspector-context small');if(detail){detail.textContent=item.title || 'Без названия';detail.title=detail.textContent;}
@@ -2245,8 +2646,11 @@ export function createSlideEditor() {
       if(summary)summary.textContent=current.enabled?(current.text || 'Без названия')+' · '+(current.position==='bottom'?'снизу':'сверху'):'Выключен';
     } else if(target.dataset.seEntityField && item){
       const kind=target.dataset.seEntityKind,entity=entityList(item,kind).find(value=>value.id===target.dataset.seEntityId);if(!entity)return;
-      const key=target.dataset.seEntityField;entity[key]=key.endsWith('Weight')?Number(target.value):target.value;activeEntityId=entity.id;
+      const key=target.dataset.seEntityField;entity[key]=target.type==='checkbox'?target.checked:key.endsWith('Weight')?Number(target.value):target.value;activeEntityId=entity.id;
       if(key==='color')entity.colorMode='explicit';
+      if(key==='statusColor')entity.statusColorMode='explicit';
+      if(key==='statusColorMode' && target.value==='explicit' && !entity.statusColor)entity.statusColor='#2559F6';
+      if(key==='colorMode' && target.value==='explicit' && !entity.color)entity.color='#2559F6';
       const section=kind==='activities'?'gantt':kind==='events'?'calendar':kind;sectionState.set(sectionKey(item,section),true);
       const summary=container?.querySelector('[data-se-entity="'+CSS.escape(entity.id)+'"] > summary');if(summary)summary.textContent=entity.label || 'Без названия';
     } else if(target.dataset.sePlanField && item){
@@ -2285,6 +2689,7 @@ export function createSlideEditor() {
       const found=find(selected),to=Number(target.value);
       if(found && !found.parent && doc.columns[to]){found.list.splice(found.index,1);doc.columns[to].push(found.item);save();render();return;}
     }
+    if(target.matches('[data-se-column-align]')){const index=Number(target.dataset.seColumnAlign);if(Number.isInteger(index) && doc.columns[index] && ['flow','bottom'].includes(target.value)){doc.columnAlignments=doc.columns.map((_,i)=>i===index?target.value:doc.columnAlignments?.[i] || 'flow');save();render();}return;}
     if(target.tagName==='SELECT' || target.type==='checkbox') {if(applyInput(target))render();return;}
     if(target.type==='color')render();
   }
@@ -2295,10 +2700,10 @@ export function createSlideEditor() {
   }
   function changeLayout(layout,confirmed=false) {
     if(layout===doc.layout || !Object.hasOwn(layouts,layout))return;
-    if(layouts[layout].length<doc.columns.length && !confirmed){pendingConfirm={kind:'layout',value:layout,text:'Перенести элементы в новую сетку? Все тексты, группы и статусы сохранятся.'};render();return;}
+    if(layouts[layout].length<doc.columns.length && !confirmed){const removed=(doc.columnAlignments || []).map((value,index)=>({value,index})).filter(entry=>entry.index>=layouts[layout].length && entry.value==='bottom').map(entry=>'колонка '+(entry.index+1));pendingConfirm={kind:'layout',value:layout,text:'Перенести элементы в новую сетку? Все тексты, группы и статусы сохранятся.'+(removed.length?' Настройка «Последний элемент внизу» будет удалена для позиций: '+removed.join(', ')+'. Сохранившиеся позиции сохранят свои настройки.':'')};render();return;}
     const flat=doc.columns.flat(),count=layouts[layout].length,next=Array.from({length:count},()=>[]);
     flat.forEach((item,i)=>{const index=flat.length?Math.min(count-1,Math.floor(i*count/flat.length)):0;next[index].push(item);});
-    const candidate={...doc,layout,columns:next},checked=draw(document.createElement('canvas'),candidate);
+    const candidate={...doc,layout,columns:next};if(doc.columnAlignments)candidate.columnAlignments=next.map((_,i)=>doc.columnAlignments[i] || 'flow');const checked=draw(document.createElement('canvas'),candidate);
     if(checked.problems.some(p=>p.label.includes('не помещается на слайде'))){setMessage('Сетка не изменена: элементы не помещаются. Сократите содержимое или удалите лишнее и повторите.','error');return;}
     doc=candidate;deck.slides.find(slide=>slide.id===deck.activeId).document=doc;setMessage('Разметка изменена; элементы не потеряны.');save();render();
   }
@@ -2311,21 +2716,26 @@ export function createSlideEditor() {
     deck.slides.splice(index+1,0,slide);deck.activeId=slide.id;doc=slide.document;selected=null;activeTableRow=null;message='';save();render();
   }
   function saveFile(blob,name) {
-    const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    const url=URL.createObjectURL(blob),link=document.createElement('a');
+    try {link.href=url;link.download=name;document.body.appendChild(link);link.click();}
+    finally {link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
   }
   function readBackup(input) {
     const file=input.files?.[0];if(!file)return;
     const token=++backupReadToken;input.value='';
     if(pendingConfirm?.kind==='import'){pendingConfirm=null;render();}
+    if(importDecisionPending()){setMessage('Сначала завершите сохранение выбранной копии, затем повторите загрузку файла.','error');return;}
     const reader=new FileReader();
     reader.onerror=()=>{if(token===backupReadToken)setMessage('Не удалось прочитать файл копии «'+file.name+'».','error');};
     reader.onload=()=>{
       if(token!==backupReadToken)return;
+      if(importDecisionPending()){setMessage('Сначала завершите сохранение выбранной копии, затем повторите загрузку файла.','error');return;}
       try {
         const backup=JSON.parse(String(reader.result));
-        if(!backup || backup.format!=='fcrm-slide-deck-backup' || !validDeck(backup.deck) || !validPresentations(backup))throw new Error('invalid');
+        const backupSchemas=[backup?.deck?.schema,...(Array.isArray(backup?.presentations)?backup.presentations.map(item=>item?.deck?.schema):[])],modern=backup?.format==='fcrm-slide-deck-backup-v3',legacy=backup?.format==='fcrm-slide-deck-backup';
+        if(!backup || (!modern && !legacy) || !validDeck(backup.deck) || !validPresentations(backup) || !backupSchemas.every(schema=>modern?schema===3:[1,2].includes(schema)))throw new Error('invalid');
         const values=Array.isArray(backup.presentations)?backup.presentations.map(item=>({...item,deck:upgradeDeck(item.deck)})):[{id:'import',name:'Презентация',deck:upgradeDeck(backup.deck)}];
-        pendingConfirm={kind:'import',value:{presentations:values,activePresentationId:backup.activePresentationId || 'import'},text:'Открыть файл «'+file.name+'» как отдельные презентации? Текущая презентация останется доступна в списке.'};render();
+        pendingConfirm={kind:'import',value:{presentations:values,activePresentationId:backup.activePresentationId || 'import'},text:'Открыть файл «'+file.name+'» как отдельные презентации? Текущая презентация останется доступна в списке.'+corruptRecoveryDescription()};render();
       } catch(error) {setMessage('Файл копии не распознан. Текущая презентация не изменена.','error');}
     };
     reader.readAsText(file);
@@ -2334,13 +2744,14 @@ export function createSlideEditor() {
     try {
       const database=await openDatabase(),record=await readDatabase(database);
       if(!record || !Number.isSafeInteger(record.revision) || !validDeck(record.deck) || !validPresentations(record))throw new Error('invalid');
-      preserveSourceCopy(source236PendingCopy);adoptRecord(record);source236AckRaw=undefined;source236PendingCopy=null;source236Notice=null;
+      const keepCorruptBackup=corrupt && (corruptBackup!==null || recoverableRecordBackup!==null);
+      preserveSourceCopy(source236PendingCopy);preserveSource237Copy(source237PendingCopy);adoptRecord(record);source236AckRaw=undefined;source236PendingCopy=null;source236Notice=null;source236Blocked=false;source236Error='';source236RecoverableBackup=null;source237AckRaw=undefined;source237PendingCopy=null;source237Notice=null;source237Blocked=false;source237Error='';source237RecoverableBackup=null;
       committedLegacyDigest=record.legacyDigest ?? null;desiredLegacyDigest=committedLegacyDigest;legacyNotice=null;legacyCheckError='';legacyCheckBlocked=false;
       try {const legacy=await readLegacySnapshot();if(legacy && (record.legacyDigest===undefined || legacy.digest!==record.legacyDigest)){legacyNotice=legacy;legacyCheckBlocked=true;}}
       catch(error){legacyCheckBlocked=true;legacyCheckError='Не удалось проверить старый черновик. Текущая презентация открыта, старую запись не изменяли.';}
-      localRevision=0;savedRevision=0;saved=true;saveFailed=legacyCheckBlocked;conflict=false;corrupt=false;
+      localRevision=0;savedRevision=0;saved=true;saveFailed=legacyCheckBlocked;conflict=false;corrupt=false;if(keepCorruptBackup)detachedCorruptBackup=true;
       storageError=legacyCheckBlocked?(legacyNotice?'Выберите, как поступить со старым черновиком, прежде чем сохранять презентацию.':legacyCheckError):'';
-      selected=null;activeTableRow=null;render();checkSource236();
+      selected=null;activeTableRow=null;render();checkSource236();checkSource237();
     } catch(error) {storageError='Не удалось загрузить сохранённую версию. Ваши изменения остаются в этом окне.';render();}
   }
   function recheckLegacy() {
@@ -2354,7 +2765,7 @@ export function createSlideEditor() {
         const legacy=await readLegacySnapshot();
         if(legacy && (corrupt || expectedRevision===0 || legacy.digest!==committedLegacyDigest)) {
           legacyNotice=legacy;legacyCheckBlocked=true;saveFailed=true;
-          storageError=corrupt?'Не удалось прочитать сохранённую презентацию. Исходная запись сохранена.':'Выберите, как поступить со старым черновиком, прежде чем сохранять презентацию.';
+          storageError=corrupt?corruptStatusText():'Выберите, как поступить со старым черновиком, прежде чем сохранять презентацию.';
         } else {
           legacyCheckBlocked=false;desiredLegacyDigest=legacy?.digest ?? null;
           if(!corrupt){saveFailed=false;storageError='';resume=true;}
@@ -2369,6 +2780,13 @@ export function createSlideEditor() {
     if(kind==='badge')activeBadgeId=entity;else if(entity)activeEntityId=entity;
     const section=kind==='activities'?'gantt':kind==='events'?'calendar':kind;sectionState.set(sectionKey(owner,section),true);
     requestAnimationFrame(()=>{const body=container?.querySelector('.se-inspector-body'),node=(entity && body?.querySelector(kind==='badge'?'[data-se-badge-item="'+CSS.escape(entity)+'"]':'[data-se-entity="'+CSS.escape(entity)+'"]')) || body?.querySelector('[data-se-details="'+CSS.escape(section)+'"]');if(!body || !node)return;const area=body.getBoundingClientRect(),box=node.getBoundingClientRect();if(box.top<area.top)body.scrollTop-=area.top-box.top;else if(box.top>area.bottom-30)body.scrollTop+=box.top-area.top;});
+  }
+  function corruptRecoveryDescription() {
+    if(!corrupt)return '';
+    if(unsupportedRecord)return ' Исходную запись нельзя полностью представить в JSON; она не будет заменена, а сохранение в браузере заблокировано. Если доступно, до продолжения скачайте презентации из записи. После загрузки скачайте копию всех презентаций, чтобы сохранить текущие и загруженные правки.';
+    if(corruptSource==='database')return ' Текущая повреждённая запись презентаций будет заменена после проверки и успешного сохранения. Чтобы сохранить исходную запись, отмените действие и нажмите «Скачать повреждённую презентацию». Старый черновик и исходные записи 3.5.236 и 3.5.237 не изменятся.';
+    if(corruptSource==='legacy')return ' Запись старого черновика не изменится. После проверки и успешного сохранения будет создана запись текущих презентаций. Исходные записи 3.5.236 и 3.5.237 не изменятся.';
+    return ' После проверки решение будет сохранено в текущей записи презентаций. Исходные записи 3.5.236 и 3.5.237 не изменятся.';
   }
   function onClick(event) {
     const target=event.target.closest('button,canvas');if(!target)return;
@@ -2410,17 +2828,22 @@ export function createSlideEditor() {
       if(pending?.kind==='layout'){changeLayout(pending.value,true);render();return;}
       if(pending?.kind==='legacy-recover-blocked' && source236Blocked && !legacyChecking && !legacyCheckError){recoverBlockedLegacy(pending.raw);return;}
       if((pending?.kind==='source236-copy' || pending?.kind==='source236-skip') && !source236DecisionPending){chooseSource236(pending.kind==='source236-copy'?'copy':'skip',pending.raw,pending.record);return;}
+      if((pending?.kind==='source237-copy' || pending?.kind==='source237-skip') && !source237DecisionPending){chooseSource237(pending.kind==='source237-copy'?'copy':'skip',pending.raw,pending.record);return;}
       if(pending?.kind==='legacy-recover' && corrupt && !legacyChecking && !legacyCheckError && legacyNotice?.document){
         const notice=legacyNotice,restored=upgradeDocument(notice.document),slide={id:uid(),document:restored};
-        if(localRevision===0){doc=restored;firstSlide=slide;deck={schema:2,activeId:slide.id,slides:[slide]};}
+        if(localRevision===0){doc=restored;firstSlide=slide;deck={schema:3,activeId:slide.id,slides:[slide]};}
         else {deck.slides.push(slide);deck.activeId=slide.id;doc=restored;}
-        selected=null;activeTableRow=null;corrupt=false;legacyCheckBlocked=false;legacyCheckError='';desiredLegacyDigest=notice.digest;
+        selected=null;activeTableRow=null;corruptRecoveryApproved=true;legacyCheckBlocked=false;legacyCheckError='';desiredLegacyDigest=notice.digest;
         notice.state='pending';notice.decision='restored';save();render();return;
       }
       if(pending?.kind==='delete'){const chosen=find(pending.value);if(chosen){chosen.list.splice(chosen.index,1);selected=chosen.parent?.id || null;save();}render();return;}
       if(pending?.kind==='new'){
-        corrupt=false;storageError='';doc=newDoc();firstSlide={id:uid(),document:doc};deck={schema:2,activeId:firstSlide.id,slides:[firstSlide]};
-        selected=null;saved=false;saveFailed=false;message='Создана новая презентация';render();return;
+        if(recoveryDecisionPending()){setMessage('Сначала завершите сохранение выбранной копии.','error');render();return;}
+        const keepCurrent=recoveryHasChanges(),nextDoc=newDoc(),nextSlide={id:uid(),document:nextDoc},nextDeck={schema:3,activeId:nextSlide.id,slides:[nextSlide]};
+        if(keepCurrent){const base=uid();let id=base,index=1;while(presentations.some(item=>item.id===id))id=base+'-'+index++;presentations.push({id,name:'Новая презентация',deck:nextDeck});activePresentationId=id;}
+        else {const active=presentations.find(item=>item.id===activePresentationId);if(active)active.deck=nextDeck;else {activePresentationId='main';presentations=[{id:'main',name:'Основная презентация',deck:nextDeck}];}}
+        corruptRecoveryApproved=true;storageError='';doc=nextDoc;firstSlide=nextSlide;deck=nextDeck;
+        selected=null;saved=false;saveFailed=false;message='Создана новая презентация';save();render();return;
       }
       if(pending?.kind==='table-row-delete'){const item=find(pending.itemId)?.item,table=item?.tables?.find(value=>value.id===pending.tableId);if(table){table.rows=table.rows.filter(row=>row.id!==pending.rowId);save();}render();return;}
       if(pending?.kind==='badge-delete'){const item=find(pending.itemId)?.item;if(item?.badges){item.badges=item.badges.filter(value=>value.id!==pending.badgeId);save();}render();return;}
@@ -2434,7 +2857,8 @@ export function createSlideEditor() {
       if(pending?.kind==='reload-saved'){reloadSaved();return;}
       if(pending?.kind==='import'){
         if(conflict){setMessage('Сначала загрузите сохранённую версию после скачивания своей копии.','error');render();return;}
-        if(!unsupportedRecord){corrupt=false;saveFailed=false;storageError='';}
+        if(importDecisionPending()){setMessage('Сначала завершите сохранение выбранной копии, затем повторите загрузку файла.','error');render();return;}
+        if(!unsupportedRecord){if(corrupt)corruptRecoveryApproved=true;saveFailed=false;storageError='';}
         syncPresentation();let activeCopy=null;
         for(const entry of pending.value.presentations){const copy={id:uid(),name:'Загруженная копия: '+(entry.name || 'Презентация'),deck:entry.deck};presentations.push(copy);if(entry.id===pending.value.activePresentationId)activeCopy=copy;}
         if(!activeCopy)return;activePresentationId=activeCopy.id;deck=activeCopy.deck;doc=deck.slides.find(slide=>slide.id===deck.activeId).document;selected=null;activeTableRow=null;save();render();return;
@@ -2448,15 +2872,21 @@ export function createSlideEditor() {
     }
     if(action==='inspector-narrow' || action==='inspector-widen' || action==='inspector-reset'){if(action==='inspector-reset'){inspectorWidth=320;applyInspectorWidth();storeUiPreferences();}else setInspectorWidth(Math.min(inspectorWidth,inspectorMaximum())+(action==='inspector-widen'?16:-16));return;}
     if(action==='legacy-recover' && source236Blocked && !legacyChecking && !legacyCheckError && legacyNotice?.document){pendingConfirm={kind:'legacy-recover-blocked',raw:legacyNotice.raw,text:'Восстановить старый черновик? Уже сделанные правки останутся отдельным слайдом. Затем выберите, как поступить с повреждённой презентацией 3.5.236.'};render();return;}
+    if(action==='source237-recheck'){if(source237Blocked)retrySource236();else checkSource237();return;}
+    if(action==='source237-export-pending'){const item=source237Recovery.find(value=>value.id===target.dataset.seRecoveryId);if(item){saveFile(new Blob([JSON.stringify(source237Backup(item),null,2)],{type:'application/json'}),'FCRM-презентации-3.5.237-несохранённая-копия.json');item.downloaded=true;render();}return;}
+    if(action==='source237-export' && source237Notice){saveFile(new Blob([source237Notice.raw],{type:'application/json'}),'FCRM-презентации-3.5.237-исходная-запись.json');return;}
+    if(action==='source237-export-recoverable' && source237RecoverableBackup){saveFile(new Blob([source237RecoverableBackup],{type:'application/json'}),'FCRM-презентации-из-записи-3.5.237.json');return;}
+    if((action==='source237-copy' || action==='source237-skip') && source237Notice?.state==='available' && !source237DecisionPending){
+      pendingConfirm={kind:action,raw:source237Notice.raw,record:source237Notice.record,text:(action==='source237-copy'?'Открыть изменения 3.5.237 как отдельные презентации? Текущие презентации и исходная версия сохранятся.':'Не переносить эту версию 3.5.237? Исходные презентации останутся доступными.')+corruptRecoveryDescription()};render();return;
+    }
     if(action==='source236-recheck'){if(source236Blocked)retrySource236();else checkSource236();return;}
-    if(action==='source236-export-pending'){const item=source236Recovery.find(value=>value.id===target.dataset.seRecoveryId);if(item){saveFile(new Blob([JSON.stringify({format:'fcrm-slide-deck-backup',deck:item.deck},null,2)],{type:'application/json'}),'FCRM-несохранённая-копия-'+(item.origin || '3.5.236')+'.json');item.downloaded=true;render();}return;}
+    if(action==='source236-export-pending'){const item=source236Recovery.find(value=>value.id===target.dataset.seRecoveryId);if(item){saveFile(new Blob([JSON.stringify({format:'fcrm-slide-deck-backup-v3',deck:item.deck},null,2)],{type:'application/json'}),'FCRM-несохранённая-копия-'+(item.origin || '3.5.236')+'.json');item.downloaded=true;render();}return;}
     if(action==='source236-export' && source236Notice){saveFile(new Blob([source236Notice.raw],{type:'application/json'}),'FCRM-презентация-3.5.236-исходная.json');return;}
     if(action==='source236-export-recoverable' && source236RecoverableBackup){saveFile(new Blob([source236RecoverableBackup],{type:'application/json'}),'FCRM-презентация-из-записи-3.5.236.json');return;}
     if((action==='source236-copy' || action==='source236-skip') && source236Notice?.state==='available' && !source236DecisionPending){
-      const replacement=corrupt?' Повреждённая запись 3.5.237 будет заменена после проверки и успешного сохранения. При необходимости сначала скачайте её исходное содержимое.':'';
-      pendingConfirm={kind:action,raw:source236Notice.raw,record:source236Notice.record,text:(action==='source236-copy'?'Открыть изменения 3.5.236 как отдельную презентацию? Текущая презентация и исходная версия сохранятся.':'Не переносить эту версию 3.5.236? Исходная презентация останется доступна.')+replacement};render();return;
+      pendingConfirm={kind:action,raw:source236Notice.raw,record:source236Notice.record,text:(action==='source236-copy'?'Открыть изменения 3.5.236 как отдельную презентацию? Текущая презентация и исходная версия сохранятся.':'Не переносить эту версию 3.5.236? Исходная презентация останется доступна.')+corruptRecoveryDescription()};render();return;
     }
-    if(action==='legacy-recover' && corrupt && !legacyChecking && !legacyCheckError && legacyNotice?.document){pendingConfirm={kind:'legacy-recover',text:'Восстановить старый черновик? Повреждённая запись презентации будет заменена после подтверждения. При необходимости сначала скачайте её. Уже сделанные правки останутся отдельным слайдом.'};render();return;}
+    if(action==='legacy-recover' && corrupt && !legacyChecking && !legacyCheckError && legacyNotice?.document){pendingConfirm={kind:'legacy-recover',text:'Восстановить старый черновик? Уже сделанные правки останутся отдельным слайдом.'+corruptRecoveryDescription()};render();return;}
     if(action==='focus-layers'){
       const layer=(selected && container.querySelector('.se-left-scroll .se-layer[data-se-select="'+CSS.escape(selected)+'"]')) || container.querySelector('[data-se-slide="'+CSS.escape(deck.activeId)+'"]');
       layer?.focus();return;
@@ -2471,16 +2901,29 @@ export function createSlideEditor() {
       }
       desiredLegacyDigest=notice.digest;notice.state='pending';notice.decision=action==='legacy-add'?'added':'skipped';legacyCheckBlocked=false;save();render();return;
     }
-    if(action==='export-corrupt' && corruptBackup!==null){saveFile(new Blob([corruptBackup],{type:'application/json'}),corruptSource==='legacy'?'FCRM-старый-черновик.json':'FCRM-повреждённая-презентация.json');return;}
-    if(action==='export-recoverable-record' && recoverableRecordBackup!==null){saveFile(new Blob([recoverableRecordBackup],{type:'application/json'}),'FCRM-презентации-из-записи.json');return;}
+    if(action==='export-corrupt' && corruptBackup!==null){saveFile(new Blob([corruptBackup],{type:'application/json'}),corruptSource==='legacy'?'FCRM-старый-черновик.json':'FCRM-повреждённая-презентация.json');corruptBackupDownloaded=true;if(detachedCorruptBackup)render();return;}
+    if(action==='export-recoverable-record' && recoverableRecordBackup!==null){saveFile(new Blob([recoverableRecordBackup],{type:'application/json'}),'FCRM-презентации-из-записи.json');corruptBackupDownloaded=true;if(detachedCorruptBackup)render();return;}
     if(action==='zoom-in' || action==='zoom-out' || action==='zoom-fit'){
       canvasZoom=action==='zoom-fit'?1:Math.max(1,Math.min(3,Math.round((canvasZoom+(action==='zoom-in'?.25:-.25))*100)/100));
       storeUiPreferences();render();return;
     }
-    if(action==='export-backup'){syncPresentation();saveFile(new Blob([JSON.stringify({format:'fcrm-slide-deck-backup',deck,presentations,activePresentationId},null,2)],{type:'application/json'}),'FCRM-презентации-копия.json');return;}
+    if(action==='export-backup'){
+      try {
+        syncPresentation();
+        const serialized=JSON.stringify({format:'fcrm-slide-deck-backup-v3',deck,presentations,activePresentationId},null,2),copy=JSON.parse(serialized);
+        if(!validDeck(copy.deck) || !validPresentations(copy) || copy.deck.schema!==3 || !copy.presentations.every(item=>item.deck.schema===3))throw new Error('invalid backup');
+        saveFile(new Blob([serialized],{type:'application/json'}),'FCRM-презентации-копия.json');
+        setMessage('Копия всех презентаций передана браузеру для скачивания.');
+      } catch(error) {setMessage('Не удалось подготовить копию презентаций. Ваши данные в редакторе не изменены.','error');}
+      return;
+    }
     if(action==='import-backup'){container.querySelector('[data-se-import]')?.click();return;}
     if(action==='reload-saved'){pendingConfirm={kind:'reload-saved',text:'Загрузить сохранённую версию? Сначала скачайте свою копию: несохранённые изменения в этом окне будут заменены.'};render();return;}
-    if(action==='new-after-corrupt'){pendingConfirm={kind:'new',text:'Начать новую презентацию? Повреждённая запись может быть заменена после первого изменения. При необходимости сначала скачайте исходную запись.'};render();return;}
+    if(action==='new-after-corrupt'){
+      if(recoveryDecisionPending()){setMessage('Сначала завершите сохранение выбранной копии.','error');return;}
+      const current=recoveryHasChanges()?' Текущие презентации и несохранённые правки останутся доступны отдельно.':'';
+      pendingConfirm={kind:'new',text:'Начать новую презентацию?'+current+(corruptSource==='legacy'?' Старый черновик останется без изменений; при успешном сохранении будет создана запись текущих презентаций. При необходимости сначала скачайте исходный черновик.':' При успешном сохранении текущая повреждённая запись презентаций будет заменена. При необходимости сначала скачайте её исходное содержимое. Исходные записи 3.5.236, 3.5.237 и старый черновик не изменятся.')};render();return;
+    }
     if(action==='preview'){preview=!preview;render();return;}
     if(action==='preview-previous' || action==='preview-next'){const index=deck.slides.findIndex(slide=>slide.id===deck.activeId),next=deck.slides[index+(action==='preview-next'?1:-1)];if(next)selectSlide(next.id,true);return;}
     if(action==='slide-add'){addSlide('content');return;}
@@ -2511,10 +2954,10 @@ export function createSlideEditor() {
     }
     if(action==='delete' && found){pendingConfirm={kind:'delete',value:found.item.id,text:found.item.type==='group'?'Удалить группу «'+found.item.title+'» вместе со всеми вложенными элементами?':'Удалить элемент «'+found.item.title+'»?'};render();return;}
     if(action==='remove-image' && found){imageRequests.set(found.item,(imageRequests.get(found.item)||0)+1);found.item.image='';found.item.imageName='';save();render();return;}
-    if(action==='add-badge' && found){found.item.badges ||= [];const current={...badge(),id:uid(),enabled:true,colorMode:'inherit'},ownerId=found.item.id;found.item.badges.push(current);activeBadgeId=current.id;sectionState.set(sectionKey(found.item,'badge'),true);save();render();requestAnimationFrame(()=>{if(selected!==ownerId || activeBadgeId!==current.id)return;const body=container?.querySelector('.se-inspector-body'),field=body?.querySelector('[data-se-badge-id="'+CSS.escape(current.id)+'"][data-se-badge="text"]');if(!body || !field)return;field.focus({preventScroll:true});const area=body.getBoundingClientRect(),box=field.getBoundingClientRect();if(box.top<area.top)body.scrollTop-=area.top-box.top;else if(box.bottom>area.bottom)body.scrollTop+=box.bottom-area.bottom+8;});return;}
+    if((action==='add-badge' || action==='add-badge-section') && found){found.item.badges ||= [];const current={...badge(),id:uid(),enabled:true,colorMode:'inherit'},ownerId=found.item.id;found.item.badges.push(current);activeBadgeId=current.id;sectionState.set(sectionKey(found.item,'badge'),true);save();render();requestAnimationFrame(()=>{if(selected!==ownerId || activeBadgeId!==current.id)return;const body=container?.querySelector('.se-inspector-body'),field=body?.querySelector('[data-se-badge-id="'+CSS.escape(current.id)+'"][data-se-badge="text"]');if(!body || !field)return;field.focus({preventScroll:true});const area=body.getBoundingClientRect(),box=field.getBoundingClientRect();if(box.top<area.top)body.scrollTop-=area.top-box.top;else if(box.bottom>area.bottom)body.scrollTop+=box.bottom-area.bottom+8;});return;}
     if((action==='add-link' || action==='add-task') && found){
       const kind=action==='add-link'?'links':'tasks';found.item[kind] ||= [];
-      const entity=kind==='links'?{id:uid(),type:'jira',label:'Новая ссылка',url:'',status:'',labelWeight:400,statusWeight:400}:{id:uid(),label:'Новая задача',status:'В работе',url:'',linkId:'',labelWeight:400,statusWeight:400};
+      const entity=kind==='links'?{id:uid(),type:'jira',label:'Новая ссылка',url:'',status:'',statusVisible:true,statusColorMode:'inherit',labelWeight:400,statusWeight:400}:{id:uid(),label:'Новая задача',status:'В работе',url:'',linkId:'',showNumber:true,contentLayout:'vertical',labelWeight:400,statusWeight:400};
       found.item[kind].push(entity);activeEntityId=entity.id;sectionState.set(sectionKey(found.item,kind),true);save();render();return;
     }
     if((action==='add-gantt' || action==='add-calendar') && found){const kind=action==='add-gantt'?'gantt':'calendar';if(!found.item[kind])found.item[kind]=kind==='gantt'?newGantt():newCalendar();sectionState.set(sectionKey(found.item,kind),true);save();render();return;}
@@ -2667,7 +3110,7 @@ export function createSlideEditor() {
           if(event.target.matches?.('[data-se-details]'))sectionState.set(event.target.dataset.seSectionKey,event.target.open);
         },true);
       }
-      if(!viewportBound){viewportBound=true;window.addEventListener('resize',()=>{applyInspectorWidth();scheduleFit();});window.addEventListener('pointermove',onInspectorPointerMove);window.addEventListener('pointerup',onInspectorPointerUp);window.addEventListener('pointercancel',onInspectorPointerUp);document.addEventListener('scroll',scheduleFit,true);window.addEventListener('focus',()=>{checkSource236();checkLegacyFresh();});window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY)checkLegacyFresh();});document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkSource236();checkLegacyFresh();}});setInterval(checkSource236,5000);installFonts();}
+      if(!viewportBound){viewportBound=true;window.addEventListener('resize',()=>{applyInspectorWidth();scheduleFit();});window.addEventListener('pointermove',onInspectorPointerMove);window.addEventListener('pointerup',onInspectorPointerUp);window.addEventListener('pointercancel',onInspectorPointerUp);document.addEventListener('scroll',scheduleFit,true);window.addEventListener('focus',()=>{checkSource236();checkSource237();checkLegacyFresh();});window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY)checkLegacyFresh();});document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkSource236();checkSource237();checkLegacyFresh();}});setInterval(()=>{checkSource236();checkSource237();},5000);installFonts();}
       render();if(!ready && !initializationPending)initializationPending=initialize().finally(()=>{initializationPending=null;});
     },
     getState(){return doc;},
