@@ -1,12 +1,19 @@
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const JSZip = require('jszip');
 
 async function main() {
-  const archive = await JSZip.loadAsync(fs.readFileSync('FCRM-Chrome-3.3.zip'));
+  const archiveBytes = fs.readFileSync('FCRM-Chrome-3.3.zip');
+  const archive = await JSZip.loadAsync(archiveBytes);
   const manifest = JSON.parse(await archive.file('manifest.json').async('string'));
-  assert.equal(JSON.parse(fs.readFileSync('extension-version.json', 'utf8')).version, manifest.version);
+  const metadata = JSON.parse(fs.readFileSync('extension-version.json', 'utf8'));
+  assert.equal(metadata.version, manifest.version);
+  assert.equal(metadata.archive, 'releases/FCRM-Chrome-' + manifest.version + '.zip');
+  const versionedArchive = fs.readFileSync(metadata.archive);
+  assert.deepEqual(versionedArchive, archiveBytes, 'Root and versioned archives must match');
+  assert.equal(metadata.sha256, createHash('sha256').update(versionedArchive).digest('hex'));
 
   const listeners = [];
   const storage = {};
@@ -71,7 +78,7 @@ async function main() {
   assert.equal(opened, undefined);
   assert.deepEqual(await send('ozon:extension-manager'), {ok:true});
   assert.equal(opened, 'chrome://extensions/');
-  console.log('Проверены сравнение версий, кэш, отказ GitHub, ограничения сообщений и совпадение номера с ZIP.');
+  console.log('Проверены метаданные и контрольная сумма ZIP, сравнение версий, кэш, отказ GitHub и ограничения сообщений.');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
