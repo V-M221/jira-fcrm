@@ -1097,6 +1097,17 @@ export function createSlideEditor() {
       result.palette=styleOptions(opts,issues);
       return result;
     }
+    function emptyLayout(kind,width,opts) {
+      const numeric=Number(width),w=Number.isFinite(numeric) && numeric>0?numeric:1;
+      const result=startLayout(kind,w,[],opts);
+      // An absent component cannot overflow or have an unreadable color.
+      result.issues.length=0;
+      if(kind==='statuses'){
+        const maxColumns=Math.max(1,Math.min(3,Number(opts.maxColumns)||3));
+        result.columns=Math.max(1,Math.min(maxColumns,Math.floor((w+GAP)/(170+GAP))));
+      }
+      return result;
+    }
     function validateId(id, index, seen, issues, kind) {
       const value=typeof id==='string' && id ? id : kind+'-'+index;
       if (!id || typeof id!=='string') addIssue(issues,'missing-id','У элемента нет идентификатора',value);
@@ -1234,6 +1245,7 @@ export function createSlideEditor() {
      * opts.layout is 'vertical' (default) or 'horizontal'. PDF uses visual
      * x/y/w/h; row.hit/link.hit are independently clipped interaction boxes. */
     function measureLinks(ctx, links, width, opts={}) {
+      if(Array.isArray(links) && links.length===0)return emptyLayout('links',width,opts);
       const issues=[], w=prepareWidth(width,issues,54), result=startLayout('links',w,issues,opts);
       if(!Array.isArray(links)){addIssue(issues,'links-invalid','Список ссылок не распознан','');return result;}
       const ids=new Set(),orientation=opts.layout==='horizontal'?'horizontal':'vertical',units=[];
@@ -1259,8 +1271,14 @@ export function createSlideEditor() {
           unit.index=index;
           const interactive=unit.compact || orientation==='horizontal';
           const slotWidth=interactive?Math.min(w,Math.max(54,unit.w)):unit.w;
-          const slotHeight=interactive?Math.max(54,unit.h):unit.h;
-          if(orientation==='vertical' && current.length){flush();y+=GAP;}
+          const slotHeight=interactive?Math.max(orientation==='vertical' && unit.compact?52:54,unit.h):unit.h;
+          if(orientation==='vertical' && current.length){
+            const previous=current[current.length-1].unit;
+            flush();
+            // Adjacent short compact links share the reserved interaction
+            // spacing; longer, wrapped links retain the usual visual gap.
+            if(!(previous.compact && unit.compact && previous.h<=52 && unit.h<=52))y+=GAP;
+          }
           let gap=current.length?GAP:0;
           if(orientation==='horizontal' && current.length && lineWidth+gap+slotWidth>w+.001){flush();y+=GAP;gap=0;}
           current.push({unit,x:lineWidth+gap,slotWidth});lineWidth+=gap+slotWidth;lineHeight=Math.max(lineHeight,slotHeight);
@@ -1273,6 +1291,7 @@ export function createSlideEditor() {
     /** tasks: [{id,label,status,url?,linkId?,labelWeight,statusWeight,color?}].
      * Resolve a task's linkId to its target URL before calling this function. */
     function measureStatuses(ctx, tasks, width, opts={}) {
+      if(Array.isArray(tasks) && tasks.length===0)return emptyLayout('statuses',width,opts);
       const issues=[], w=prepareWidth(width,issues), result=startLayout('statuses',w,issues,opts);
       if (!Array.isArray(tasks)) { addIssue(issues,'tasks-invalid','Список статусов не распознан','');return result; }
       const ids=new Set(), {ops,palette}=result, minCard=170;
