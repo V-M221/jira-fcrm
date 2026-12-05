@@ -7,7 +7,7 @@ import re
 import subprocess
 
 
-def prepare_bat(repo, archive, lab):
+def prepare_bat(repo, archive, lab, version='3.5.236'):
     archive_sha = hashlib.sha256(archive.read_bytes()).hexdigest()
     supplied = os.environ.get('FCRM_TEST_BAT')
     if supplied:
@@ -15,7 +15,7 @@ def prepare_bat(repo, archive, lab):
     else:
         bat = lab / 'transition.bat'
         subprocess.run(
-            ['node', str(repo / 'scripts/make-fcrm-transition-3.5.236.mjs'),
+            ['node', str(repo / ('scripts/make-fcrm-transition-' + version + '.mjs')),
              'a' * 40, archive_sha, str(bat)],
             cwd=repo, check=True, stdout=subprocess.DEVNULL,
         )
