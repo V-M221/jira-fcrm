@@ -31,5 +31,8 @@ const result=await archive.generateAsync({type:'nodebuffer',compression:'DEFLATE
 await mkdir('FCRM-Chrome-3.3',{recursive:true});
 for(const [name,entry] of Object.entries(archive.files)){if(!entry.dir)await writeFile('FCRM-Chrome-3.3/'+name,await entry.async('nodebuffer'));}
 await writeFile('FCRM-Chrome-3.3.zip',result);
-await writeFile('releases/FCRM-Chrome-3.5.235.zip',result);
-console.log('Prepared test build 3.5.235 sha256='+createHash('sha256').update(result).digest('hex'));
+const releasePath='releases/FCRM-Chrome-'+manifest.version+'.zip';
+const releaseSha=createHash('sha256').update(result).digest('hex');
+await writeFile(releasePath,result);
+await writeFile('extension-version.json',JSON.stringify({version:manifest.version,archive:releasePath,sha256:releaseSha},null,2)+'\n');
+console.log('Built release '+manifest.version+' sha256='+releaseSha);
