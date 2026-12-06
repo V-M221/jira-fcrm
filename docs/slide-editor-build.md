@@ -1,6 +1,6 @@
-# Сборка редактора презентаций 3.5.251
+# Сборка редактора презентаций 3.5.252
 
-Выполните `npm ci` и `npm run build:all`. Сборщик `scripts/build-release-3.5.251.mjs` проверяет SHA-256 архива 3.5.250, заменяет редактор содержимым `src/services/slideEditor.js` и создаёт `releases/FCRM-Chrome-3.5.251.zip`, `FCRM-Chrome-3.3.zip` и `extension-version.json`. HTML создаётся для локального предпросмотра. Версия npm-проекта остаётся 3.5.202 и не определяет версию расширения.
+Выполните `npm ci` и `npm run build:all`. Сборщик `scripts/build-release-3.5.252.mjs` проверяет SHA-256 архива 3.5.251, заменяет редактор содержимым `src/services/slideEditor.js` и создаёт `releases/FCRM-Chrome-3.5.252.zip`, `FCRM-Chrome-3.3.zip` и `extension-version.json`. HTML создаётся для локального предпросмотра. Версия npm-проекта остаётся 3.5.202 и не определяет версию расширения.
 
 ## Справка о предыдущем выпуске 3.5.241
 
