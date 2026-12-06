@@ -30,3 +30,9 @@ for(const variant of ['prominent','compact','text']){
  assert(values.includes('Макет') && values.includes('Готово'),`${variant}: label and status retained`);
 }
 console.log('PASS links: labels, statuses and destinations retained');
+for(const shape of ['dot','badge']){
+ const task={id:shape,label:'Новая задача',status:'В работе',shape,color:'#2559f6',showNumber:false,contentLayout:'horizontal'};
+ const layout=context.visuals.measureStatuses(ctx,[task],500,{grouped:true});
+ const status=layout.ops.find(op=>op.kind==='text' && op.text==='В работе');assert.equal(status.size,11,`${shape}: consistent status font size`);
+}
+console.log('PASS task status font is consistent across dot and badge');
