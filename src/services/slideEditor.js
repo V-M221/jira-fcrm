@@ -179,7 +179,7 @@ export function createSlideEditor() {
     }
     function validItem(item, inside = false, depth = 0) {
       if (depth > 32 || !item || typeof item !== 'object' || !allowed.has(item.type) ||
-          (inside && !['island','accent','group','calendar'].includes(item.type)) || (!inside && item.type === 'island') ||
+          (inside && !['text','image','island','accent','group','calendar'].includes(item.type)) || (!inside && item.type === 'island') ||
           typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.title !== 'string' ||
           typeof item.body !== 'string' || typeof item.color !== 'string' || !validWeight(item.titleWeight) ||
           !validWeight(item.bodyWeight) || (item.titleColor !== undefined && typeof item.titleColor !== 'string')) return false;
@@ -789,6 +789,20 @@ export function createSlideEditor() {
       const result=visit(doc.columns[column],column,null,0); if (result) return result;
     }
     return null;
+  }
+  function moveDestinations(found) {
+    const result=[],height=node=>node.type==='group' && node.children?.length?1+Math.max(...node.children.map(height)):0;
+    const maxHeight=height(found.item);
+    function visit(list,column,path,blocked){for(const node of list){if(node.type!=='group')continue;const inside=blocked || node===found.item,depth=path.length;const label=[...path,node.title || 'Без названия'].join(' / ');if(!inside && node!==found.parent && depth+1+maxHeight<=32)result.push({value:'group:'+node.id,label:'Колонка '+(column+1)+' · '+label});visit(node.children || [],column,[...path,node.title || 'Без названия'],inside);}}
+    doc.columns.forEach((column,index)=>visit(column,index,[],false));return result;
+  }
+  function moveItem(found,value) {
+    if(!found || typeof value!=='string')return false;
+    let target=null,inside=false;
+    if(value.startsWith('column:')){const n=Number(value.slice(7));if(!Number.isInteger(n) || !doc.columns[n] || (!found.parent && found.column===n))return false;target=doc.columns[n];}
+    else if(value.startsWith('group:')){if(!moveDestinations(found).some(option=>option.value===value))return false;const group=find(value.slice(6));if(!group || group.item.type!=='group')return false;target=group.item.children ||= [];inside=true;}
+    if(!target)return false;
+    found.list.splice(found.index,1);if(found.item.type==='card' && inside)found.item.type='island';else if(found.item.type==='island' && !inside)found.item.type='card';target.push(found.item);return true;
   }
   function containsItem(candidate) {
     function has(list){return list.some(item=>item===candidate || (item.type==='group' && has(item.children || [])));}
@@ -2256,17 +2270,14 @@ export function createSlideEditor() {
       const kpi=item.kpi;
       if(kpi){
         if(cursor)cursor+=10;
-        const y=cursor,gap=12,hasNote=!!kpi.note,hasComparison=!!(kpi.previous || kpi.period),rightWidth=Math.min(180,Math.max(58,w*.4)),leftWidth=Math.max(1,w-rightWidth-gap),rightX=w-rightWidth;
-        ctx.font=font(400,12,DISPLAY_FONT);const notes=hasNote?splitLines(ctx,kpi.note,rightWidth):[];
-        if(notes.some(line=>ctx.measureText(line).width>rightWidth+.05))issue(errors,'Примечание KPI не помещается по ширине.');
-        notes.forEach((line,i)=>text(line,w,y+i*16,12,400,muted,'right'));
-        let size=46;const value=String(kpi.value || ''),unit=String(kpi.unit || ''),unitGap=unit==='%'?0:6,valueLimit=hasNote?leftWidth:w;let valueWidth=0,unitWidth=0,unitSize=0;
+        const y=cursor,gap=12,hasComparison=!!(kpi.previous || kpi.period),rightWidth=Math.min(180,Math.max(58,w*.4)),leftWidth=Math.max(1,w-rightWidth-gap);
+        let size=46;const value=String(kpi.value || ''),unit=String(kpi.unit || ''),unitGap=unit==='%'?0:6,valueLimit=w;let valueWidth=0,unitWidth=0,unitSize=0;
         function measureValue(){unitSize=unit==='%'?size:Math.min(22,size);ctx.font=font(700,size,DISPLAY_FONT);valueWidth=ctx.measureText(value).width;ctx.font=font(700,unitSize,DISPLAY_FONT);unitWidth=unit?ctx.measureText(unit).width:0;}
         measureValue();while(size>20 && valueWidth+(unit?unitGap+unitWidth:0)>valueLimit){size--;measureValue();}
         if(valueWidth+(unit?unitGap+unitWidth:0)>valueLimit)issue(errors,'Значение KPI не помещается по ширине.');
         text(value,0,y,size,700,ink);if(unit)text(unit,valueWidth+unitGap,y+size-unitSize,unitSize,700,ink);
-        const rowY=y+Math.max(size,notes.length*16)+10;let leftEnd=rowY,rightEnd=rowY;
-        if(kpi.delta){const color=kpi.sentiment==='positive'?'#AEFF65':kpi.sentiment==='negative'?'#FA0F55':'#8E86F9',arrow=kpi.trend==='up'?'↑ ':kpi.trend==='down'?'↓ ':'';ctx.font=font(700,12,DISPLAY_FONT);const label=arrow+kpi.delta,rw=Math.ceil(ctx.measureText(label).width)+16,limit=hasComparison?leftWidth:w;if(rw>limit)issue(errors,'Изменение KPI не помещается по ширине.');rect(0,rowY,Math.min(limit,rw),22,color,5);text(label,8,rowY+4,12,700,kpi.sentiment==='negative'?'#ffffff':'#101214');leftEnd=rowY+22;}
+        const rowY=y+size+10;let leftEnd=rowY,rightEnd=rowY;
+        if(kpi.delta){const color=kpi.sentiment==='positive'?'#AEFF65':kpi.sentiment==='negative'?'#FA0F55':'#8E86F9',arrow=kpi.trend==='up'?'↑ ':kpi.trend==='down'?'↓ ':'';ctx.font=font(700,12,DISPLAY_FONT);const label=arrow+kpi.delta,rw=Math.ceil(ctx.measureText(label).width)+16,limit=hasComparison?leftWidth:w;if(rw>limit)issue(errors,'Изменение KPI не помещается по ширине.');rect(0,rowY,Math.min(limit,rw),22,color,5);ctx.save();ctx.textBaseline='top';ctx.font=font(700,12,DISPLAY_FONT);const metrics=ctx.measureText(label),asc=metrics.actualBoundingBoxAscent,desc=metrics.actualBoundingBoxDescent;ctx.restore();const glyphOffset=Number.isFinite(asc) && Number.isFinite(desc) && asc+desc>0?(desc-asc)/2:6;text(label,8,rowY+11-glyphOffset,12,700,kpi.sentiment==='negative'?'#ffffff':'#101214');leftEnd=rowY+22;}
         if(kpi.previous){ctx.font=font(400,13,DISPLAY_FONT);const lines=splitLines(ctx,kpi.previous,rightWidth);if(lines.some(line=>ctx.measureText(line).width>rightWidth+.05))issue(errors,'Предыдущее значение KPI не помещается по ширине.');lines.forEach((line,i)=>text(line,w,rightEnd+i*17,13,400,ink,'right'));rightEnd+=lines.length*17;}
         if(kpi.period){ctx.font=font(400,12,DISPLAY_FONT);const lines=splitLines(ctx,kpi.period,rightWidth);if(lines.some(line=>ctx.measureText(line).width>rightWidth+.05))issue(errors,'Период KPI не помещается по ширине.');lines.forEach((line,i)=>text(line,w,rightEnd+i*16,12,400,muted,'right'));rightEnd+=lines.length*16;}
         cursor=Math.max(leftEnd,rightEnd,rowY);
@@ -2457,7 +2468,10 @@ export function createSlideEditor() {
       const contentSurface=theme.palette?.islandBg || '#101216',contentText=themes.resolveColor({theme,property:'text',fallback:'#ffffff',background:contentSurface}).color,linkOptions={layout:item.linksLayout || 'vertical',ownerBackground:background,backgroundImage,manualText:theme.palette?.textMode==='fixed',manualAccent:theme.palette?.accentMode==='fixed',palette:{surface:contentSurface,text:contentText,muted:contentText,accent:theme.palette?.accent || '#6a9cfc'}};
       const linkData=(item.links || []).map(link=>{const key=link.jiraSync===true && link.statusVisible!==false && actualLinkType(link)==='jira'?jiraIssueKey(link.url,window.location.origin):'',synced=key?jiraStatuses.get(key):null;return {...link,...(synced?{status:synced.name}:{}),...(synced?.color?{statusColorMode:'explicit',statusColor:synced.color}:{}),resolvedStatusColor:themes.resolveColor({theme,property:'accent',fallback:'#2559F6'}).color};});
       const badgeLinks=linkData.filter(link=>linkPosition(link)!=='content').map(link=>{const layout=linkVisuals.measureLinks(ctx,[link],available,{...linkOptions,layout:'horizontal',badgeRow:true});const row=layout.rows[0];return {id:link.id,position:linkPosition(link),linkLayout:{...layout,width:row?.w || layout.width}};});
-      const header=badgeLayout.measure(ctx,{title:item.title,body:inlineImage?'':item.body,titleWeight:item.titleWeight,bodyWeight:item.bodyWeight,badges:[...themedBadges(item,theme),...badgeLinks],available,titleSize:isChild?16:18,bodySize:isChild?14:16,pad,titleColor:item.type==='accent'?bodyColor:title.color,bodyColor});
+      const noteWidth=item.kpi?.note?Math.max(44,Math.min(120,available*.32)):0;ctx.font=font(400,12,DISPLAY_FONT);const noteLines=noteWidth?splitLines(ctx,item.kpi.note,noteWidth):[];
+      if(noteLines.some(line=>ctx.measureText(line).width>noteWidth+.05))issue(item.id,'Примечание KPI не помещается по ширине.');
+      const header=badgeLayout.measure(ctx,{title:item.title,body:inlineImage?'':item.body,titleWeight:item.titleWeight,bodyWeight:item.bodyWeight,badges:[...themedBadges(item,theme),...badgeLinks],available:Math.max(1,available-(noteWidth?noteWidth+10:0)),titleSize:isChild?16:18,bodySize:isChild?14:16,pad,titleColor:item.type==='accent'?bodyColor:title.color,bodyColor});
+      header.height=Math.max(header.height,noteLines.length*16);
       for(const problem of header.issues)issue(item.id,problem.message+' «'+(item.title || 'элемент')+'»',problem.entityId || '',problem.entityId?'badge':'');
       ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);const afterImage=inlineImage && item.body?splitLines(ctx,item.body,available):[];
       if(afterImage.some(line=>ctx.measureText(line).width>available+.05))issue(item.id,'Текст «'+(item.title || 'элемент')+'» не помещается по ширине');
@@ -2482,7 +2496,7 @@ export function createSlideEditor() {
       if(gantt?.height)cursor+=(cursor>pad?8:0)+gantt.height;
       if(calendar?.height)cursor+=(cursor>pad?8:0)+calendar.height;
       if(header.bottomHeight)cursor+=(cursor>pad?8:0)+header.bottomHeight;
-      return {pad,header,img,table,links,tasks,analytics,gantt,calendar,theme,background,bodyColor,backgroundImage,inlineImage,afterImage,h:Math.max(backgroundImage?150:isChild?55:82,cursor+pad)};
+      return {pad,header,noteLines,img,table,links,tasks,analytics,gantt,calendar,theme,background,bodyColor,backgroundImage,inlineImage,afterImage,h:Math.max(backgroundImage?150:isChild?55:82,cursor+pad)};
     }
     function badgeHitRegions(item,header,x,y,height){
       const entries=[[header.top,y+header.pad],[header.bottom,y+height-header.pad-header.bottomHeight]],out=[];
@@ -2507,6 +2521,7 @@ export function createSlideEditor() {
         if(item.title || item.body || data.table.height || data.links.height || data.tasks.height || data.analytics.height || data.gantt?.height || data.calendar?.height || data.header.top.length || data.header.bottom.length){ctx.fillStyle='rgba(0,0,0,'+(Number(item.imageShade ?? 60)/100)+')';ctx.fillRect(x,y,w,data.h);}ctx.restore();
       }
       badgeLayout.draw(ctx,data.header,x,y,w,data.h);
+      if(data.noteLines.length){ctx.save();ctx.font=font(400,12,DISPLAY_FONT);ctx.fillStyle=mutedInk(data.bodyColor,data.background);ctx.textBaseline='top';ctx.textAlign='right';data.noteLines.forEach((line,i)=>ctx.fillText(line,x+w-pad,y+pad+i*16));ctx.restore();}
       let cy=y+pad+data.header.height;
       if(data.inlineImage){if(data.header.height)cy+=8;if(data.img.ready){const img=data.img.img,iw=Math.max(1,w-pad*2),factor=Math.min(iw/img.width,95/img.height);ctx.drawImage(img,x+pad+(iw-img.width*factor)/2,cy+(95-img.height*factor)/2,img.width*factor,img.height*factor);}cy+=95;}
       if(data.afterImage.length){if(cy>y+pad)cy+=6;ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);ctx.fillStyle=data.bodyColor;data.afterImage.forEach((line,i)=>ctx.fillText(line,x+pad,cy+i*(isChild?19:21)));cy+=data.afterImage.length*(isChild?19:21);}
@@ -2959,7 +2974,7 @@ export function createSlideEditor() {
       html+=weightedField('Заголовок карточки','data-se-field="title"',item.title,'data-se-field="titleWeight"',item.titleWeight,false,700)+'<label>Описание карточки<textarea data-se-field="body" rows="2">'+escapeHtml(item.body || '')+'</textarea></label><label>Толщина описания<select data-se-field="bodyWeight">'+weightOptions(item.bodyWeight,400)+'</select></label>';
       html+='<div class="se-inline-selects"><label>Значение<input maxlength="1000" '+attr('value')+' value="'+escapeHtml(v.value)+'"></label><label>Единица<input maxlength="1000" '+attr('unit')+' value="'+escapeHtml(v.unit)+'" placeholder="%, тыс."></label></div><label>Изменение<input maxlength="1000" '+attr('delta')+' value="'+escapeHtml(v.delta)+'" placeholder="Необязательно"></label>';
       if(v.delta)html+='<div class="se-inline-selects"><label>Направление<select '+attr('trend')+'>'+[['up','Вверх'],['down','Вниз'],['neutral','Без стрелки']].map(([key,label])=>'<option value="'+key+'" '+(v.trend===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label>Оценка<select '+attr('sentiment')+'>'+[['positive','Хорошо'],['negative','Плохо'],['neutral','Нейтрально']].map(([key,label])=>'<option value="'+key+'" '+(v.sentiment===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>';
-      html+='<label>Предыдущее значение<input maxlength="1000" '+attr('previous')+' value="'+escapeHtml(v.previous)+'" placeholder="Необязательно"></label><label>Период<input maxlength="1000" '+attr('period')+' value="'+escapeHtml(v.period)+'" placeholder="Необязательно"></label><label>Примечание<textarea maxlength="1000" '+attr('note')+' rows="2">'+escapeHtml(v.note)+'</textarea></label>';
+      html+='<div class="se-option-group"><strong>Сравнение с предыдущим периодом</strong><div class="se-inline-selects"><label>Предыдущее значение<input maxlength="1000" '+attr('previous')+' value="'+escapeHtml(v.previous)+'" placeholder="Необязательно"></label><label>Его период<input maxlength="1000" '+attr('period')+' value="'+escapeHtml(v.period)+'" placeholder="Необязательно"></label></div></div><label>Примечание<textarea maxlength="1000" '+attr('note')+' rows="2">'+escapeHtml(v.note)+'</textarea></label>';
     }
     html+='<button type="button" class="se-delete" data-se-action="delete-'+kind+'">Удалить '+title.toLowerCase()+'</button>';
     return disclosure(item,kind,title,'Добавлен',html);
@@ -3039,7 +3054,7 @@ export function createSlideEditor() {
     if(isGroup) html+='<label>Положение названия<select data-se-field="titlePosition"><option value="inside" '+((item.titlePosition || 'inside')==='inside'?'selected':'')+'>Внутри группы</option><option value="top" '+(item.titlePosition==='top'?'selected':'')+'>Снаружи сверху</option><option value="bottom" '+(item.titlePosition==='bottom'?'selected':'')+'>Снаружи снизу</option></select></label><div class="se-section"><label>Колонки внутри группы<select data-se-field="innerColumns">'+[1,2,3].map(n=>'<option value="'+n+'" '+(Number(item.innerColumns || 1)===n?'selected':'')+'>'+n+' '+(n===1?'колонка':'колонки')+'</option>').join('')+'</select></label>'+
       '<div class="se-actions"><button type="button" data-se-action="add-island">+ Остров</button><button type="button" data-se-action="add-group-child">+ Группа</button><button type="button" data-se-action="add-chart-child">+ График</button><button type="button" data-se-action="add-metrics-child">+ Показатели</button><button type="button" data-se-action="add-kpi-child">+ KPI</button></div></div>';
     html+='<div class="se-actions"><button type="button" data-se-action="up" '+(found.index===0?'disabled':'')+' aria-label="Переместить выше">↑ Выше</button><button type="button" data-se-action="down" '+(found.index===found.list.length-1?'disabled':'')+' aria-label="Переместить ниже">↓ Ниже</button></div>';
-    if(!found.parent && doc.columns.length>1)html+='<label>Переместить в колонку<select data-se-move-column><option value="">Выберите колонку</option>'+doc.columns.map((_,i)=>'<option value="'+i+'" '+(i===found.column?'disabled':'')+'>Колонка '+(i+1)+'</option>').join('')+'</select></label>';
+    const destinations=moveDestinations(found);html+='<label>Переместить элемент<select data-se-move-destination><option value="">Выберите место</option><optgroup label="Колонки слайда">'+doc.columns.map((_,i)=>'<option value="column:'+i+'" '+(!found.parent && i===found.column?'disabled':'')+'>Колонка '+(i+1)+'</option>').join('')+'</optgroup>'+(destinations.length?'<optgroup label="Группы">'+destinations.map(option=>'<option value="'+escapeHtml(option.value)+'">'+escapeHtml(option.label)+'</option>').join('')+'</optgroup>':'')+'</select></label><p class="se-hint">Элемент и его содержимое сохранятся; унаследованная тема может измениться.</p>';
     html+='<button type="button" class="se-delete" data-se-action="delete">Удалить '+escapeHtml(isGroup?'группу':'элемент')+'</button>';
     html+='</div><div role="tabpanel" '+(inspectorTab==='content'?'':'hidden')+'>';
     html+=badgeEditor(item);
@@ -3083,7 +3098,7 @@ export function createSlideEditor() {
       return section?'details[data-se-section-key="'+CSS.escape(section.dataset.seSectionKey)+'"] > summary':'';
     }
     const names=['data-se-action','data-se-layout','data-se-select','data-se-slide','data-se-doc','data-se-field','data-se-badge',
-      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-column-align','data-se-layout-select','data-se-column-ratio','data-se-image','data-se-cover-avatar','data-se-speaker','data-se-speaker-id','data-se-speaker-avatar','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation','data-se-cover-position-number','data-se-cover-position-range','data-se-cover-position-preset','data-se-viz-kind','data-se-viz-field','data-se-viz-cell','data-se-viz-color','data-se-viz-metric-color','data-se-viz-series-width','data-se-viz-series-marker','data-se-viz-paste','data-se-viz-action','data-se-viz-index'];
+      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-move-destination','data-se-column-align','data-se-layout-select','data-se-column-ratio','data-se-image','data-se-cover-avatar','data-se-speaker','data-se-speaker-id','data-se-speaker-avatar','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation','data-se-cover-position-number','data-se-cover-position-range','data-se-cover-position-preset','data-se-viz-kind','data-se-viz-field','data-se-viz-cell','data-se-viz-color','data-se-viz-metric-color','data-se-viz-series-width','data-se-viz-series-marker','data-se-viz-paste','data-se-viz-action','data-se-viz-index'];
     const attrs=names.filter(name=>element.hasAttribute(name));if(!attrs.length)return '';
     let result=element.tagName.toLowerCase();
     for(const name of attrs)result+='['+name+'="'+CSS.escape(element.getAttribute(name))+'"]';
@@ -3336,6 +3351,7 @@ export function createSlideEditor() {
       const next=presentations.find(item=>item.id===target.value);if(!next || next.id===activePresentationId)return;
       syncPresentation();activePresentationId=next.id;deck=next.deck;doc=deck.slides.find(slide=>slide.id===deck.activeId).document;selected=null;activeTableRow=null;save();render();return;
     }
+    if(target.matches('[data-se-move-destination]') && target.value){const found=find(selected);if(moveItem(found,target.value)){save();render();setMessage('Элемент перемещён.');}return;}
     if(target.matches('[data-se-move-column]') && target.value!=='') {
       const found=find(selected),to=Number(target.value);
       if(found && !found.parent && doc.columns[to]){found.list.splice(found.index,1);doc.columns[to].push(found.item);save();render();return;}
