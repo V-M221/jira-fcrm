@@ -150,9 +150,10 @@ export function createSlideEditor() {
   function validDocument(value) {
     if (!value || typeof value !== 'object' || value.schema !== 1 || typeof value.title !== 'string' || typeof value.section !== 'string' ||
         (value.template !== undefined && !['content','cover'].includes(value.template)) ||
-        ['coverSubtitle','coverSpeakers','coverDate','subsystem','coverAvatarName'].some(key=>value[key]!==undefined && typeof value[key]!=='string') ||
+        ['coverSubtitle','coverSpeakers','coverDate','subsystem','coverAvatarName','coverSpeakerDescription'].some(key=>value[key]!==undefined && typeof value[key]!=='string') ||
         (value.coverAvatar!==undefined && (typeof value.coverAvatar!=='string' || (value.coverAvatar && !/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value.coverAvatar)))) ||
         !Object.hasOwn(layouts,value.layout) || !Array.isArray(value.columns) || value.columns.length !== layouts[value.layout].length) return false;
+    if(value.coverExtraSpeakers!==undefined && (!Array.isArray(value.coverExtraSpeakers) || value.coverExtraSpeakers.length>5 || !value.coverExtraSpeakers.every(person=>person && typeof person.id==='string' && typeof person.name==='string' && typeof person.description==='string' && typeof person.avatarName==='string' && typeof person.avatar==='string' && (!person.avatar || /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(person.avatar)))))return false;
     // Unknown ratio values in older JSON copies must remain readable and be
     // preserved until the user explicitly chooses a supported ratio.
     if(value.columnAlignments!==undefined && (!Array.isArray(value.columnAlignments) || value.columnAlignments.length!==value.columns.length || !value.columnAlignments.every(v=>['flow','bottom'].includes(v))))return false;
@@ -2191,8 +2192,10 @@ export function createSlideEditor() {
       // 20px below the final step and its last line occupies 25px.
       const titleHeight=titleLines.length*74-4;
       const blockHeight=hasSubtitle?titleLines.length*74+20+(Math.min(subtitleLines.length,2)-1)*30+25:titleHeight;
+      const people=[{name:documentValue.coverSpeakers || '',description:documentValue.coverSpeakerDescription || '',avatar:documentValue.coverAvatar || ''},...(documentValue.coverExtraSpeakers || [])].filter(person=>person.name.trim() || person.description.trim() || person.avatar);
+      const speakerRows=Math.max(1,Math.ceil(people.length/3)),speakerTop=HEIGHT-190-(speakerRows-1)*110;
       let lowerBound=HEIGHT-MARGIN;
-      if(hasSpeakers || documentValue.coverAvatar)lowerBound=Math.min(lowerBound,HEIGHT-190-GAP);
+      if(people.length)lowerBound=Math.min(lowerBound,speakerTop-GAP);
       if(hasDate)lowerBound=Math.min(lowerBound,HEIGHT-55-GAP);
       const maxY=lowerBound-blockHeight;
       if(maxY<116)issue('title','Заголовок и подзаголовок не помещаются над нижними полями. Сократите текст или список спикеров.');
@@ -2210,14 +2213,20 @@ export function createSlideEditor() {
         ctx.fillStyle='#111315';subtitleLines.slice(0,2).forEach((line,i)=>ctx.fillText(line,MARGIN,yy+20+i*30));
         hit.push({id:'coverSubtitle',x:MARGIN,y:yy+14,w:WIDTH-MARGIN*2,h:65});
       }
-      const avatar=documentValue.coverAvatar?loadedImage(documentValue.coverAvatar):null,avatarSize=88,avatarGap=18;
-      if(avatar?.failed)issue('coverSpeakers','Не удалось открыть аватар спикера. Загрузите изображение заново.');
-      if(avatar?.ready){const image=avatar.img,side=Math.min(image.width,image.height),sx=(image.width-side)/2,sy=(image.height-side)/2;ctx.save();ctx.beginPath();ctx.arc(MARGIN+avatarSize/2,HEIGHT-190+avatarSize/2,avatarSize/2,0,Math.PI*2);ctx.clip();ctx.drawImage(image,sx,sy,side,side,MARGIN,HEIGHT-190,avatarSize,avatarSize);ctx.restore();}
-      const speakerX=MARGIN+(documentValue.coverAvatar?avatarSize+avatarGap:0),speakerWidth=570-(speakerX-MARGIN);
-      ctx.font=font(documentValue.coverSpeakersWeight,22,DISPLAY_FONT);const speakers=splitLines(ctx,documentValue.coverSpeakers || '',speakerWidth);
-      if(hasSpeakers && speakers.length>5)issue('coverSpeakers','Список спикеров не помещается. Сократите текст.');
-      ctx.fillStyle='#111315';if(hasSpeakers)speakers.slice(0,5).forEach((line,i)=>ctx.fillText(line,speakerX,HEIGHT-190+i*26));
-      if(hasSpeakers || documentValue.coverAvatar)hit.push({id:'coverSpeakers',x:MARGIN,y:HEIGHT-195,w:580,h:140});
+      const cols=people.length>1?Math.min(3,people.length):1,slotWidth=people.length>1?(WIDTH-MARGIN*2)/cols:580,avatarSize=people.length>1?64:88,avatarGap=16;
+      people.forEach((person,index)=>{
+        const x=MARGIN+(index%cols)*slotWidth,y=speakerTop+Math.floor(index/cols)*110,avatar=person.avatar?loadedImage(person.avatar):null;
+        if(avatar?.failed)issue('coverSpeakers','Не удалось открыть аватар спикера. Загрузите изображение заново.');
+        if(avatar?.ready){const image=avatar.img,side=Math.min(image.width,image.height),sx=(image.width-side)/2,sy=(image.height-side)/2;ctx.save();ctx.beginPath();ctx.arc(x+avatarSize/2,y+avatarSize/2,avatarSize/2,0,Math.PI*2);ctx.clip();ctx.drawImage(image,sx,sy,side,side,x,y,avatarSize,avatarSize);ctx.restore();}
+        const tx=x+(person.avatar?avatarSize+avatarGap:0),tw=slotWidth-(tx-x)-12;
+        ctx.font=font(documentValue.coverSpeakersWeight,22,DISPLAY_FONT,700);const names=splitLines(ctx,person.name || '',tw);
+        ctx.font=font(400,16,DISPLAY_FONT);const descriptions=splitLines(ctx,person.description || '',tw);
+        const maxNameLines=people.length===1 && !person.description?5:2;
+        if(names.length>maxNameLines || descriptions.length>3 || (maxNameLines===2 && names.length*26+descriptions.length*19>100))issue('coverSpeakers','Имя или описание спикера не помещается. Сократите текст.');
+        ctx.fillStyle='#111315';ctx.font=font(documentValue.coverSpeakersWeight,22,DISPLAY_FONT,700);names.slice(0,maxNameLines).forEach((line,i)=>ctx.fillText(line,tx,y+i*26));
+        ctx.font=font(400,16,DISPLAY_FONT);descriptions.slice(0,3).forEach((line,i)=>ctx.fillText(line,tx,y+names.length*26+i*19));
+      });
+      if(people.length)hit.push({id:'coverSpeakers',x:MARGIN,y:speakerTop-5,w:WIDTH-MARGIN*2,h:speakerRows*110});
       ctx.font=font(documentValue.coverDateWeight,20,DISPLAY_FONT);ctx.textAlign='right';
       if(hasDate && ctx.measureText(documentValue.coverDate).width>250)issue('coverDate','Дата не помещается');
       ctx.fillStyle='#111315';ctx.fillText(documentValue.coverDate || '',WIDTH-MARGIN,HEIGHT-55);ctx.textAlign='left';
@@ -2786,7 +2795,12 @@ export function createSlideEditor() {
     if(['coverSubtitle','coverSpeakers','coverDate'].includes(selected)){
       const names={coverSubtitle:'Подзаголовок',coverSpeakers:'Спикеры',coverDate:'Дата'},key=selected;
       let html=weightedField(names[key],'data-se-doc="'+key+'"',doc[key] || '','data-se-doc="'+key+'Weight"',doc[key+'Weight'],key==='coverSpeakers');
+      if(key==='coverSpeakers')html+='<label>Описание первого спикера<textarea data-se-doc="coverSpeakerDescription" rows="2">'+escapeHtml(doc.coverSpeakerDescription || '')+'</textarea></label>';
       if(key==='coverSpeakers')html+='<div class="se-section"><strong>Аватар спикера</strong><p class="se-hint">PNG, JPEG или WebP до 1 МБ. Изображение обрезается по кругу.</p><div class="se-file"><input class="se-file-input" id="se-cover-avatar" type="file" accept="image/png,image/jpeg,image/webp" data-se-cover-avatar><label class="se-file-button" for="se-cover-avatar">'+(doc.coverAvatar?'Заменить аватар':'Загрузить аватар')+'</label><span>'+escapeHtml(doc.coverAvatarName || 'Файл не выбран')+'</span></div>'+(doc.coverAvatar?'<button type="button" data-se-action="remove-cover-avatar">Убрать аватар</button>':'')+'</div>';
+      if(key==='coverSpeakers'){
+        html+=(doc.coverExtraSpeakers || []).map((person,index)=>{const id=escapeHtml(person.id),fileId='se-speaker-avatar-'+id;return '<div class="se-table-row"><strong>Спикер '+(index+2)+'</strong><label>Имя<input data-se-speaker="name" data-se-speaker-id="'+id+'" value="'+escapeHtml(person.name)+'"></label><label>Описание<textarea data-se-speaker="description" data-se-speaker-id="'+id+'" rows="2">'+escapeHtml(person.description)+'</textarea></label><div class="se-file"><input class="se-file-input" type="file" accept="image/png,image/jpeg,image/webp" id="'+fileId+'" data-se-speaker-avatar="'+id+'"><label class="se-file-button" for="'+fileId+'">'+(person.avatar?'Заменить аватар':'Загрузить аватар')+'</label><span>'+escapeHtml(person.avatarName || 'Файл не выбран')+'</span></div>'+(person.avatar?'<button type="button" data-se-action="remove-speaker-avatar" data-se-speaker-id="'+id+'">Убрать аватар</button>':'')+' <button type="button" data-se-action="remove-speaker" data-se-speaker-id="'+id+'">Удалить спикера</button></div>';}).join('');
+        html+='<button type="button" data-se-action="add-speaker" '+((doc.coverExtraSpeakers || []).length>=5?'disabled':'')+'>+ Добавить спикера</button><p class="se-hint">До шести спикеров на титульном слайде.</p>';
+      }
       return html;
     }
     const found=find(selected);if(!found)return '';
@@ -2848,7 +2862,7 @@ export function createSlideEditor() {
       return section?'details[data-se-section-key="'+CSS.escape(section.dataset.seSectionKey)+'"] > summary':'';
     }
     const names=['data-se-action','data-se-layout','data-se-select','data-se-slide','data-se-doc','data-se-field','data-se-badge',
-      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-column-align','data-se-layout-select','data-se-column-ratio','data-se-image','data-se-cover-avatar','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation','data-se-cover-position-number','data-se-cover-position-range','data-se-cover-position-preset'];
+      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-column-align','data-se-layout-select','data-se-column-ratio','data-se-image','data-se-cover-avatar','data-se-speaker','data-se-speaker-id','data-se-speaker-avatar','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation','data-se-cover-position-number','data-se-cover-position-range','data-se-cover-position-preset'];
     const attrs=names.filter(name=>element.hasAttribute(name));if(!attrs.length)return '';
     let result=element.tagName.toLowerCase();
     for(const name of attrs)result+='['+name+'="'+CSS.escape(element.getAttribute(name))+'"]';
@@ -3005,7 +3019,8 @@ export function createSlideEditor() {
   }
   function applyInput(target) {
     const item=find(selected)?.item;
-    if(target.dataset.seDoc) {
+    if(target.dataset.seSpeaker) {const person=(doc.coverExtraSpeakers || []).find(p=>p.id===target.dataset.seSpeakerId);if(!person || !['name','description'].includes(target.dataset.seSpeaker))return false;person[target.dataset.seSpeaker]=target.value;
+    } else if(target.dataset.seDoc) {
       const key=target.dataset.seDoc;
       if((key==='section' || key==='subsystem') && doc.subsystem===undefined){const parts=sectionParts(doc);doc.section=parts.section;doc.subsystem=parts.subsystem;}
       if(key==='sectionWeight' && doc.subsystemWeight===undefined)doc.subsystemWeight=doc.sectionWeight===undefined?400:weight(doc.sectionWeight);
@@ -3079,6 +3094,7 @@ export function createSlideEditor() {
     if(target.matches('[data-se-layout-select]')){changeLayout(target.value);if(target.isConnected)target.value=doc.layout==='2-asym'?'2':doc.layout;return;}
     if(target.matches('[data-se-image]')){readImage(target);return;}
     if(target.matches('[data-se-cover-avatar]')){readCoverAvatar(target);return;}
+    if(target.matches('[data-se-speaker-avatar]')){readSpeakerAvatar(target);return;}
     if(target.matches('[data-se-import]')){readBackup(target);return;}
     if(target.matches('[data-se-add-type]')){addType=target.value;return;}
     if(target.matches('[data-se-add-column]')){addColumn=Number(target.value);return;}
@@ -3364,6 +3380,9 @@ export function createSlideEditor() {
       if(next>=0 && next<found.list.length){[found.list[found.index],found.list[next]]=[found.list[next],found.list[found.index]];save();render();}return;
     }
     if(action==='delete' && found){pendingConfirm={kind:'delete',value:found.item.id,text:found.item.type==='group'?'Удалить группу «'+found.item.title+'» вместе со всеми вложенными элементами?':'Удалить элемент «'+found.item.title+'»?'};render();return;}
+    if(action==='add-speaker' && doc.template==='cover'){doc.coverExtraSpeakers ||= [];if(doc.coverExtraSpeakers.length<5){doc.coverExtraSpeakers.push({id:uid(),name:'',description:'',avatar:'',avatarName:''});save();render();}return;}
+    if(action==='remove-speaker' && doc.template==='cover'){const person=(doc.coverExtraSpeakers || []).find(p=>p.id===target.dataset.seSpeakerId);if(person){imageRequests.set(person,(imageRequests.get(person)||0)+1);doc.coverExtraSpeakers=doc.coverExtraSpeakers.filter(p=>p!==person);save();render();}return;}
+    if(action==='remove-speaker-avatar' && doc.template==='cover'){const person=(doc.coverExtraSpeakers || []).find(p=>p.id===target.dataset.seSpeakerId);if(person){imageRequests.set(person,(imageRequests.get(person)||0)+1);person.avatar='';person.avatarName='';save();render();}return;}
     if(action==='remove-cover-avatar' && doc.template==='cover'){imageRequests.set(doc,(imageRequests.get(doc)||0)+1);doc.coverAvatar='';doc.coverAvatarName='';save();render();return;}
     if(action==='remove-image' && found){imageRequests.set(found.item,(imageRequests.get(found.item)||0)+1);found.item.image='';found.item.imageName='';save();render();return;}
     if((action==='add-badge' || action==='add-badge-section') && found){found.item.badges ||= [];const current={...badge(),id:uid(),enabled:true,colorMode:'inherit'},ownerId=found.item.id;found.item.badges.push(current);activeBadgeId=current.id;sectionState.set(sectionKey(found.item,'badge'),true);save();render();requestAnimationFrame(()=>{if(selected!==ownerId || activeBadgeId!==current.id)return;const body=container?.querySelector('.se-inspector-body'),field=body?.querySelector('[data-se-badge-id="'+CSS.escape(current.id)+'"][data-se-badge="text"]');if(!body || !field)return;field.focus({preventScroll:true});const area=body.getBoundingClientRect(),box=field.getBoundingClientRect();if(box.top<area.top)body.scrollTop-=area.top-box.top;else if(box.bottom>area.bottom)body.scrollTop+=box.bottom-area.bottom+8;});return;}
@@ -3383,6 +3402,13 @@ export function createSlideEditor() {
     if((action==='table-add-item'||action==='table-add-section') && found?.item.tables){const table=found.item.tables.find(value=>value.id===target.dataset.seTableId);if(!table)return;const row=createTableRow(action==='table-add-item'?'item':'section');table.rows.push(row);activeTableRow=row.id;save();render();return;}
     if(action==='delete-table' && found?.item.tables){pendingConfirm={kind:'table-delete',itemId:found.item.id,tableId:target.dataset.seTableId,text:'Удалить таблицу со всеми её строками?'};render();return;}
     if(action==='pdf'){exportPdf();}
+  }
+  function readSpeakerAvatar(input) {
+    const file=input.files?.[0],documentValue=doc,person=(doc.coverExtraSpeakers || []).find(p=>p.id===input.dataset.seSpeakerAvatar),presentationId=activePresentationId,slideId=deck.activeId;if(!file || !person)return;
+    const token=(imageRequests.get(person)||0)+1;imageRequests.set(person,token);
+    const current=()=>imageRequests.get(person)===token && activePresentationId===presentationId && deck.activeId===slideId && doc===documentValue && (doc.coverExtraSpeakers || []).includes(person);
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1024*1024){setMessage('Выберите PNG, JPEG или WebP размером не больше 1 МБ.','error');input.value='';return;}
+    const reader=new FileReader();reader.onerror=()=>{if(current())setMessage('Не удалось прочитать изображение.','error');};reader.onload=()=>{if(!current())return;const url=String(reader.result),test=new Image();test.onerror=()=>{if(current())setMessage('Не удалось открыть это изображение.','error');};test.onload=()=>{if(!current())return;person.avatar=url;person.avatarName=file.name;images.set(url,{img:test,ready:true,failed:false,promise:Promise.resolve(true)});setMessage('Аватар добавлен локально');save();render();};test.src=url;};reader.readAsDataURL(file);
   }
   function readCoverAvatar(input) {
     const file=input.files?.[0],documentValue=doc,presentationId=activePresentationId,slideId=deck.activeId;if(!file || documentValue.template!=='cover')return;
@@ -3484,7 +3510,7 @@ export function createSlideEditor() {
       const snapshot=JSON.parse(JSON.stringify(deck));await fontsReady;
       const urls=new Set();
       function collect(list){for(const item of list){if(item.image)urls.add(item.image);if(item.type==='group')collect(item.children || []);}}
-      for(const slide of snapshot.slides){if(slide.document.coverAvatar)urls.add(slide.document.coverAvatar);slide.document.columns.forEach(collect);}
+      for(const slide of snapshot.slides){if(slide.document.coverAvatar)urls.add(slide.document.coverAvatar);for(const person of slide.document.coverExtraSpeakers || [])if(person.avatar)urls.add(person.avatar);slide.document.columns.forEach(collect);}
       await Promise.all([...urls].map(async url=>{
         const entry=loadedImage(url);await entry?.promise;
         if(entry?.ready && entry.img.decode)try{await entry.img.decode();}catch(error){entry.failed=true;entry.ready=false;}
