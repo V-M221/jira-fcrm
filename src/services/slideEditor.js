@@ -1312,14 +1312,14 @@ export function createSlideEditor() {
       const href=checkedUrl(item.url,issues,id,true);
       const textOnly=textOnlyLink(item),compact=!textOnly && item.variant==='compact',neutral=item.appearance==='neutral';
       if(textOnly){
-        const backdrop=hex(opts.ownerBackground,palette.surface),size=12,lineHeight=16,unitOps=[],parts=[];
+        const backdrop=hex(opts.ownerBackground,palette.surface),size=11,lineHeight=20,unitOps=[],parts=[];
         const addPart=(value,weight,ink,underlined)=>{if(!value)return;setFont(ctx,weight,size);const natural=Math.ceil(ctx.measureText(value).width);const lines=wrap(ctx,value,maxWidth,weight,issues,id,'Текст ссылки',size);parts.push({lines,weight,ink,underlined,w:Math.min(maxWidth,natural)});};
         addPart(hasTitle?title:type,item.labelWeight,readableAutomaticInk(neutral?palette.text:palette.accent,backdrop),true);
         const statusInk=(item.statusColorMode || 'neutral')==='neutral'?palette.muted:hex(item.statusColorMode==='explicit'?item.statusColor:item.resolvedStatusColor,palette.accent);
         addPart(shownStatus,item.statusWeight,readableAutomaticInk(statusInk,backdrop),false);
         let x=0,y=0,maxX=0;
         for(const part of parts){if(x && (part.lines.length>1 || x+4+part.w>maxWidth)){y+=lineHeight;x=0;}else if(x)x+=4;
-          part.lines.forEach((value,i)=>{const top=glyphTop(ctx,value,part.weight,size,y+i*lineHeight+lineHeight/2);addText(unitOps,value,x,top,part.weight,part.ink,size);if(part.underlined){setFont(ctx,part.weight,size);addUnderline(unitOps,x,y+i*lineHeight+15,Math.min(part.w,ctx.measureText(value).width),part.ink);}});
+          part.lines.forEach((value,i)=>{const top=glyphTop(ctx,value,part.weight,size,y+i*lineHeight+lineHeight/2);addText(unitOps,value,x,top,part.weight,part.ink,size);if(part.underlined){setFont(ctx,part.weight,size);addUnderline(unitOps,x,y+i*lineHeight+17,Math.min(part.w,ctx.measureText(value).width),part.ink);}});
           maxX=Math.max(maxX,x+part.w);if(part.lines.length>1){y+=(part.lines.length-1)*lineHeight;x=part.w;}else x+=part.w;
         }
         const accessible=type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:'');
@@ -1335,35 +1335,35 @@ export function createSlideEditor() {
         return {id,type,title,href,accessible:type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:''),compact:true,textOnly:false,w:width,h:height,ops:unitOps};
       }
       const backdrop=compact || textOnly?hex(opts.ownerBackground,palette.surface):palette.surface;
-      const outer=textOnly || compact?0:8,innerMax=Math.max(1,maxWidth-outer*2),gap=5;
+      const outer=0,innerMax=Math.max(1,maxWidth-outer*2),gap=5,linkSize=11,linkLineHeight=14;
       const inside=!textOnly && item.type==='jira' && item.jiraTitle==='inside' && hasTitle;
       const typeText=textOnly?'':inside?title:type,externalTitle=textOnly?(hasTitle?title:type):(inside || !hasTitle?'':title);
-      const typeWeight=inside?item.labelWeight:700,icon=!textOnly && item.type==='jira' && (compact || inside),iconPart=icon?20:0;
-      const typePadX=8,typeNatural=typeText?Math.ceil(textNaturalWidth(ctx,typeText,typeWeight))+typePadX*2+iconPart:0;
+      const typeWeight=inside?item.labelWeight:700,icon=!textOnly && item.type==='jira' && (compact || inside),iconPart=icon?16:0;
+      const typePadX=6,typeNatural=typeText?Math.ceil(textNaturalWidth(ctx,typeText,typeWeight,linkSize))+typePadX*2+iconPart:0;
       const protectedTitle=compact && !!opts.backgroundImage,titlePad=protectedTitle?5:0;
-      const titleNatural=externalTitle?Math.ceil(textNaturalWidth(ctx,externalTitle,item.labelWeight))+titlePad*2:0;
+      const titleNatural=externalTitle?Math.ceil(textNaturalWidth(ctx,externalTitle,item.labelWeight,linkSize))+titlePad*2:0;
       const statusMode=item.statusColorMode || 'neutral',statusPad=textOnly?0:7;
-      const statusNatural=shownStatus?Math.ceil(textNaturalWidth(ctx,shownStatus,item.statusWeight))+statusPad*2:0;
+      const statusNatural=shownStatus?Math.ceil(textNaturalWidth(ctx,shownStatus,item.statusWeight,linkSize))+statusPad*2:0;
       const natural=[typeNatural,titleNatural,statusNatural].filter(n=>n>0).reduce((sum,n,index)=>sum+n+(index?gap:0),0)+outer*2;
       const unitWidth=!compact && !textOnly && orientation==='vertical'?maxWidth:Math.min(maxWidth,Math.max(1,natural));
       const innerWidth=Math.max(1,unitWidth-outer*2),segments=[];
       if(typeText){
         const typeWidth=Math.min(innerWidth,Math.max(1,typeNatural)),textWidth=typeWidth-typePadX*2-iconPart;
         if(textWidth<1)addIssue(issues,'width','Не хватает места для типа ссылки',id);
-        const lines=wrap(ctx,typeText,Math.max(1,textWidth),typeWeight,issues,id,'Тип ссылки');
-        segments.push({kind:'type',w:typeWidth,h:Math.max(26,lines.length*LINE_HEIGHT+4),lines,weight:typeWeight,padX:typePadX,icon});
+        const lines=wrap(ctx,typeText,Math.max(1,textWidth),typeWeight,issues,id,'Тип ссылки',linkSize);
+        segments.push({kind:'type',w:typeWidth,h:Math.max(20,lines.length*linkLineHeight+6),lines,weight:typeWeight,padX:typePadX,icon});
       }
       if(externalTitle){
         const titleWidth=Math.min(innerWidth,Math.max(1,titleNatural));
         if(titleWidth-titlePad*2<1)addIssue(issues,'width','Не хватает места для названия ссылки',id);
-        const lines=wrap(ctx,externalTitle,Math.max(1,titleWidth-titlePad*2),item.labelWeight,issues,id,'Название ссылки');
-        segments.push({kind:'title',w:titleWidth,h:lines.length*LINE_HEIGHT+(protectedTitle?4:0),lines,weight:item.labelWeight,padX:titlePad,protectedTitle});
+        const lines=wrap(ctx,externalTitle,Math.max(1,titleWidth-titlePad*2),item.labelWeight,issues,id,'Название ссылки',linkSize);
+        segments.push({kind:'title',w:titleWidth,h:Math.max(20,lines.length*linkLineHeight+6),lines,weight:item.labelWeight,padX:titlePad,protectedTitle});
       }
       if(shownStatus){
         const statusWidth=Math.min(innerWidth,Math.max(1,statusNatural)),textWidth=statusWidth-statusPad*2;
         if(textWidth<1)addIssue(issues,'width','Не хватает места для статуса ссылки',id);
-        const lines=wrap(ctx,shownStatus,Math.max(1,textWidth),item.statusWeight,issues,id,'Статус ссылки');
-        segments.push({kind:'status',w:statusWidth,h:textOnly?lines.length*LINE_HEIGHT:Math.max(26,lines.length*LINE_HEIGHT+4),lines,weight:item.statusWeight,padX:statusPad});
+        const lines=wrap(ctx,shownStatus,Math.max(1,textWidth),item.statusWeight,issues,id,'Статус ссылки',linkSize);
+        segments.push({kind:'status',w:statusWidth,h:textOnly?lines.length*linkLineHeight:Math.max(20,lines.length*linkLineHeight+6),lines,weight:item.statusWeight,padX:statusPad});
       }
       const lines=[];let current=[],lineW=0,lineH=0;
       function flush(){if(current.length){lines.push({items:current,w:lineW,h:lineH});current=[];lineW=0;lineH=0;}}
@@ -1375,18 +1375,18 @@ export function createSlideEditor() {
       }
       flush();
       const contentHeight=lines.reduce((sum,line,index)=>sum+line.h+(index?gap:0),0);
-      const unitHeight=Math.max(textOnly?22:compact?30:40,contentHeight+(compact?4:textOnly?0:8)),unitOps=[];
-      if(!compact && !textOnly)addRect(unitOps,0,0,unitWidth,unitHeight,palette.surface,8,palette.border);
+      const unitHeight=Math.max(20,contentHeight),unitOps=[];
+      if(!compact && !textOnly)addRect(unitOps,0,0,unitWidth,unitHeight,palette.surface,5,palette.border);
       let yy=(unitHeight-contentHeight)/2;
       for(const line of lines){
         for(const segment of line.items){
           // Keep the first line aligned even when another segment wraps.
-          const xx=outer+segment.x,sy=yy,firstCentre=yy+(textOnly?LINE_HEIGHT/2:13);
+          const xx=outer+segment.x,sy=yy,firstCentre=yy+(line.h-segment.lines.length*linkLineHeight)/2+linkLineHeight/2;
           if(segment.kind==='type'){
             const fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff';
             addRect(unitOps,xx,sy,segment.w,segment.h,fill,5,neutral?ink:'');
-            if(segment.icon)addJiraIcon(unitOps,xx+segment.padX,firstCentre-8,16,ink);
-            segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX+(segment.icon?20:0),glyphTop(ctx,value,segment.weight,TEXT_SIZE,firstCentre+i*LINE_HEIGHT),segment.weight,ink));
+            if(segment.icon)addJiraIcon(unitOps,xx+segment.padX,firstCentre-6,12,ink);
+            segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX+(segment.icon?16:0),glyphTop(ctx,value,segment.weight,linkSize,firstCentre+i*linkLineHeight),segment.weight,ink,linkSize));
           } else if(segment.kind==='title'){
             const inheritedInk=textOnly && !neutral?palette.accent:palette.text;
             const manualThemeInk=neutral?opts.manualText:opts.manualAccent;
@@ -1395,8 +1395,8 @@ export function createSlideEditor() {
             else if(contrast(ink,backdrop)<4.5)addIssue(issues,'text-contrast','Цвет названия ссылки слабо различим на фоне острова',id,'warning');
             if(textOnly && opts.backgroundImage)addIssue(issues,'image-contrast','Проверьте читаемость текстовой ссылки на изображении',id,'warning');
             segment.lines.forEach((value,i)=>{
-              const top=glyphTop(ctx,value,segment.weight,TEXT_SIZE,firstCentre+i*LINE_HEIGHT);
-              addText(unitOps,value,xx+segment.padX,top,segment.weight,ink);
+              const top=glyphTop(ctx,value,segment.weight,linkSize,firstCentre+i*linkLineHeight);
+              addText(unitOps,value,xx+segment.padX,top,segment.weight,ink,linkSize);
               if(textOnly){setFont(ctx,segment.weight);addUnderline(unitOps,xx,Math.min(sy+(i+1)*LINE_HEIGHT-1,top+18),Math.min(segment.w,ctx.measureText(value).width),ink);}
             });
           } else {
@@ -1407,12 +1407,12 @@ export function createSlideEditor() {
               const manualStatusInk=statusMode==='explicit' || (statusMode==='neutral'?opts.manualText:opts.manualAccent);
               const ink=manualStatusInk?requestedInk:readableAutomaticInk(requestedInk,backdrop);
               if(contrast(ink,backdrop)<4.5)addIssue(issues,'status-contrast','Цвет статуса слабо различим на фоне ссылки',id,'warning');
-              segment.lines.forEach((value,i)=>addText(unitOps,value,xx,glyphTop(ctx,value,segment.weight,TEXT_SIZE,firstCentre+i*LINE_HEIGHT),segment.weight,ink));
+              segment.lines.forEach((value,i)=>addText(unitOps,value,xx,glyphTop(ctx,value,segment.weight,linkSize,firstCentre+i*linkLineHeight),segment.weight,ink,linkSize));
             } else {
               const fill=statusMode==='neutral'?neutralSurface(backdrop):hex(requested,palette.accent),ink=automaticInk(fill);
               if(statusMode!=='neutral' && contrast(fill,backdrop)<3)addIssue(issues,'status-contrast','Цвет статуса слабо различим на фоне ссылки',id,'warning');
               addRect(unitOps,xx,sy,segment.w,segment.h,fill,5,statusMode==='neutral'?ink:'');
-              segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX,glyphTop(ctx,value,segment.weight,TEXT_SIZE,firstCentre+i*LINE_HEIGHT),segment.weight,ink));
+              segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX,glyphTop(ctx,value,segment.weight,linkSize,firstCentre+i*linkLineHeight),segment.weight,ink,linkSize));
             }
           }
         }
@@ -1466,7 +1466,7 @@ export function createSlideEditor() {
         }
         // Visual rows and their exact hit areas share one layout. Large keyboard
         // targets are provided separately by the preview's link list.
-        const rowGap=5,edge=opts.badgeRow || units.every(unit=>unit.textOnly)?0:6;let y=edge,current=[],lineWidth=0,lineHeight=0;
+        const rowGap=5,edge=0;let y=edge,current=[],lineWidth=0,lineHeight=0;
         function flush(){
           if(!current.length)return;
           for(const cell of current){

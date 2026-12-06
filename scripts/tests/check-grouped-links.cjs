@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync('src/services/slideEditor.js','utf8');const start=src.indexOf('  function createLinkVisuals() {'),end=src.indexOf('  const linkVisuals=createLinkVisuals();',start);
-const context={URL,actualLinkType:x=>x.type,textOnlyLink:()=>false,taskStatusShape:x=>x.shape || 'dot'};vm.createContext(context);vm.runInContext(src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
+const context={URL,actualLinkType:x=>x.type,textOnlyLink:x=>x.variant==='text',taskStatusShape:x=>x.shape || 'dot'};vm.createContext(context);vm.runInContext(src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
 const ctx={save(){},restore(){},measureText(s){return {width:String(s).length*8,actualBoundingBoxAscent:10,actualBoundingBoxDescent:3}}};
 const items=[{id:'one',type:'jira',label:'One',url:'https://example.com/1',variant:'compact'},{id:'two',type:'figma',label:'Two',url:'https://example.com/2',variant:'compact'}];
 const horizontal=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'horizontal'}),vertical=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'vertical'}),narrow=context.visuals.measureLinks(ctx,items,100,{grouped:true,layout:'horizontal'});
@@ -9,3 +9,24 @@ assert.equal(horizontal.ops[0].stroke,undefined);assert.equal(vertical.ops[0].st
 const tasks=[{id:'a',label:'Новая задача',status:'В работе',shape:'badge',color:'#2559f6',showNumber:false,contentLayout:'horizontal',url:'https://example.com/a'},{id:'b',label:'Другая задача',status:'DONE',shape:'badge',color:'#aaff66',showNumber:false,contentLayout:'vertical',url:'https://example.com/b'}];
 for(const grouped of [false,true]){const layout=context.visuals.measureStatuses(ctx,tasks,500,{grouped});const boxes=layout.ops.filter(op=>op.kind==='rect' && ['#2559f6','#aaff66'].includes(op.fill));assert.equal(boxes.length,2);for(const box of boxes)assert.equal(box.h,20);const texts=layout.ops.filter(op=>op.kind==='text' && ['В работе','DONE'].includes(op.text));assert.equal(texts.length,2);for(const text of texts)assert.equal(text.size,11);assert.equal(layout.links.length,2);}
 console.log('PASS task badges: 20px high, 11px text, horizontal and vertical, individual and grouped');
+
+for(const variant of ['prominent','compact','text']){
+ const link={id:variant,type:'jira',label:'',url:'https://example.com',variant};
+ for(const badgeRow of [false,true]){
+  const layout=context.visuals.measureLinks(ctx,[link],400,{layout:'horizontal',badgeRow});
+  assert.equal(layout.rows[0].h,20,`${variant}: row height`);
+  assert.equal(layout.links[0].hit.h,20,`${variant}: clickable height`);
+  for(const op of layout.ops.filter(op=>op.kind==='text'))assert.equal(op.size,11,`${variant}: font size`);
+  if(variant!=='text')assert(layout.ops.some(op=>op.kind==='rect' && op.h===20),`${variant}: visible background`);
+ }
+}
+console.log('PASS links: 20px high, 11px text, all variants and placements');
+for(const variant of ['prominent','compact','text']){
+ const item={id:'full',type:'figma',label:'Макет',url:'https://example.com/design',status:'Готово',statusVisible:true,statusColorMode:'explicit',statusColor:'#008800',variant};
+ const full=context.visuals.measureLinks(ctx,[item],500,{layout:'horizontal'});
+ assert.equal(full.rows[0].h,20,`${variant}: label and status fit one line`);
+ assert.equal(full.links[0].url,'https://example.com/design');
+ const values=full.ops.filter(op=>op.kind==='text').map(op=>op.text);
+ assert(values.includes('Макет') && values.includes('Готово'),`${variant}: label and status retained`);
+}
+console.log('PASS links: labels, statuses and destinations retained');
