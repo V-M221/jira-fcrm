@@ -2870,15 +2870,18 @@ export function createSlideEditor() {
   }
   function jiraStatusColor(status) {
     const palette={'blue-gray':'#4A6785','medium-gray':'#707070','yellow':'#FFD351','green':'#14892C','blue':'#0052CC','red':'#DE350B'};
-    for(const value of [status?.statusColor,status?.statusCategory?.colorName]){const raw=String(value || '').toLowerCase();if(/^#[0-9a-f]{6}$/.test(raw))return raw;if(palette[raw])return palette[raw];}return '';
+    for(const value of [status?.statusColor,status?.statusCategory?.colorName]){const raw=String(value || '').trim().toLowerCase();if(/^#[0-9a-f]{6}$/.test(raw))return raw;if(palette[raw])return palette[raw];}
+    const category=status?.statusCategory,key=String(category?.key || '').trim().toLowerCase(),categoryColors={new:palette['blue-gray'],done:palette.green,indeterminate:palette.yellow,undefined:palette['medium-gray']};if(Object.hasOwn(categoryColors,key))return categoryColors[key];
+    const ids={'1':palette['medium-gray'],'2':palette['blue-gray'],'3':palette.green,'4':palette.yellow};return ids[String(category?.id || '')] || '';
   }
   function refreshJiraStatuses(manual=false) {
     const serial=++jiraSyncSerial,origin=window.location.origin,{keys,invalid,enabled}=collectJiraTasks(deck,origin);
     if(!enabled){jiraSyncLastProblem=0;if(manual)setMessage('Нет задач или ссылок с включённой синхронизацией статуса Jira.');return Promise.resolve();}
     setMessage('Обновляем статусы из Jira…');
-    const work=(async()=>{let cursor=0,failed=0,success=0,missingColor=0;const next=new Map();
+    const work=(async()=>{let cursor=0,failed=0,success=0,missingColor=0;const next=new Map(),statusDetails=new Map();
+      async function detailColor(status){const id=String(status?.id || '');if(!/^\d+$/.test(id))return '';if(!statusDetails.has(id))statusDetails.set(id,(async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{const response=await fetch('/rest/api/2/status/'+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});return response.ok?jiraStatusColor(await response.json()):'';}catch(error){return '';}finally{clearTimeout(timer);}})());return statusDetails.get(id);}
       async function worker(){while(cursor<keys.length){const key=keys[cursor++],controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
-        try{const response=await fetch('/rest/api/2/issue/'+encodeURIComponent(key)+'?fields=status',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json(),name=data?.fields?.status?.name;if(typeof name!=='string' || !name.trim())throw new Error('Статус отсутствует');const color=jiraStatusColor(data.fields.status);if(!color)missingColor++;next.set(key,{name:name.trim(),color});success++;}catch(error){failed++;}finally{clearTimeout(timer);}
+        try{const response=await fetch('/rest/api/2/issue/'+encodeURIComponent(key)+'?fields=status',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json(),name=data?.fields?.status?.name;if(typeof name!=='string' || !name.trim())throw new Error('Статус отсутствует');const color=jiraStatusColor(data.fields.status) || await detailColor(data.fields.status);if(!color)missingColor++;next.set(key,{name:name.trim(),color});success++;}catch(error){failed++;}finally{clearTimeout(timer);}
       }}
       await Promise.all(Array.from({length:Math.min(6,keys.length)},worker));
       if(serial!==jiraSyncSerial)return;
