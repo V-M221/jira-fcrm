@@ -1,0 +1,7 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const src=fs.readFileSync('src/services/slideEditor.js','utf8'),start=src.indexOf('  function jiraIssueKey('),end=src.indexOf('  function refreshJiraStatuses(',start);
+const context={URL,actualLinkType:link=>link.type};vm.createContext(context);vm.runInContext(src.slice(start,end),context);
+const origin='https://jit.o3.ru';assert.equal(context.jiraIssueKey(origin+'/browse/fcrm-123',origin),'FCRM-123');assert.equal(context.jiraIssueKey('https://other.example/browse/FCRM-123',origin),'');assert.equal(context.jiraIssueKey(origin+'/browse/FCRM-123/extra',origin),'');assert.equal(context.jiraIssueKey(origin+'/browse/../admin',origin),'');
+const link={id:'j',type:'jira',url:origin+'/browse/FCRM-123'},planner={id:'p',type:'planner',url:origin+'/browse/FCRM-888'};
+const deck={slides:[{document:{columns:[[{type:'group',links:[link,planner],children:[{type:'island',tasks:[{jiraSync:true,statusVisible:true,linkId:'j'},{jiraSync:true,linkId:'j'},{jiraSync:true,statusVisible:false,linkId:'j'},{jiraSync:true,linkId:'p'},{jiraSync:true,url:'https://other.example/browse/FCRM-999'}]}]}]]}}]};
+const out=context.collectJiraTasks(deck,origin);assert.deepEqual(Array.from(out.keys),['FCRM-123']);assert.equal(out.enabled,4);assert.equal(out.invalid,2);console.log('PASS Jira issue validation, deduplication, hidden statuses and origin restriction');

@@ -126,7 +126,8 @@ export function createSlideEditor() {
   const createTableRow = kind => kind === 'section'
     ? {id:uid(), kind:'section', text:'Новый раздел', weight:700}
     : {id:uid(), kind:'item', number:'', text:'Новый пункт', highlight:'', numberWeight:400, textWeight:400, highlightWeight:700,highlightColorMode:'inherit'};
-  const images = new Map(), mounted = new WeakSet(), imageRequests = new WeakMap();
+  const images = new Map(), mounted = new WeakSet(), imageRequests = new WeakMap(), jiraStatuses = new Map();
+  let jiraSyncPromise=null,jiraSyncSerial=0,jiraSyncLastProblem=0;
   let doc = newDoc(), firstSlide = {id:uid(),document:doc}, deck = {schema:3,activeId:firstSlide.id,slides:[firstSlide]};
   let selected = null, container = null, saved = false, corrupt = false, corruptRecoveryApproved = false, storageError = '', message = '', messageKind = 'info', preview = false, hits = [], linkRects = [], problems = [];
   let slideManagerOpen = false, layersHidden = false, inspectorTab = 'basic';
@@ -206,7 +207,7 @@ export function createSlideEditor() {
       const unique=value=>{if(!value || typeof value.id!=='string' || !value.id || entityIds.has(value.id))return false;entityIds.add(value.id);return true;};
       if(item.links!==undefined && (!Array.isArray(item.links) || !item.links.every(link=>unique(link) && ['jira','planner','figma'].includes(link.type) && (link.placement===undefined || ['content','top','bottom'].includes(link.placement)) && typeof link.label==='string' && typeof link.url==='string' && (link.status===undefined || typeof link.status==='string') && (link.variant===undefined || ['prominent','compact'].includes(link.variant)) && (link.appearance===undefined || ['color','neutral'].includes(link.appearance)) && (link.jiraTitle===undefined || ['outside','inside'].includes(link.jiraTitle)) && (link.statusVisible===undefined || typeof link.statusVisible==='boolean') && (link.statusColorMode===undefined || ['inherit','explicit','neutral'].includes(link.statusColorMode)) && (link.statusColor===undefined || /^#[0-9a-f]{6}$/i.test(link.statusColor)) && validWeight(link.labelWeight) && validWeight(link.statusWeight))))return false;
       const validEntityColor=value=>(value.color===undefined || typeof value.color==='string') && (value.colorMode===undefined || ['inherit','auto','explicit'].includes(value.colorMode));
-      if(item.tasks!==undefined && (!Array.isArray(item.tasks) || !item.tasks.every(task=>unique(task) && typeof task.label==='string' && typeof task.status==='string' && (task.url===undefined || typeof task.url==='string') && (task.linkId===undefined || typeof task.linkId==='string') && (task.showNumber===undefined || typeof task.showNumber==='boolean') && (task.contentLayout===undefined || ['vertical','horizontal'].includes(task.contentLayout)) && validEntityColor(task) && validWeight(task.labelWeight) && validWeight(task.statusWeight))))return false;
+      if(item.tasks!==undefined && (!Array.isArray(item.tasks) || !item.tasks.every(task=>unique(task) && typeof task.label==='string' && typeof task.status==='string' && (task.url===undefined || typeof task.url==='string') && (task.linkId===undefined || typeof task.linkId==='string') && (task.showNumber===undefined || typeof task.showNumber==='boolean') && (task.statusVisible===undefined || typeof task.statusVisible==='boolean') && (task.jiraSync===undefined || typeof task.jiraSync==='boolean') && (task.contentLayout===undefined || ['vertical','horizontal'].includes(task.contentLayout)) && validEntityColor(task) && validWeight(task.labelWeight) && validWeight(task.statusWeight))))return false;
       if(item.gantt!==undefined){const plan=item.gantt;if(!unique(plan) || typeof plan.start!=='string' || typeof plan.end!=='string' || (plan.title!==undefined && typeof plan.title!=='string') || !validWeight(plan.titleWeight) || !validWeight(plan.axisWeight) || !Array.isArray(plan.activities) || !plan.activities.every(a=>unique(a) && typeof a.label==='string' && typeof a.start==='string' && typeof a.end==='string' && validEntityColor(a) && validWeight(a.labelWeight)))return false;}
       if(item.calendar!==undefined){const calendar=item.calendar;if(!unique(calendar) || !['week','month','quarter','three-months'].includes(calendar.mode) || (calendar.title!==undefined && typeof calendar.title!=='string') || !Array.isArray(calendar.events) || !validWeight(calendar.titleWeight) || !validWeight(calendar.axisWeight) || !validWeight(calendar.legendWeight) || !calendar.events.every(e=>unique(e) && typeof e.label==='string' && typeof e.start==='string' && typeof e.end==='string' && validEntityColor(e) && validWeight(e.labelWeight) && validWeight(e.dateWeight)))return false;}
       if (item.type === 'group') return Array.isArray(item.children) && (item.innerColumns === undefined || [1,2,3].includes(Number(item.innerColumns))) && item.children.every(child => validItem(child,true,depth+1));
@@ -1523,8 +1524,8 @@ export function createSlideEditor() {
         const cards=tasks.map((value,index)=>{
           const item=value && typeof value==='object' ? value : {},id=validateId(item.id,index,ids,issues,'task');
           const title=String(item.label ?? ''),visibleTitle=title || 'Без названия';
-          const status=String(item.status ?? ''),hasStatus=!!status.trim(),visibleStatus=hasStatus?status:'Статус не задан';
-          const shape=taskStatusShape(item),badge=shape==='badge' && hasStatus,dot=shape==='dot';
+          const status=String(item.status ?? ''),statusShown=item.statusVisible!==false,hasStatus=!!status.trim(),visibleStatus=statusShown?(hasStatus?status:'Статус не задан'):'';
+          const shape=taskStatusShape(item),badge=statusShown && shape==='badge' && hasStatus,dot=statusShown && shape==='dot';
           const href=checkedUrl(item.url,issues,id,Boolean(item.linkId));
           const available=Math.max(1,cardW-PAD*2),sequence=String(index+1).padStart(2,'0'),showNumber=item.showNumber!==false;
           const horizontal=item.contentLayout==='horizontal',arrowReserve=href?22:0;
@@ -1534,18 +1535,18 @@ export function createSlideEditor() {
           const titleLines=wrap(ctx,visibleTitle,titleAvailable,item.labelWeight,issues,id,'Название задачи');
           let statusX=PAD,statusY=titleY+titleLines.length*LINE_HEIGHT+8,inline=false;
           const statusInset=badge?16:dot?14:0,statusFont=11,statusLineHeight=14;
-          let statusLines=wrap(ctx,visibleStatus,Math.max(1,available-statusInset-(horizontal?arrowReserve:0)),item.statusWeight,issues,id,'Статус задачи',statusFont);
-          if(horizontal && titleLines.length===1 && !/[\r\n]/.test(visibleStatus)){
+          let statusLines=statusShown?wrap(ctx,visibleStatus,Math.max(1,available-statusInset-(horizontal?arrowReserve:0)),item.statusWeight,issues,id,'Статус задачи',statusFont):[];
+          if(statusShown && horizontal && titleLines.length===1 && !/[\r\n]/.test(visibleStatus)){
             setFont(ctx,item.labelWeight);const titleWidth=ctx.measureText(titleLines[0]).width;
             setFont(ctx,item.statusWeight,statusFont);const statusWidth=ctx.measureText(visibleStatus).width;
             const inlineX=titleX+titleWidth+GAP;
             if(inlineX+statusInset+statusWidth<=cardW-PAD-arrowReserve){statusX=inlineX;statusY=titleY+(LINE_HEIGHT-20)/2;statusLines=[visibleStatus];inline=true;}
           }
-          const statusHeight=Math.max(20,statusLines.length*statusLineHeight+6);
-          const contentEnd=Math.max(titleY+titleLines.length*LINE_HEIGHT,statusY+statusHeight,showNumber?PAD+LINE_HEIGHT:0,href?PAD+16:0);
+          const statusHeight=statusShown?Math.max(20,statusLines.length*statusLineHeight+6):0;
+          const contentEnd=Math.max(titleY+titleLines.length*LINE_HEIGHT,statusShown?statusY+statusHeight:0,showNumber?PAD+LINE_HEIGHT:0,href?PAD+16:0);
           const h=Math.max(showNumber?62:46,contentEnd+PAD);
           const marker=hex(item.color,palette.accent);
-          if(item.color && !/^#[0-9a-f]{6}$/i.test(item.color))addIssue(issues,'status-color','Проверьте цвет статуса',id);
+          if(statusShown && item.color && !/^#[0-9a-f]{6}$/i.test(item.color))addIssue(issues,'status-color','Проверьте цвет статуса',id);
           if((badge || dot) && contrast(marker,palette.surface)<3)addIssue(issues,'status-contrast','Цвет отметки статуса слабо различим на фоне',id,'warning');
           return {id,title,visibleTitle,status,visibleStatus,href,titleLines,statusLines,sequence,showNumber,titleX,titleY,statusX,statusY,statusHeight,statusFont,statusLineHeight,contentEnd,h,marker,item,badge,dot,inline};
         });
@@ -1582,7 +1583,7 @@ export function createSlideEditor() {
               card.statusLines.forEach((line,i)=>addText(ops,line,x+card.statusX+inset,glyphTop(ctx,line,item.statusWeight,card.statusFont,statusCentre+i*card.statusLineHeight),item.statusWeight,palette.text,card.statusFont));
             }
             const box={entityId:card.id,x,y,w:cardW,h:rowHeight,label:card.title,status:card.status};result.rows.push(box);
-            if(card.href)result.links.push({x,y,w:cardW,h:rowHeight,url:card.href,label:'Задача · '+card.visibleTitle+' · '+card.visibleStatus+' · Открыть ссылку',entityId:card.id});
+            if(card.href)result.links.push({x,y,w:cardW,h:rowHeight,url:card.href,label:'Задача · '+card.visibleTitle+(card.visibleStatus?' · '+card.visibleStatus:'')+' · Открыть ссылку',entityId:card.id});
           });
           y+=rowHeight+(opts.grouped?0:GAP);
           if(opts.grouped && start+count<cards.length)addRect(ops,PAD,y-1,Math.max(1,w-PAD*2),1,palette.border);
@@ -2359,7 +2360,7 @@ export function createSlideEditor() {
       ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);const afterImage=inlineImage && item.body?splitLines(ctx,item.body,available):[];
       if(afterImage.some(line=>ctx.measureText(line).width>available+.05))issue(item.id,'Текст «'+(item.title || 'элемент')+'» не помещается по ширине');
       const table=measureTables(item,available,isChild,theme,background);
-      const links=linkVisuals.measureLinks(ctx,linkData.filter(link=>linkPosition(link)==='content'),available,{...linkOptions,grouped:item.linksGroup==='grouped'}),tasks=linkVisuals.measureStatuses(ctx,(item.tasks || []).map(task=>({...task,color:themes.resolveColor({explicit:task.color,mode:task.colorMode,theme,property:'accent',fallback:'#2559F6'}).color,...(task.linkId?{url:slideLinks.get(task.linkId)?.url || ''}:{})})),available,{...linkOptions,grouped:item.tasksGroup==='grouped'});
+      const links=linkVisuals.measureLinks(ctx,linkData.filter(link=>linkPosition(link)==='content'),available,{...linkOptions,grouped:item.linksGroup==='grouped'}),tasks=linkVisuals.measureStatuses(ctx,(item.tasks || []).map(task=>{const key=jiraTaskKey(task,slideLinks,window.location.origin),synced=key?jiraStatuses.get(key):null;return {...task,...(synced?{status:synced}:{}),color:themes.resolveColor({explicit:task.color,mode:task.colorMode,theme,property:'accent',fallback:'#2559F6'}).color,...(task.linkId?{url:slideLinks.get(task.linkId)?.url || ''}:{})};}),available,{...linkOptions,grouped:item.tasksGroup==='grouped'});
       for(const [kind,layout] of [['links',links],...badgeLinks.map(link=>['links',link.linkLayout]),['tasks',tasks]])for(const problem of layout.issues){if(problem.severity==='warning')warnings.push({id:item.id,label:problem.message});else if(!(opts.select && problem.code==='url' && document.activeElement?.dataset.seEntityField==='url' && document.activeElement?.dataset.seEntityId===problem.entityId))issue(item.id,problem.message+' «'+(item.title || 'элемент')+'»',problem.entityId || '',kind);}
       const planOptions={palette:{background,surface:background,text:bodyColor,muted:bodyColor,mutedText:bodyColor,faded:mutedInk(bodyColor,background),accents:theme.palette?.accent?[theme.palette.accent]:undefined}};
       const themedPlan=(plan,field)=>({...plan,[field]:(plan[field] || []).map(entry=>({...entry,color:themes.resolveColor({explicit:entry.color,mode:entry.colorMode,theme,property:'accent',fallback:'#2559F6'}).color}))});
@@ -2724,6 +2725,40 @@ export function createSlideEditor() {
     }).join('');
     return disclosure(item,'badge','Бейджи',badges.length+' · показано '+badges.filter(value=>value.enabled).length,'<button type="button" data-se-action="add-badge-section">+ Добавить бейдж</button>'+(html || '<p class="se-hint">Бейджей пока нет.</p>'));
   }
+  // Read only from this Jira origin; never send issue keys or credentials to a linked external host.
+  function jiraIssueKey(raw,origin) {
+    try {const url=new URL(String(raw || ''));if(url.origin!==origin || url.username || url.password || !['http:','https:'].includes(url.protocol))return '';
+      const match=url.pathname.match(/^\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?$/i);return match?match[1].toUpperCase():'';
+    } catch(error){return '';}
+  }
+  function jiraTaskKey(task,links,origin) {
+    if(!task || task.statusVisible===false || task.jiraSync!==true)return '';
+    const linked=task.linkId?links.get(task.linkId):null;
+    if(task.linkId && (!linked || actualLinkType(linked)!=='jira'))return '';
+    return jiraIssueKey(linked?linked.url:task.url,origin);
+  }
+  function collectJiraTasks(source,origin) {
+    const keys=new Set();let invalid=0,enabled=0;
+    for(const slide of source.slides){const links=new Map();function collectLinks(list){for(const node of list){for(const link of node.links || [])links.set(link.id,link);if(node.type==='group')collectLinks(node.children || []);}}slide.document.columns.forEach(collectLinks);
+      function collectTasks(list){for(const node of list){for(const task of node.tasks || [])if(task.jiraSync===true && task.statusVisible!==false){enabled++;const key=jiraTaskKey(task,links,origin);if(key)keys.add(key);else invalid++;}if(node.type==='group')collectTasks(node.children || []);}}slide.document.columns.forEach(collectTasks);
+    }return {keys:[...keys],invalid,enabled};
+  }
+  function refreshJiraStatuses(manual=false) {
+    const serial=++jiraSyncSerial,origin=window.location.origin,{keys,invalid,enabled}=collectJiraTasks(deck,origin);
+    if(!enabled){jiraSyncLastProblem=0;if(manual)setMessage('Нет задач с включённой синхронизацией статуса Jira.');return Promise.resolve();}
+    setMessage('Обновляем статусы задач из Jira…');
+    const work=(async()=>{let cursor=0,failed=0,success=0;const next=new Map();
+      async function worker(){while(cursor<keys.length){const key=keys[cursor++],controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+        try{const response=await fetch('/rest/api/2/issue/'+encodeURIComponent(key)+'?fields=status',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json(),name=data?.fields?.status?.name;if(typeof name!=='string' || !name.trim())throw new Error('Статус отсутствует');next.set(key,name.trim());success++;}catch(error){failed++;}finally{clearTimeout(timer);}
+      }}
+      await Promise.all(Array.from({length:Math.min(6,keys.length)},worker));
+      if(serial!==jiraSyncSerial)return;
+      jiraStatuses.clear();for(const [key,value] of next)jiraStatuses.set(key,value);
+      const problems=failed+invalid;jiraSyncLastProblem=problems;
+      setMessage(problems?'Статусы Jira обновлены: '+success+'. Не удалось получить: '+problems+'. Для них используется введённый статус.':'Статусы Jira обновлены: '+success+'.',problems?'error':'info');
+      if(container)render();
+    })();jiraSyncPromise=work;work.finally(()=>{if(jiraSyncPromise===work)jiraSyncPromise=null;});return work;
+  }
   function entityList(item,kind){return kind==='links' || kind==='tasks'?(item[kind] || []):kind==='activities'?(item.gantt?.activities || []):kind==='events'?(item.calendar?.events || []):[];}
   function allSlideLinks(){const result=[];function visit(list){for(const node of list){for(const link of node.links || [])result.push(link);if(node.type==='group')visit(node.children || []);}}doc.columns.forEach(visit);return result;}
   function entityFields(item,kind,entity){
@@ -2747,15 +2782,19 @@ export function createSlideEditor() {
       html+='<div class="se-option-group"><strong>Задача</strong>';
       html+=weightedField('Название задачи',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
       html+='<label>Расположение содержимого<select '+attr('contentLayout')+'><option value="vertical" '+((entity.contentLayout || 'vertical')==='vertical'?'selected':'')+'>Вертикально</option><option value="horizontal" '+(entity.contentLayout==='horizontal'?'selected':'')+'>Горизонтально</option></select></label><label class="se-check"><input type="checkbox" '+attr('showNumber')+' '+(entity.showNumber!==false?'checked':'')+'> Показывать номер этой задачи</label></div>';
-      html+='<div class="se-option-group"><strong>Статус</strong>';
+      html+='<div class="se-option-group"><strong>Статус</strong><label class="se-check"><input type="checkbox" '+attr('statusVisible')+' '+(entity.statusVisible!==false?'checked':'')+'> Показывать статус задачи</label>';
+      if(entity.statusVisible!==false){
       html+=weightedField('Статус задачи',attr('status'),entity.status,attr('statusWeight'),entity.statusWeight);
       const taskShape=taskStatusShape(entity),taskColorMode=entity.colorMode || (entity.color?'explicit':'inherit');
       html+='<label>Вид статуса<select '+attr('statusShape')+'><option value="dot" '+(taskShape==='dot'?'selected':'')+'>Точка</option><option value="badge" '+(taskShape==='badge'?'selected':'')+'>Бейдж</option></select></label><div class="se-color-row"><label>Цвет статуса<select '+attr('colorMode')+'><option value="inherit" '+(taskColorMode==='inherit'?'selected':'')+'>По теме</option><option value="explicit" '+(taskColorMode==='explicit'?'selected':'')+'>Свой цвет</option></select></label>';
       if(taskColorMode==='explicit')html+='<label>Готовый цвет<select '+attr('color')+'>'+colorOptions(validColor(entity.color,'#2559F6'))+'</select></label><label>Свой<input type="color" '+attr('color')+' value="'+validColor(entity.color,'#2559F6')+'" aria-label="Свой цвет статуса задачи"></label>';
-      html+='</div></div><div class="se-option-group"><strong>Ссылка задачи</strong><div class="se-link-row"><label>Связанная ссылка<select '+attr('linkId')+'><option value="">Свой адрес или без ссылки</option>'+allSlideLinks().map(link=>'<option value="'+escapeHtml(link.id)+'" '+(entity.linkId===link.id?'selected':'')+'>'+escapeHtml((actualLinkType(link)==='figma'?'Figma: ':actualLinkType(link)==='planner'?'Planner: ':'Jira: ')+(link.label || 'Без названия'))+'</option>').join('')+(entity.linkId && !allSlideLinks().some(link=>link.id===entity.linkId)?'<option value="'+escapeHtml(entity.linkId)+'" selected>Связь не найдена</option>':'')+'</select></label>';
+      html+='</div>';
+      }
+      html+='</div><div class="se-option-group"><strong>Ссылка задачи</strong><div class="se-link-row"><label>Связанная ссылка<select '+attr('linkId')+'><option value="">Свой адрес или без ссылки</option>'+allSlideLinks().map(link=>'<option value="'+escapeHtml(link.id)+'" '+(entity.linkId===link.id?'selected':'')+'>'+escapeHtml((actualLinkType(link)==='figma'?'Figma: ':actualLinkType(link)==='planner'?'Planner: ':'Jira: ')+(link.label || 'Без названия'))+'</option>').join('')+(entity.linkId && !allSlideLinks().some(link=>link.id===entity.linkId)?'<option value="'+escapeHtml(entity.linkId)+'" selected>Связь не найдена</option>':'')+'</select></label>';
       if(entity.linkId)html+='<button type="button" data-se-action="open-entity" data-se-entity-kind="tasks" data-se-entity-id="'+id+'" aria-label="Открыть ссылку задачи">Открыть</button>';
       html+='</div>';
       if(!entity.linkId)html+='<div class="se-link-row"><label>Свой адрес HTTP(S)<input '+attr('url')+' value="'+escapeHtml(entity.url || '')+'" placeholder="Необязательно"></label><button type="button" data-se-action="open-entity" data-se-entity-kind="tasks" data-se-entity-id="'+id+'" aria-label="Открыть ссылку задачи">Открыть</button></div>';
+      if(entity.statusVisible!==false)html+='<label class="se-check"><input type="checkbox" '+attr('jiraSync')+' '+(entity.jiraSync===true?'checked':'')+'> Синхронизировать статус с Jira</label><p class="se-hint">При предпросмотре статус читается из задачи Jira по ссылке текущего сайта. При ошибке используется введённый статус.</p>';
       html+='</div>';
     }else{
       html+=weightedField(kind==='events'?'Название события':'Название активности',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
@@ -3003,7 +3042,7 @@ export function createSlideEditor() {
       '<button type="button" class="se-layer '+(selected==='title'?'is-active':'')+'" data-se-select="title" aria-pressed="'+(selected==='title')+'">Основной заголовок</button>'+
       (doc.template==='cover'?['coverSubtitle','coverSpeakers','coverDate'].map(key=>'<button type="button" class="se-layer '+(selected===key?'is-active':'')+'" data-se-select="'+key+'" aria-pressed="'+(selected===key)+'">'+({coverSubtitle:'Подзаголовок',coverSpeakers:'Спикеры',coverDate:'Дата'})[key]+'</button>').join(''):tree())+'</div>'+
       '</aside>'+
-      '<main class="se-panel"><div class="se-toolbar-main" role="region" tabindex="0" aria-label="Настройки слайда и масштаб; при необходимости прокрутите по горизонтали">'+(preview?'':'<button type="button" data-se-action="toggle-layers" aria-pressed="'+(!layersHidden)+'">'+(layersHidden?'Показать слои':'Скрыть слои')+'</button>')+(preview?'<div class="se-toolbar-group"><button type="button" data-se-action="preview-previous" aria-label="Предыдущий слайд" '+(activeSlideIndex<=0?'disabled':'')+'>←</button><span aria-live="polite">Слайд '+(activeSlideIndex+1)+' из '+deck.slides.length+'</span><button type="button" data-se-action="preview-next" aria-label="Следующий слайд" '+(activeSlideIndex<0 || activeSlideIndex>=deck.slides.length-1?'disabled':'')+'>→</button></div>':(doc.template==='cover'?'<strong>Титульный слайд</strong>':'<div class="se-toolbar-group"><strong>Разметка</strong><select data-se-layout-select aria-label="Разметка слайда">'+layoutOptions+'</select>'+ratioSelector+'</div><div class="se-toolbar-group" role="group" aria-label="Размещение элементов в колонках">'+columnSelectors+'</div>'))+(preview?'':addControls)+(preview || !foundContext?'':'<button type="button" data-se-action="duplicate-item" aria-label="Дублировать выбранный элемент">Дублировать элемент</button>')+zoomControls+'</div>'+
+      '<main class="se-panel"><div class="se-toolbar-main" role="region" tabindex="0" aria-label="Настройки слайда и масштаб; при необходимости прокрутите по горизонтали">'+(preview?'':'<button type="button" data-se-action="toggle-layers" aria-pressed="'+(!layersHidden)+'">'+(layersHidden?'Показать слои':'Скрыть слои')+'</button>')+(preview?'<div class="se-toolbar-group"><button type="button" data-se-action="preview-previous" aria-label="Предыдущий слайд" '+(activeSlideIndex<=0?'disabled':'')+'>←</button><span aria-live="polite">Слайд '+(activeSlideIndex+1)+' из '+deck.slides.length+'</span><button type="button" data-se-action="preview-next" aria-label="Следующий слайд" '+(activeSlideIndex<0 || activeSlideIndex>=deck.slides.length-1?'disabled':'')+'>→</button><button type="button" data-se-action="refresh-jira-statuses">Обновить статусы Jira</button></div>':(doc.template==='cover'?'<strong>Титульный слайд</strong>':'<div class="se-toolbar-group"><strong>Разметка</strong><select data-se-layout-select aria-label="Разметка слайда">'+layoutOptions+'</select>'+ratioSelector+'</div><div class="se-toolbar-group" role="group" aria-label="Размещение элементов в колонках">'+columnSelectors+'</div>'))+(preview?'':addControls)+(preview || !foundContext?'':'<button type="button" data-se-action="duplicate-item" aria-label="Дублировать выбранный элемент">Дублировать элемент</button>')+zoomControls+'</div>'+
       '<div class="se-canvas-wrap"><canvas data-se-canvas tabindex="0" aria-label="Предпросмотр слайда. Элементы также доступны в списке слоёв"></canvas></div>'+
       '<div class="se-caption"><span>Нажмите на элемент или выберите его слева</span><span>16:9</span></div><p data-se-font-notice class="se-hint" hidden></p><p class="se-hint">PDF содержит изображение слайда; текст в нём нельзя выделить.</p></main>'+
       '<div class="se-separator" data-se-inspector-separator role="separator" tabindex="0" aria-label="Ширина панели свойств" aria-orientation="vertical"></div><aside class="se-panel se-side se-inspector" aria-label="Свойства выбранного элемента"><div class="se-inspector-body">'+inspector()+'</div></aside></div></section>';
@@ -3388,7 +3427,8 @@ export function createSlideEditor() {
     if(action==='toggle-layers'){layersHidden=!layersHidden;render();container.querySelector('[data-se-action="toggle-layers"]')?.focus();return;}
     if(action==='open-slide-manager'){slideManagerOpen=true;render();container.querySelector('[data-se-action="close-slide-manager"]')?.focus();return;}
     if(action==='close-slide-manager'){slideManagerOpen=false;render();container.querySelector('[data-se-action="open-slide-manager"]')?.focus();return;}
-    if(action==='preview'){preview=!preview;render();return;}
+    if(action==='preview'){preview=!preview;render();if(preview)refreshJiraStatuses();return;}
+    if(action==='refresh-jira-statuses'){refreshJiraStatuses(true);return;}
     if(action==='preview-previous' || action==='preview-next'){const index=deck.slides.findIndex(slide=>slide.id===deck.activeId),next=deck.slides[index+(action==='preview-next'?1:-1)];if(next)selectSlide(next.id,true);return;}
     if(action==='slide-add'){addSlide('content');return;}
     if(action==='slide-cover'){addSlide('cover');return;}
@@ -3544,6 +3584,7 @@ export function createSlideEditor() {
   async function exportPdf() {
     try {
       if(deck.slides.some(slide=>coverPositionDrafts.has(coverPositionDraftKey(slide.id)))){setMessage('PDF не создан. Исправьте положение заголовка на отмеченном слайде.','error');redraw();return;}
+      if(jiraSyncPromise)await jiraSyncPromise;else if(collectJiraTasks(deck,window.location.origin).enabled)await refreshJiraStatuses();
       const snapshot=JSON.parse(JSON.stringify(deck));await fontsReady;
       const urls=new Set();
       function collect(list){for(const item of list){if(item.image)urls.add(item.image);if(item.type==='group')collect(item.children || []);}}
@@ -3564,7 +3605,7 @@ export function createSlideEditor() {
         const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Не удалось создать изображение')),'image/jpeg',.96));
         pages.push({bytes:new Uint8Array(await blob.arrayBuffer()),width:canvas.width,height:canvas.height,links:result.links});
       }
-      saveFile(pdfFromImages(pages),'FCRM-презентация.pdf');setMessage('PDF подготовлен и передан браузеру для скачивания.');
+      saveFile(pdfFromImages(pages),'FCRM-презентация.pdf');setMessage('PDF подготовлен и передан браузеру для скачивания.'+(jiraSyncLastProblem?' Статус Jira не получен для '+jiraSyncLastProblem+' задач: использован введённый статус.':''),jiraSyncLastProblem?'error':'info');
     } catch(error) {setMessage('Не удалось создать PDF. Изменения остаются в редакторе; попробуйте ещё раз.','error');}
   }
   function revealHorizontalFocus(target) {

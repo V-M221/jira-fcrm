@@ -36,3 +36,8 @@ for(const shape of ['dot','badge']){
  const status=layout.ops.find(op=>op.kind==='text' && op.text==='В работе');assert.equal(status.size,11,`${shape}: consistent status font size`);
 }
 console.log('PASS task status font is consistent across dot and badge');
+for(const grouped of [false,true])for(const shape of ['dot','badge'])for(const contentLayout of ['vertical','horizontal']){
+ const task={id:'hidden',label:'Задача',status:'Секретный статус',statusVisible:false,shape,color:'#2559f6',showNumber:false,contentLayout,url:'https://example.com/hidden'};
+ const layout=context.visuals.measureStatuses(ctx,[task],500,{grouped});assert(!layout.ops.some(op=>op.kind==='text' && op.text.includes('Секретный')));assert(!layout.ops.some(op=>op.kind==='circle'));assert(!layout.ops.some(op=>op.kind==='rect' && op.fill==='#2559f6'));assert.equal(layout.links[0].url,'https://example.com/hidden');assert(!layout.links[0].label.includes('Секретный'));const visible=context.visuals.measureStatuses(ctx,[{...task,statusVisible:true}],500,{grouped});if(contentLayout==='vertical')assert(layout.height<visible.height,'hidden status leaves no vertical gap');
+}
+console.log('PASS hidden task status retains link and consumes no status row');

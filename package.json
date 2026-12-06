@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "build:extension": "node scripts/build-release-3.5.254.mjs",
+    "build:extension": "node scripts/build-release-3.5.255.mjs",
     "build:local": "node scripts/build-local.mjs",
     "build:all": "npm run build:extension && npm run build:local",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
