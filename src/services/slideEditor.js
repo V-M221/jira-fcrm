@@ -1461,7 +1461,7 @@ export function createSlideEditor() {
             }
             y+=rowH;if(rowIndex<rows.length-1)addRect(result.ops,inset,y-1,Math.max(1,w-inset*2),1,result.palette.border);
           }
-          result.ops.unshift({kind:'rect',x:0,y:0,w,h:y,fill:result.palette.surface,r:8,stroke:result.palette.border});result.height=y;
+          result.ops.unshift({kind:'rect',x:0,y:0,w,h:y,fill:result.palette.surface,r:8});result.height=y;
           return capHeight(result,opts);
         }
         // Visual rows and their exact hit areas share one layout. Large keyboard
