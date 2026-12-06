@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync('src/services/slideEditor.js','utf8');const start=src.indexOf('  function createLinkVisuals() {'),end=src.indexOf('  const linkVisuals=createLinkVisuals();',start);
-const context={URL,actualLinkType:x=>x.type,textOnlyLink:x=>x.variant==='text',taskStatusShape:x=>x.shape || 'dot'};vm.createContext(context);vm.runInContext(src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
+const context={URL,actualLinkType:x=>x.type,textOnlyLink:x=>x.variant==='text',taskStatusShape:x=>x.shape || 'dot'};vm.createContext(context);const helper=src.slice(src.indexOf('  function bindShortWords('),src.indexOf('  function splitLines('));vm.runInContext(helper+src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
 const ctx={save(){},restore(){},measureText(s){return {width:String(s).length*8,actualBoundingBoxAscent:10,actualBoundingBoxDescent:3}}};
 const items=[{id:'one',type:'jira',label:'One',url:'https://example.com/1',variant:'compact'},{id:'two',type:'figma',label:'Two',url:'https://example.com/2',variant:'compact'}];
 const horizontal=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'horizontal'}),vertical=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'vertical'}),narrow=context.visuals.measureLinks(ctx,items,100,{grouped:true,layout:'horizontal'});

@@ -120,8 +120,8 @@ export function createSlideEditor() {
   function newCalendar(){const today=localToday(),year=Number(today.slice(0,4)),month=Number(today.slice(5,7));return {id:uid(),title:'',titleWeight:700,axisWeight:400,legendWeight:400,mode:'month',year,month,quarter:Math.ceil(month/3),weekStart:today,events:[]};}
   function newGantt(){const today=localToday(),year=Number(today.slice(0,4)),month=Number(today.slice(5,7)),last=new Date(year,month,0).getDate();return {id:uid(),title:'График',titleWeight:700,axisWeight:400,start:today.slice(0,8)+'01',end:today.slice(0,8)+String(last).padStart(2,'0'),activities:[]};}
   const createItem = type => ({
-    id:uid(), type, title:({group:'Группа', accent:'Акцентная шапка', text:'Текстовый блок', image:'Изображение', island:'Новый остров',calendar:'Календарь'})[type] || 'Новая карточка',
-    body:'', color:'#AEFF65', colorMode:type==='accent'?'inherit':undefined, badges:[], tables:[],links:[],tasks:[], calendar:type==='calendar'?newCalendar():undefined,children:type === 'group' ? [] : undefined, innerColumns:1, image:'', imageName:''
+    id:uid(), type, title:({group:'Группа', accent:'Акцентная шапка', text:'Текстовый блок', image:'Изображение', island:'Новый остров',card:'Новый остров',calendar:'Календарь'})[type] || 'Новая карточка',
+    body:'', color:'#AEFF65', colorMode:type==='accent'?'inherit':undefined, backgroundColor:['card','island'].includes(type)?'#0C0E10':undefined, backgroundColorMode:['card','island'].includes(type)?'explicit':undefined, badges:[], tables:[],links:[],tasks:[], calendar:type==='calendar'?newCalendar():undefined,children:type === 'group' ? [] : undefined, innerColumns:1, image:'', imageName:''
   });
   const createTableRow = kind => kind === 'section'
     ? {id:uid(), kind:'section', text:'Новый раздел', weight:700}
@@ -791,13 +791,25 @@ export function createSlideEditor() {
     if (w <= 0 || h <= 0) return;
     r=Math.max(0,Math.min(r,w/2,h/2)); ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); ctx.fillStyle=fill; ctx.fill();
   }
+  // Binding is applied only during layout; saved text and JSON stay unchanged.
+  function bindShortWords(value) {
+    return String(value ?? '').replace(/(?<![\p{L}\p{N}_])(?:в|во|к|ко|с|со|у|о|об|обо|на|по|из|за|до|от|над|под|при|без|для|про|и|а|но|или|да|же|ли|бы|не)([ \t]+)(?=\S)/giu,match=>match.replace(/[ \t]+$/u,space=>'\u00a0'.repeat(space.length)));
+  }
+  function relaxBoundGroups(ctx,value,width) {
+    return bindShortWords(value).replace(/[^\s\u00a0]+(?:\u00a0+[^\s\u00a0]+)+/gu,group=>{
+      if(ctx.measureText(group).width<=width)return group;
+      const words=group.split(/\u00a0+/u),chunks=[];let current='';
+      for(let i=words.length-1;i>=0;i--){const candidate=current?words[i]+'\u00a0'+current:words[i];if(current && ctx.measureText(candidate).width>width){chunks.unshift(current);current=words[i];}else current=candidate;}
+      if(current)chunks.unshift(current);return chunks.join(' ');
+    });
+  }
   function splitLines(ctx,input,maxWidth) {
     maxWidth=Math.max(1,maxWidth);
     const paragraphs=String(input || '').replace(/\r/g,'').split('\n'), result=[];
     for (const paragraph of paragraphs) {
       if (!paragraph) { result.push(''); continue; }
       let line='';
-      for (const word of paragraph.split(/\s+/)) {
+      for (const word of relaxBoundGroups(ctx,paragraph,maxWidth).split(/[^\S\u00a0]+/u)) {
         if (!word) continue;
         const combined=line ? line+' '+word : word;
         if (ctx.measureText(combined).width <= maxWidth) { line=combined; continue; }
@@ -861,11 +873,11 @@ export function createSlideEditor() {
         if(!paragraph){out.push('');continue;}
         const start=out.length;
         let line='';
-        for(const token of paragraph.match(/\S+|\s+/gu)||[]) {
-          if(/^\s+$/u.test(token) && !line) continue;
+        for(const token of relaxBoundGroups(ctx,paragraph,max).match(/[^\s\u00a0]+(?:\u00a0[^\s\u00a0]+)*|[^\S\u00a0]+/gu)||[]) {
+          if(/^[^\S\u00a0]+$/u.test(token) && !line) continue;
           if(ctx.measureText(line+token).width<=max){line+=token;continue;}
           if(line){out.push(line.trimEnd());line='';}
-          if(/^\s+$/u.test(token))continue;
+          if(/^[^\S\u00a0]+$/u.test(token))continue;
           let chunk='';
           for(const ch of token){if(chunk && ctx.measureText(chunk+ch).width>max){out.push(chunk);chunk=ch;}else chunk+=ch;}
           line=chunk;
@@ -890,7 +902,7 @@ export function createSlideEditor() {
         }
         return parts;
       };
-      const whitespace=part=>/^\s+$/u.test(part);
+      const whitespace=part=>part!=='\u00a0' && /^\s+$/u.test(part);
       function fit(parts,start,width) {
         let current='',end=start,lastSpace=-1;
         while(end<parts.length) {
@@ -907,6 +919,7 @@ export function createSlideEditor() {
           const text=parts.slice(start,lastSpace).join('').trimEnd();
           if(text)return {text,next:lastSpace+1,tooWide:false};
         }
+        if(end<parts.length){const bound=parts.findIndex((part,index)=>index>start && index<end && part==='\u00a0');if(bound>start)return {text:parts.slice(start,bound).join(''),next:bound+1,tooWide:false};}
         return {text:current.trimEnd(),next:end,tooWide:false};
       }
       function availableAt(y,text) {
@@ -920,7 +933,7 @@ export function createSlideEditor() {
         return Math.max(1,width);
       }
       for(const paragraph of label(input).replace(/\r/g,'').split('\n')) {
-        const parts=graphemes(paragraph);let index=0,produced=false;
+        const parts=graphemes(bindShortWords(paragraph));let index=0,produced=false;
         while(index<parts.length) {
           while(index<parts.length && whitespace(parts[index]))index++;
           if(index>=parts.length)break;
@@ -1228,10 +1241,10 @@ export function createSlideEditor() {
       for (const paragraph of String(value ?? '').replace(/\r/g,'').split('\n')) {
         if (!paragraph) { lines.push('');continue; }
         const before=lines.length;
-        const tokens=paragraph.match(/\S+|\s+/gu) || [];let line='';
+        const tokens=relaxBoundGroups(ctx,paragraph,available).match(/[^\s\u00a0]+(?:\u00a0[^\s\u00a0]+)*|[^\S\u00a0]+/gu) || [];let line='';
         function push(){ lines.push(line.trimEnd()); line=''; }
         for (const token of tokens) {
-          const spaces=/^\s+$/u.test(token);
+          const spaces=/^[^\S\u00a0]+$/u.test(token);
           if (spaces && !line) continue;
           if (ctx.measureText(line+token).width <= available) { line+=token;continue; }
           if (line) push();
@@ -1813,12 +1826,12 @@ export function createSlideEditor() {
       for (const paragraph of String(value ?? '').replace(/\r/g,'').split('\n')) {
         if (!paragraph) { lines.push('');continue; }
         let line='';
-        const tokens=paragraph.match(/\S+|\s+/gu)||[];
+        const tokens=relaxBoundGroups(ctx,paragraph,safe).match(/[^\s\u00a0]+(?:\u00a0[^\s\u00a0]+)*|[^\S\u00a0]+/gu)||[];
         for (const token of tokens) {
-          if (/^\s+$/u.test(token) && !line) continue;
+          if (/^[^\S\u00a0]+$/u.test(token) && !line) continue;
           if (ctx.measureText(line+token).width<=safe) { line+=token;continue; }
           if (line) { lines.push(line.trimEnd());line=''; }
-          if (/^\s+$/u.test(token)) continue;
+          if (/^[^\S\u00a0]+$/u.test(token)) continue;
           let part='';
           for (const ch of token) {
             if (part && ctx.measureText(part+ch).width>safe) { lines.push(part);part=ch; }
@@ -2260,10 +2273,11 @@ export function createSlideEditor() {
         if (chunk) { lines[lines.length-1].push({text:chunk,x,weight:segment.weight,color:segment.color,defaultWeight:segment.defaultWeight});x+=ctx.measureText(chunk).width; }
       }
       for (const segment of segments) {
-        const tokens=String(segment.text || '').replace(/\r/g,'').match(/\n|[^\s]+|[^\S\n]+/gu) || [];
+        ctx.font=font(segment.weight,size,DISPLAY_FONT,segment.defaultWeight || 400);
+        const tokens=relaxBoundGroups(ctx,String(segment.text || '').replace(/\r/g,''),maxWidth).match(/\n|[^\s\u00a0]+(?:\u00a0[^\s\u00a0]+)*|[^\S\n\u00a0]+/gu) || [];
         for (const token of tokens) {
           if (token === '\n') {newline();continue;}
-          const space=/^[^\S\n]+$/u.test(token);
+          const space=/^[^\S\n\u00a0]+$/u.test(token);
           if (space && x===0) continue;
           ctx.font=font(segment.weight,size,DISPLAY_FONT,segment.defaultWeight || 400);
           if (x && x+ctx.measureText(token).width>maxWidth) {newline();if(space)continue;}
@@ -2625,8 +2639,8 @@ export function createSlideEditor() {
     }
     doc.columns.forEach(column=>visit(column,0,[]));
   }
-  const palette=['#AEFF65','#2559F6','#8E86F9','#FA0F55','#1D1F23','#FFCA56'];
-  const colorNames={'#AEFF65':'Зелёный','#2559F6':'Синий','#8E86F9':'Сиреневый','#FA0F55':'Розовый','#1D1F23':'Тёмный','#FFCA56':'Жёлтый'};
+  const palette=['#0C0E10','#AEFF65','#2559F6','#8E86F9','#FA0F55','#1D1F23','#FFCA56'];
+  const colorNames={'#0C0E10':'Чёрный','#AEFF65':'Зелёный','#2559F6':'Синий','#8E86F9':'Сиреневый','#FA0F55':'Розовый','#1D1F23':'Тёмный','#FFCA56':'Жёлтый'};
   function colorOptions(value,selectCurrent=true) {
     const current=validColor(value,'#AEFF65').toUpperCase();
     return (palette.includes(current)?'':'<option value="'+current+'" '+(selectCurrent?'selected':'')+'>Свой цвет '+current+'</option>')+
@@ -2829,10 +2843,14 @@ export function createSlideEditor() {
       html+='<label>Цвет заголовка<select data-se-field="titleColor"><option value="" '+(!item.titleColor?'selected':'')+'>По теме</option><option value="#FFFFFF" '+(item.titleColor && current==='#FFFFFF'?'selected':'')+'>Белый</option><option value="#AEFF65" '+(item.titleColor && current==='#AEFF65'?'selected':'')+'>Зелёный</option></select></label>';
     }
     html+=weightedField(isGroup?'Описание группы':'Описание','data-se-field="body"',item.body,'data-se-field="bodyWeight"',item.bodyWeight,true);
+    if(['island','card'].includes(item.type)){
+      const bgMode=item.backgroundColorMode || (item.backgroundColor?'explicit':'inherit'),bg=validColor(item.backgroundColor,'#0C0E10');
+      html+='<div class="se-color-row"><label>Цвет острова<select data-se-field="backgroundColorMode"><option value="inherit" '+(bgMode==='inherit'?'selected':'')+'>По теме</option><option value="explicit" '+(bgMode==='explicit'?'selected':'')+'>Свой цвет</option></select></label>'+(bgMode==='explicit'?'<label>Готовый цвет<select data-se-field="backgroundColor">'+colorOptions(bg)+'</select></label><label>Свой<input type="color" data-se-field="backgroundColor" aria-label="Свой цвет острова" value="'+bg+'"></label>':'')+'</div>';
+    }
     if(item.type==='accent') html+='<div class="se-color-row"><label>Цвет шапки<select data-se-field="colorMode"><option value="inherit" '+(item.colorMode==='inherit'?'selected':'')+'>По теме</option><option value="explicit" '+(item.colorMode!=='inherit'?'selected':'')+'>Свой цвет</option></select></label>'+(item.colorMode==='inherit'?'':'<label>Готовый цвет<select data-se-field="color">'+colorOptions(item.color)+'</select></label><label>Свой<input type="color" data-se-field="color" aria-label="Свой цвет шапки" value="'+validColor(item.color,'#AEFF65')+'"></label>')+'</div>';
     html+='<div class="se-section"><label>Цветовая тема<select data-se-field="themeMode"><option value="inherit" '+((item.themeMode || 'inherit')==='inherit'?'selected':'')+'>Наследовать</option><option value="auto" '+(item.themeMode==='auto'?'selected':'')+'>Авто / стандартная</option><option value="custom" '+(item.themeMode==='custom'?'selected':'')+'>Своя тема</option></select></label>'+(item.themeMode==='custom'?'<label>Выбранная тема<select data-se-field="themePalette">'+[['blue','Синяя'],['violet','Фиолетовая'],['green','Зелёная'],['graphite','Графитовая']].map(([value,label])=>'<option value="'+value+'" '+((item.themePalette || 'blue')===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label>':'')+'<p class="se-hint">Явные цвета элементов сохраняются при смене темы.</p></div>';
     if(isGroup) html+='<label>Положение названия<select data-se-field="titlePosition"><option value="inside" '+((item.titlePosition || 'inside')==='inside'?'selected':'')+'>Внутри группы</option><option value="top" '+(item.titlePosition==='top'?'selected':'')+'>Снаружи сверху</option><option value="bottom" '+(item.titlePosition==='bottom'?'selected':'')+'>Снаружи снизу</option></select></label><div class="se-section"><label>Колонки внутри группы<select data-se-field="innerColumns">'+[1,2,3].map(n=>'<option value="'+n+'" '+(Number(item.innerColumns || 1)===n?'selected':'')+'>'+n+' '+(n===1?'колонка':'колонки')+'</option>').join('')+'</select></label>'+
-      '<div class="se-actions"><button type="button" data-se-action="add-island">+ Остров</button><button type="button" data-se-action="add-accent-child">+ Цветная шапка</button><button type="button" data-se-action="add-group-child">+ Группа</button></div></div>';
+      '<div class="se-actions"><button type="button" data-se-action="add-island">+ Остров</button><button type="button" data-se-action="add-group-child">+ Группа</button></div></div>';
     html+='<div class="se-actions"><button type="button" data-se-action="up" '+(found.index===0?'disabled':'')+' aria-label="Переместить выше">↑ Выше</button><button type="button" data-se-action="down" '+(found.index===found.list.length-1?'disabled':'')+' aria-label="Переместить ниже">↓ Ниже</button></div>';
     if(!found.parent && doc.columns.length>1)html+='<label>Переместить в колонку<select data-se-move-column><option value="">Выберите колонку</option>'+doc.columns.map((_,i)=>'<option value="'+i+'" '+(i===found.column?'disabled':'')+'>Колонка '+(i+1)+'</option>').join('')+'</select></label>';
     html+='<button type="button" class="se-delete" data-se-action="delete">Удалить '+escapeHtml(isGroup?'группу':'элемент')+'</button>';
@@ -2910,7 +2928,7 @@ export function createSlideEditor() {
     const foreignRatio=doc.layout==='2' && hasForeignColumnRatio(doc);
     const ratioSelector=doc.columns.length===2?'<select data-se-column-ratio aria-label="Пропорции двух колонок" title="'+(foreignRatio?'Неизвестное импортированное значение сохранено; применяется 50% / 50%. Выберите пропорцию.':'Пропорции двух колонок')+'">'+(doc.layout==='2-asym'?'<option value="legacy" selected disabled>Прежняя: узкая / широкая</option>':'')+(foreignRatio?'<option value="foreign" selected disabled>50% / 50% · исходная</option>':'')+[['half','50% / 50%'],['third','1/3 + 2/3'],['quarter','1/4 + 3/4']].map(([value,label])=>'<option value="'+value+'" '+(doc.layout==='2' && !foreignRatio && effectiveColumnRatio(doc)===value?'selected':'')+'>'+label+'</option>').join('')+'</select>':'';
     const columnSelectors=doc.columns.map((_,i)=>'<select data-se-column-align="'+i+'" aria-label="Размещение в колонке '+(i+1)+'" title="Растянуть последний элемент до нижней границы слайда"><option value="flow" '+((doc.columnAlignments?.[i] || 'flow')==='flow'?'selected':'')+'>'+(i+1)+': Обычное</option><option value="bottom" '+(doc.columnAlignments?.[i]==='bottom'?'selected':'')+'>'+(i+1)+': Растянуть</option></select>').join('');
-    const addControls=doc.template==='cover'?'':'<div class="se-toolbar-group se-add-top"><strong>Добавить</strong><select data-se-add-type aria-label="Тип элемента">'+[['group','Группа'],['text','Текстовый блок'],['accent','Акцентная шапка'],['image','Изображение'],['calendar','Календарь']].map(([value,label])=>'<option value="'+value+'" '+(addType===value?'selected':'')+'>'+label+'</option>').join('')+'</select><select data-se-add-column aria-label="Колонка">'+doc.columns.map((_,i)=>'<option value="'+i+'" '+(addColumn===i?'selected':'')+'>Колонка '+(i+1)+'</option>').join('')+'</select><button type="button" data-se-action="add">+ Добавить</button></div>';
+    const addControls=doc.template==='cover'?'':'<div class="se-toolbar-group se-add-top"><strong>Добавить</strong><select data-se-add-type aria-label="Тип элемента">'+[['group','Группа'],['text','Текстовый блок'],['card','Остров'],['image','Изображение'],['calendar','Календарь']].map(([value,label])=>'<option value="'+value+'" '+(addType===value?'selected':'')+'>'+label+'</option>').join('')+'</select><select data-se-add-column aria-label="Колонка">'+doc.columns.map((_,i)=>'<option value="'+i+'" '+(addColumn===i?'selected':'')+'>Колонка '+(i+1)+'</option>').join('')+'</select><button type="button" data-se-action="add">+ Добавить</button></div>';
     const zoomControls='<div class="se-toolbar-group se-zoom-controls" aria-label="Масштаб слайда"><strong>Масштаб</strong><button type="button" data-se-action="zoom-out" aria-label="Уменьшить масштаб" '+(canvasZoom<=1?'disabled':'')+'>−</button><span aria-live="polite">'+Math.round(canvasZoom*100)+'%</span><button type="button" data-se-action="zoom-in" aria-label="Увеличить масштаб" '+(canvasZoom>=3?'disabled':'')+'>+</button><button type="button" data-se-action="zoom-fit">Вписать</button></div>';
     container.innerHTML='<style>'+
       '#ozon-structure-root > [data-slide-editor-root]{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}'+
@@ -3044,7 +3062,7 @@ export function createSlideEditor() {
       const label=container?.querySelector('[data-se-slide="'+deck.activeId+'"] strong');if(label && key==='title')label.textContent=doc.title || 'Без названия';
     } else if(target.dataset.seField && item) {
       const key=target.dataset.seField;item[key]=key.endsWith('Weight')||key==='innerColumns'||key==='imageShade'?Number(target.value):target.value;
-      if(key==='color')item.colorMode='explicit';if(key==='themeMode' && target.value==='custom' && !item.themePalette)item.themePalette='blue';
+      if(key==='color')item.colorMode='explicit';if(key==='backgroundColor')item.backgroundColorMode='explicit';if(key==='backgroundColorMode' && target.value==='explicit' && !item.backgroundColor)item.backgroundColor='#0C0E10';if(key==='themeMode' && target.value==='custom' && !item.themePalette)item.themePalette='blue';
       if(key==='linksLayout')sectionState.set(sectionKey(item,'links'),true);
       if(key==='title') {
         syncLayerNames();
@@ -3385,7 +3403,7 @@ export function createSlideEditor() {
     if(action==='slide-delete' && deck.slides.length>1){pendingConfirm={kind:'slide-delete',value:deck.activeId,text:'Удалить текущий слайд со всем содержимым?'};render();return;}
     if(action==='add') {
       const type=container.querySelector('[data-se-add-type]').value,col=Number(container.querySelector('[data-se-add-column]').value);
-      if(!['group','text','accent','image','calendar'].includes(type) || !doc.columns[col])return;
+      if(!['group','text','card','image','calendar'].includes(type) || !doc.columns[col])return;
       const item=createItem(type);doc.columns[col].push(item);selected=item.id;message='';save();render();return;
     }
     if(['add-island','add-accent-child','add-group-child'].includes(action) && found?.item.type==='group') {
