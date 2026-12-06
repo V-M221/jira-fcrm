@@ -129,6 +129,7 @@ export function createSlideEditor() {
   const images = new Map(), mounted = new WeakSet(), imageRequests = new WeakMap();
   let doc = newDoc(), firstSlide = {id:uid(),document:doc}, deck = {schema:3,activeId:firstSlide.id,slides:[firstSlide]};
   let selected = null, container = null, saved = false, corrupt = false, corruptRecoveryApproved = false, storageError = '', message = '', messageKind = 'info', preview = false, hits = [], linkRects = [], problems = [];
+  let slideManagerOpen = false;
   let initialNote = 'Новый слайд', pendingConfirm = null, activeTableRow = null, activeBadgeId = null, activeEntityId = null, fontsReady = Promise.resolve(), fontWarning = '', viewportBound = false, fitFrame = 0, canvasZoom = 1, addType = 'group', addColumn = 0, layoutObserver = null;
   let selectedEntityId=null,selectedEntityKind=null;
   let inspectorWidth=320,inspectorDrag=null,pointerFocusPending=false;
@@ -2362,6 +2363,11 @@ export function createSlideEditor() {
       if(header.bottomHeight)cursor+=(cursor>pad?8:0)+header.bottomHeight;
       return {pad,header,img,table,links,tasks,gantt,calendar,theme,background,bodyColor,backgroundImage,inlineImage,afterImage,h:Math.max(backgroundImage?150:isChild?55:82,cursor+pad)};
     }
+    function badgeHitRegions(item,header,x,y,height){
+      const entries=[[header.top,y+header.pad],[header.bottom,y+height-header.pad-header.bottomHeight]],out=[];
+      for(const [list,baseY] of entries)for(const entry of list)if(!entry.linkLayout)out.push({id:item.id,entityId:entry.id,entityKind:'badge',x:x+header.pad+entry.x,y:baseY+entry.y,w:entry.width,h:entry.height});
+      return out;
+    }
     function drawBlock(item,x,y,w,isChild=false,parentTheme=null,parentBackground='#0c0e10',targetHeight=null) {
       const data=measureBlock(item,w,isChild,parentTheme,parentBackground),pad=data.pad;
       // Text without a surface has no visible edge to extend. Keep its flow
@@ -2407,7 +2413,7 @@ export function createSlideEditor() {
         for(const row of rows || [])entityHits.push({id:item.id,entityId:row.id,entityKind:kind,x:x+pad+row.x,y:cy+row.y,w:row.w,h:row.h});
         cy+=layout.height;
       }
-      hit.push({id:item.id,x,y,w,h:data.h},...entityHits);return data.h;
+      hit.push({id:item.id,x,y,w,h:data.h},...entityHits,...badgeHitRegions(item,data.header,x,y,data.h));return data.h;
     }
     function measureGroup(item,w,depth=0,parentTheme=null,parentBackground='#0c0e10',alignLastRow=false) {
       const pad=12,available=Math.max(1,w-pad*2),position=['top','bottom'].includes(item.titlePosition)?item.titlePosition:'inside';
@@ -2446,7 +2452,7 @@ export function createSlideEditor() {
       group.backgroundHeight+=extra;group.h+=extra;
       if(group.outsideLines.length){ctx.font=font(item.titleWeight,18,DISPLAY_FONT,700);ctx.fillStyle=group.titleColor;const ty=group.position==='top'?y:y+group.top+group.backgroundHeight+6;group.outsideLines.forEach((line,i)=>ctx.fillText(line,x+pad,ty+i*23));}
       roundRect(ctx,x,bgY,w,group.backgroundHeight,14,group.background);
-      badgeLayout.draw(ctx,group.header,x,bgY,w,group.backgroundHeight);hit.push({id:item.id,x,y,w,h:group.h});
+      badgeLayout.draw(ctx,group.header,x,bgY,w,group.backgroundHeight);hit.push({id:item.id,x,y,w,h:group.h},...badgeHitRegions(item,group.header,x,bgY,group.backgroundHeight));
       let yy=bgY+pad+group.header.height;if(group.rows.length && group.header.height)yy+=8;
       group.rows.forEach((row,rowIndex)=>{
         const isLast=stretch && rowIndex===group.rows.length-1,rowHeight=row.height+(isLast?extra:0);
@@ -2837,14 +2843,9 @@ export function createSlideEditor() {
   }
   function slideList() {
     const activeIndex=deck.slides.findIndex(slide=>slide.id===deck.activeId);
-    const items=deck.slides.map((slide,index)=>'<button type="button" data-se-slide="'+escapeHtml(slide.id)+'" class="se-slide '+(slide.id===deck.activeId?'is-active':'')+'" aria-pressed="'+(slide.id===deck.activeId)+'">'+
-      '<span class="se-slide-number">'+(index+1)+'</span><span><strong>'+escapeHtml(slide.document.title || 'Без названия')+'</strong><small>'+(slide.document.template==='cover'?'Титульный':'Содержательный')+'</small></span></button>').join('');
-    return '<div class="se-deck">'+(presentations.length>1?'<label>Презентация<select data-se-presentation aria-label="Выбрать презентацию">'+presentations.map(item=>'<option value="'+escapeHtml(item.id)+'" '+(item.id===activePresentationId?'selected':'')+'>'+escapeHtml(item.name)+'</option>').join('')+'</select></label>':'')+'<h3>Слайды <span>'+deck.slides.length+'</span></h3><div class="se-deck-list">'+items+'</div>'+
-      '<div class="se-actions"><button type="button" data-se-action="slide-add">+ Слайд</button><button type="button" data-se-action="slide-cover">+ Титульный</button></div>'+
-      '<div class="se-actions"><button type="button" data-se-action="slide-up" aria-label="Слайд выше" '+(activeIndex<=0?'disabled':'')+'>↑</button>'+
-      '<button type="button" data-se-action="slide-down" aria-label="Слайд ниже" '+(activeIndex<0 || activeIndex===deck.slides.length-1?'disabled':'')+'>↓</button>'+
-      '<button type="button" data-se-action="slide-copy">Дублировать</button><button type="button" class="se-delete" data-se-action="slide-delete" '+(deck.slides.length===1?'disabled':'')+'>Удалить</button></div>'+
-      '<div class="se-actions se-backup-actions"><button type="button" data-se-action="export-backup" aria-label="Скачать копию всех презентаций">Скачать копию</button><button type="button" data-se-action="import-backup">Загрузить копию</button></div><p class="se-hint">Копия содержит все презентации.</p><input type="file" data-se-import accept="application/json,.json" hidden></div>';
+    const items=deck.slides.map((slide,index)=>'<button type="button" data-se-slide="'+escapeHtml(slide.id)+'" class="se-slide '+(slide.id===deck.activeId?'is-active':'')+'" aria-pressed="'+(slide.id===deck.activeId)+'" title="'+escapeHtml(slide.document.title || 'Без названия')+'"><span class="se-slide-number">'+(index+1)+'</span><span><strong>'+escapeHtml(slide.document.title || 'Без названия')+'</strong><small>'+(slide.document.template==='cover'?'Титульный':'Содержательный')+'</small></span></button>').join('');
+    const manager=slideManagerOpen && !pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal se-slide-manager" role="dialog" aria-modal="true" aria-labelledby="se-slide-manager-title"><h3 id="se-slide-manager-title">Управление слайдами</h3>'+(presentations.length>1?'<label>Презентация<select data-se-presentation aria-label="Выбрать презентацию">'+presentations.map(item=>'<option value="'+escapeHtml(item.id)+'" '+(item.id===activePresentationId?'selected':'')+'>'+escapeHtml(item.name)+'</option>').join('')+'</select></label>':'')+'<p class="se-hint">Текущий слайд: '+(activeIndex+1)+' из '+deck.slides.length+'</p><div class="se-actions"><button type="button" data-se-action="slide-add">+ Слайд</button><button type="button" data-se-action="slide-cover">+ Титульный</button><button type="button" data-se-action="slide-up" '+(activeIndex<=0?'disabled':'')+'>↑ Выше</button><button type="button" data-se-action="slide-down" '+(activeIndex<0 || activeIndex===deck.slides.length-1?'disabled':'')+'>↓ Ниже</button><button type="button" data-se-action="slide-copy">Дублировать</button><button type="button" class="se-delete" data-se-action="slide-delete" '+(deck.slides.length===1?'disabled':'')+'>Удалить</button></div><div class="se-actions se-backup-actions"><button type="button" data-se-action="export-backup">Скачать копию</button><button type="button" data-se-action="import-backup">Загрузить копию</button></div><p class="se-hint">Копия содержит все презентации.</p><input type="file" data-se-import accept="application/json,.json" hidden><div class="se-actions"><button type="button" data-se-action="close-slide-manager">Готово</button></div></div></div>':'';
+    return '<div class="se-deck"><strong>Слайды <span>'+deck.slides.length+'</span></strong><div class="se-deck-list" role="region" tabindex="0" aria-label="Слайды; прокрутите по горизонтали">'+items+'</div><button type="button" data-se-action="open-slide-manager">Управление слайдами</button></div>'+manager;
   }
   function focusSelector(element) {
     if(!element || !container?.contains(element))return '';
@@ -2886,7 +2887,7 @@ export function createSlideEditor() {
     const inspectorKey=deck.activeId+'|'+selected,selectionChanged=inspectorKey!==lastInspectorKey;
     const previousScroll=!selectionChanged?(container.querySelector('.se-inspector-body')?.scrollTop || 0):0;
     const leftScroll=container.querySelector('.se-left-scroll')?.scrollTop || 0;lastInspectorKey=inspectorKey;
-    const rootScrollTop=container.scrollTop,rootScrollLeft=container.scrollLeft;
+    const rootScrollTop=container.scrollTop,rootScrollLeft=container.scrollLeft,deckScroll=container.querySelector('.se-deck-list')?.scrollLeft || 0;
     const toolbarScroll=container.querySelector('.se-toolbar-main')?.scrollLeft || 0;
     const actionScroll=container.querySelector('.se-element-actions')?.scrollLeft || 0;
     const widthScroll=container.querySelector('.se-inspector-width')?.scrollLeft || 0;
@@ -2931,7 +2932,8 @@ export function createSlideEditor() {
       '#ozon-structure-root .se-actions{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}#ozon-structure-root .se-backup-actions{flex-wrap:nowrap}#ozon-structure-root .se-backup-actions button{flex:1 1 0;min-width:0;white-space:normal;font-size:11px}#ozon-structure-root .se-delete{color:var(--ozon-negative-text,#a52c31)!important}#ozon-structure-root .se-inspector-title{display:flex;justify-content:space-between;gap:8px}'+
       '#ozon-structure-root .se-element-actions,#ozon-structure-root .se-inspector-width{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:thin;scroll-padding-inline:5px;padding:3px 2px 6px;margin:6px -2px 0}#ozon-structure-root .se-element-actions>*,#ozon-structure-root .se-inspector-width>*{flex:0 0 auto}#ozon-structure-root .se-inspector-width>span{font-size:11px;font-weight:600;margin-right:auto}#ozon-structure-root .se-inspector-width button{padding:5px 7px;min-height:30px;min-width:24px}#ozon-structure-root .se-toolbar-main::-webkit-scrollbar,#ozon-structure-root .se-element-actions::-webkit-scrollbar,#ozon-structure-root .se-inspector-width::-webkit-scrollbar{height:7px}#ozon-structure-root .se-toolbar-main::-webkit-scrollbar-thumb,#ozon-structure-root .se-element-actions::-webkit-scrollbar-thumb,#ozon-structure-root .se-inspector-width::-webkit-scrollbar-thumb{background:var(--ozon-fcrm-muted,#97a6b6);border-radius:8px}'+
       '#ozon-structure-root .se-add{display:grid;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ozon-fcrm-border,#e1e7ef);flex:0 0 auto}#ozon-structure-root .se-add select{margin:0}#ozon-structure-root .se-section{border-top:1px solid var(--ozon-fcrm-border,#e1e7ef);margin-top:14px;padding-top:12px}#ozon-structure-root .se-disclosure>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none}#ozon-structure-root .se-disclosure>summary::before{content:"▸";color:var(--ozon-fcrm-muted,#697a8c)}#ozon-structure-root .se-disclosure[open]>summary::before{content:"▾"}#ozon-structure-root .se-disclosure>summary strong{flex:1}#ozon-structure-root .se-disclosure>summary span{color:var(--ozon-fcrm-muted,#697a8c);font-size:11px;text-align:right;overflow-wrap:anywhere}'+
-      '#ozon-structure-root .se-deck{border-bottom:1px solid var(--ozon-fcrm-border,#e1e7ef);margin-bottom:14px;padding-bottom:5px}#ozon-structure-root .se-deck h3 span{color:var(--ozon-fcrm-muted,#697a8c);font-weight:400}#ozon-structure-root .se-deck-list{max-height:200px;overflow:auto}#ozon-structure-root .se-app button.se-slide{width:100%;display:flex;align-items:flex-start;gap:9px;text-align:left;margin-bottom:4px}#ozon-structure-root .se-slide span{min-width:0}#ozon-structure-root .se-slide strong{display:block;overflow-wrap:anywhere}#ozon-structure-root .se-slide small{display:block;color:var(--ozon-fcrm-muted,#697a8c)}#ozon-structure-root .se-slide-number{font-weight:700;color:var(--ozon-fcrm-link,#005bff)}'+
+      '#ozon-structure-root .se-deck{display:flex;align-items:center;gap:8px;min-width:0;margin:0 0 8px}#ozon-structure-root .se-deck>strong{white-space:nowrap}#ozon-structure-root .se-deck-list{display:flex;flex:1;min-width:0;overflow-x:auto;gap:5px;scrollbar-width:thin;padding:2px}#ozon-structure-root .se-app button.se-slide{width:160px;min-width:160px;display:flex;align-items:center;gap:7px;text-align:left;padding:5px 8px}#ozon-structure-root .se-slide span{min-width:0}#ozon-structure-root .se-slide strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#ozon-structure-root .se-slide small{display:block;color:var(--ozon-fcrm-muted,#697a8c);font-size:10px}#ozon-structure-root .se-slide-number{font-weight:700;color:var(--ozon-fcrm-link,#005bff)}#ozon-structure-root .se-slide-manager{width:min(700px,100%);max-height:85vh;overflow:auto}#ozon-structure-root .se-preview .se-deck{display:none}'+
+      '@keyframes se-accordion-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}#ozon-structure-root .se-disclosure[open]>:not(summary),#ozon-structure-root .se-table-row[open]>:not(summary){animation:se-accordion-in .18s ease-out}#ozon-structure-root .se-disclosure,#ozon-structure-root .se-table-row{interpolate-size:allow-keywords}#ozon-structure-root .se-disclosure::details-content,#ozon-structure-root .se-table-row::details-content{block-size:0;overflow:hidden;transition:block-size .2s ease,content-visibility .2s allow-discrete}#ozon-structure-root .se-disclosure[open]::details-content,#ozon-structure-root .se-table-row[open]::details-content{block-size:auto}@media(prefers-reduced-motion:reduce){#ozon-structure-root .se-disclosure::details-content,#ozon-structure-root .se-table-row::details-content{transition:none}#ozon-structure-root .se-disclosure[open]>:not(summary),#ozon-structure-root .se-table-row[open]>:not(summary){animation:none}}'+
       '#ozon-structure-root .se-table-row{margin:8px 0;padding:8px;border:1px solid var(--ozon-fcrm-border,#d5deea);background:var(--ozon-fcrm-raised,#f8fafc);border-radius:8px}#ozon-structure-root .se-table-row summary{cursor:pointer;overflow-wrap:anywhere;font-weight:600}'+
       '#ozon-structure-root .se-alert{background:var(--ozon-negative-bg,#fff3ec);color:var(--ozon-negative-text,#9e3b18);padding:10px;border-radius:8px;margin:10px 0}#ozon-structure-root [data-se-overflow],#ozon-structure-root [data-se-export-errors],#ozon-structure-root [data-se-content-warnings]{max-height:100px;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin}#ozon-structure-root .se-error{color:var(--ozon-negative-text,#b0202b)!important}#ozon-structure-root .se-problem{display:inline!important;color:var(--ozon-negative-text,#9e242b)!important;margin:3px;padding:4px!important;white-space:normal}'+
       '#ozon-structure-root .se-message{background:var(--ozon-fcrm-accent-surface,#e8f0ff);color:var(--ozon-fcrm-text,#14233a);padding:10px;border-radius:8px;margin:10px 0}#ozon-structure-root .se-message.is-error{background:var(--ozon-negative-bg,#fff3ec);color:var(--ozon-negative-text,#9e3b18)}'+
@@ -2965,7 +2967,7 @@ export function createSlideEditor() {
         ' <button type="button" data-se-action="legacy-skip">Не переносить</button>')+'</div>':'')+
       '<div class="se-message '+(messageKind==='error'?'is-error':'')+'" data-se-message role="'+(messageKind==='error'?'alert':'status')+'" '+(message?'':'hidden')+'>'+escapeHtml(message)+'</div><div class="se-message" data-se-content-warnings role="status" tabindex="0" hidden></div><div class="se-alert" data-se-overflow role="alert" hidden></div>'+
       (exportErrors.length?'<div class="se-alert" data-se-export-errors role="alert"><strong>Проверьте слайды перед экспортом:</strong> '+exportErrors.map(error=>'<button type="button" data-se-error-slide="'+escapeHtml(error.slideId)+'" data-se-error-item="'+escapeHtml(error.id)+'" data-se-problem-entity="'+escapeHtml(error.entityId)+'" data-se-problem-kind="'+escapeHtml(error.kind)+'">Слайд '+error.index+': '+escapeHtml(error.title)+' — '+escapeHtml(error.label)+'</button>').join(' ')+'</div>':'')+
-      '<div class="se-columns"><aside class="se-panel se-side se-layers"><div class="se-left-scroll">'+slideList()+'<h3>Слои слайда</h3><button type="button" class="se-layer '+(selected==='section'?'is-active':'')+'" data-se-select="section" aria-pressed="'+(selected==='section')+'">Левый заголовок</button>'+
+      slideList()+'<div class="se-columns"><aside class="se-panel se-side se-layers"><div class="se-left-scroll"><h3>Слои слайда</h3><button type="button" class="se-layer '+(selected==='section'?'is-active':'')+'" data-se-select="section" aria-pressed="'+(selected==='section')+'">Левый заголовок</button>'+
       '<button type="button" class="se-layer '+(selected==='title'?'is-active':'')+'" data-se-select="title" aria-pressed="'+(selected==='title')+'">Основной заголовок</button>'+
       (doc.template==='cover'?['coverSubtitle','coverSpeakers','coverDate'].map(key=>'<button type="button" class="se-layer '+(selected===key?'is-active':'')+'" data-se-select="'+key+'" aria-pressed="'+(selected===key)+'">'+({coverSubtitle:'Подзаголовок',coverSpeakers:'Спикеры',coverDate:'Дата'})[key]+'</button>').join(''):tree())+'</div>'+
       (doc.template==='cover'?'':'<div class="se-add"><strong>Добавить элемент</strong><select data-se-add-type aria-label="Тип элемента">'+[['group','Группа'],['text','Текстовый блок'],['accent','Акцентная шапка'],['image','Изображение'],['calendar','Календарь']].map(([value,label])=>'<option value="'+value+'" '+(addType===value?'selected':'')+'>'+label+'</option>').join('')+'</select><select data-se-add-column aria-label="Колонка">'+doc.columns.map((_,i)=>'<option value="'+i+'" '+(addColumn===i?'selected':'')+'>Колонка '+(i+1)+'</option>').join('')+'</select><button type="button" data-se-action="add">+ Добавить</button></div>')+'</aside>'+
@@ -2973,7 +2975,7 @@ export function createSlideEditor() {
       '<div class="se-canvas-wrap"><canvas data-se-canvas tabindex="0" aria-label="Предпросмотр слайда. Элементы также доступны в списке слоёв"></canvas></div>'+
       '<div class="se-caption"><span>Нажмите на элемент или выберите его слева</span><span>16:9</span></div><p data-se-font-notice class="se-hint" hidden></p><p class="se-hint">PDF содержит изображение слайда; текст в нём нельзя выделить.</p></main>'+
       '<div class="se-separator" data-se-inspector-separator role="separator" tabindex="0" aria-label="Ширина панели свойств" aria-orientation="vertical"></div><aside class="se-panel se-side se-inspector"><div class="se-inspector-context" aria-live="polite"><h3>Свойства</h3><strong>'+escapeHtml(contextName)+'</strong>'+(contextDetail?'<small title="'+escapeHtml(contextDetail)+'">'+escapeHtml(contextDetail)+'</small>':'')+(foundContext?'<div class="se-element-actions" role="region" tabindex="0" aria-label="Действия выбранного элемента"><button type="button" data-se-action="add-badge">+ Добавить бейдж</button><button type="button" data-se-action="duplicate-item" aria-label="Дублировать выбранный элемент">Дублировать</button></div>':'')+'<div class="se-inspector-width" role="region" tabindex="0" aria-label="Ширина панели свойств"><span>Ширина панели</span><button type="button" data-se-action="inspector-narrow" aria-label="Уменьшить ширину панели свойств">−</button><button type="button" data-se-action="inspector-widen" aria-label="Увеличить ширину панели свойств">+</button><button type="button" data-se-action="inspector-reset" aria-label="Сбросить ширину панели свойств">Сброс</button></div></div><div class="se-inspector-body">'+inspector()+'</div></aside></div></section>';
-    container.scrollTop=rootScrollTop;container.scrollLeft=rootScrollLeft;
+    container.scrollTop=rootScrollTop;container.scrollLeft=rootScrollLeft;const deckStrip=container.querySelector('.se-deck-list');if(deckStrip)deckStrip.scrollLeft=deckScroll;
     const toolbar=container.querySelector('.se-toolbar-main'),actions=container.querySelector('.se-element-actions'),widthActions=container.querySelector('.se-inspector-width');
     if(toolbar)toolbar.scrollLeft=toolbarScroll;if(actions)actions.scrollLeft=actionScroll;if(widthActions)widthActions.scrollLeft=widthScroll;
     observeLayout();applyInspectorWidth();updateStatus();redraw();
@@ -3228,7 +3230,7 @@ export function createSlideEditor() {
     if(target.matches('[data-se-canvas]')) {
       const rect=target.getBoundingClientRect(),x=(event.clientX-rect.left)*WIDTH/rect.width,y=(event.clientY-rect.top)*HEIGHT/rect.height;
       const hit=[...hits].reverse().find(box=>x>=box.x && x<=box.x+box.w && y>=box.y && y<=box.y+box.h);
-      if(hit){selected=hit.id;selectedEntityId=hit.entityId || null;selectedEntityKind=hit.entityKind || null;if(hit.entityId){activeEntityId=hit.entityId;const owner=find(selected)?.item,section=hit.entityKind==='events'?'calendar':hit.entityKind==='activities'?'gantt':hit.entityKind;if(owner)sectionState.set(sectionKey(owner,section),true);}else activeEntityId=null;render();return;}
+      if(hit){selected=hit.id;selectedEntityId=hit.entityId || null;selectedEntityKind=hit.entityKind || null;if(hit.entityId){if(hit.entityKind==='badge')activeBadgeId=hit.entityId;else activeEntityId=hit.entityId;const owner=find(selected)?.item,section=hit.entityKind==='events'?'calendar':hit.entityKind==='activities'?'gantt':hit.entityKind;if(owner)sectionState.set(sectionKey(owner,section),true);}else activeEntityId=null;render();if(hit.entityKind==='badge')requestAnimationFrame(()=>{const body=container?.querySelector('.se-inspector-body'),node=body?.querySelector('[data-se-badge-item="'+CSS.escape(hit.entityId)+'"]');if(body && node){node.scrollIntoView({block:'nearest'});node.querySelector('summary')?.focus({preventScroll:true});}});return;}
     }
     const action=target.dataset.seAction,found=find(selected);
     if(target.dataset.seEntityAction && found?.item){
@@ -3351,6 +3353,8 @@ export function createSlideEditor() {
       const current=recoveryHasChanges()?' Текущие презентации и несохранённые правки останутся доступны отдельно.':'';
       pendingConfirm={kind:'new',text:'Начать новую презентацию?'+current+(corruptSource==='legacy'?' Старый черновик останется без изменений; при успешном сохранении будет создана запись текущих презентаций. При необходимости сначала скачайте исходный черновик.':' При успешном сохранении текущая повреждённая запись презентаций будет заменена. При необходимости сначала скачайте её исходное содержимое. Исходные записи 3.5.236, 3.5.237 и старый черновик не изменятся.')};render();return;
     }
+    if(action==='open-slide-manager'){slideManagerOpen=true;render();container.querySelector('[data-se-action="close-slide-manager"]')?.focus();return;}
+    if(action==='close-slide-manager'){slideManagerOpen=false;render();container.querySelector('[data-se-action="open-slide-manager"]')?.focus();return;}
     if(action==='preview'){preview=!preview;render();return;}
     if(action==='preview-previous' || action==='preview-next'){const index=deck.slides.findIndex(slide=>slide.id===deck.activeId),next=deck.slides[index+(action==='preview-next'?1:-1)];if(next)selectSlide(next.id,true);return;}
     if(action==='slide-add'){addSlide('content');return;}
@@ -3547,11 +3551,12 @@ export function createSlideEditor() {
       const current=Math.min(inspectorWidth,inspectorMaximum()),values={ArrowLeft:current+16,ArrowRight:current-16,Home:280,End:inspectorMaximum()};
       if(Object.hasOwn(values,event.key)){event.preventDefault();setInspectorWidth(values[event.key]);return;}
     }
-    if(!pendingConfirm)return;
-    const modal=container.querySelector('.se-modal');
+    if(!pendingConfirm && !slideManagerOpen)return;
+    const modal=container.querySelector(pendingConfirm?'.se-modal:not(.se-slide-manager)':'.se-slide-manager');
+    if(!pendingConfirm && slideManagerOpen && event.key==='Escape'){event.preventDefault();slideManagerOpen=false;render();container.querySelector('[data-se-action="open-slide-manager"]')?.focus();return;}
     if(event.key==='Escape'){event.preventDefault();pendingConfirm=null;render();return;}
     if(event.key==='Tab' && modal){
-      const buttons=[...modal.querySelectorAll('button:not(:disabled)')];
+      const buttons=[...modal.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled):not([hidden]):not([type=hidden]),[tabindex]:not([tabindex="-1"])')];
       if(buttons.length && (!modal.contains(document.activeElement) || (event.shiftKey && document.activeElement===buttons[0]) || (!event.shiftKey && document.activeElement===buttons[buttons.length-1]))){event.preventDefault();(event.shiftKey?buttons[buttons.length-1]:buttons[0]).focus();}
     }
   }
