@@ -1,0 +1,7 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const src=fs.readFileSync('src/services/slideEditor.js','utf8');const start=src.indexOf('  function createLinkVisuals() {'),end=src.indexOf('  const linkVisuals=createLinkVisuals();',start);
+const context={URL,actualLinkType:x=>x.type,textOnlyLink:()=>false,taskStatusShape:()=> 'dot'};vm.createContext(context);vm.runInContext(src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
+const ctx={save(){},restore(){},measureText(s){return {width:String(s).length*8,actualBoundingBoxAscent:10,actualBoundingBoxDescent:3}}};
+const items=[{id:'one',type:'jira',label:'One',url:'https://example.com/1',variant:'compact'},{id:'two',type:'figma',label:'Two',url:'https://example.com/2',variant:'compact'}];
+const horizontal=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'horizontal'}),vertical=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'vertical'}),narrow=context.visuals.measureLinks(ctx,items,100,{grouped:true,layout:'horizontal'});
+assert.equal(horizontal.rows.length,2);assert.equal(horizontal.rows[0].hit.y,horizontal.rows[1].hit.y);assert(horizontal.rows[0].hit.x+horizontal.rows[0].hit.w<=horizontal.rows[1].hit.x);assert(vertical.rows[0].hit.y<vertical.rows[1].hit.y);assert(narrow.rows[0].hit.y<narrow.rows[1].hit.y);assert.equal(horizontal.links[0].url,'https://example.com/1');assert.equal(horizontal.links[1].url,'https://example.com/2');console.log('PASS grouped links: horizontal, vertical, wrapping and independent URLs');

@@ -150,7 +150,8 @@ export function createSlideEditor() {
   function validDocument(value) {
     if (!value || typeof value !== 'object' || value.schema !== 1 || typeof value.title !== 'string' || typeof value.section !== 'string' ||
         (value.template !== undefined && !['content','cover'].includes(value.template)) ||
-        ['coverSubtitle','coverSpeakers','coverDate','subsystem'].some(key=>value[key]!==undefined && typeof value[key]!=='string') ||
+        ['coverSubtitle','coverSpeakers','coverDate','subsystem','coverAvatarName'].some(key=>value[key]!==undefined && typeof value[key]!=='string') ||
+        (value.coverAvatar!==undefined && (typeof value.coverAvatar!=='string' || (value.coverAvatar && !/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value.coverAvatar)))) ||
         !Object.hasOwn(layouts,value.layout) || !Array.isArray(value.columns) || value.columns.length !== layouts[value.layout].length) return false;
     // Unknown ratio values in older JSON copies must remain readable and be
     // preserved until the user explicitly chooses a supported ratio.
@@ -1324,6 +1325,15 @@ export function createSlideEditor() {
         const accessible=type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:'');
         return {id,type,title,href,accessible,compact:false,textOnly:true,w:Math.max(1,maxX),h:y+lineHeight,ops:unitOps};
       }
+      if(opts.badgeRow){
+        const backdrop=hex(opts.ownerBackground,palette.surface),fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff',size=11,pad=8,lineHeight=14;
+        const caption=(hasTitle?(item.type==='jira' && item.jiraTitle==='inside'?title:type+' · '+title):type)+(shownStatus?' · '+shownStatus:'');
+        const available=Math.max(1,maxWidth-pad*2);setFont(ctx,item.labelWeight,size);
+        const lines=wrap(ctx,caption,available,item.labelWeight,issues,id,'Ссылка',size),width=Math.min(maxWidth,Math.max(1,Math.ceil(Math.max(...lines.map(line=>ctx.measureText(line).width),0))+pad*2)),height=Math.max(20,lines.length*lineHeight+6),unitOps=[];
+        addRect(unitOps,0,0,width,height,fill,5);
+        lines.forEach((value,i)=>addText(unitOps,value,pad,glyphTop(ctx,value,item.labelWeight,size,(height-lines.length*lineHeight)/2+i*lineHeight+lineHeight/2),item.labelWeight,ink,size));
+        return {id,type,title,href,accessible:type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:''),compact:true,textOnly:false,w:width,h:height,ops:unitOps};
+      }
       const backdrop=compact || textOnly?hex(opts.ownerBackground,palette.surface):palette.surface;
       const outer=textOnly || compact?0:8,innerMax=Math.max(1,maxWidth-outer*2),gap=5;
       const inside=!textOnly && item.type==='jira' && item.jiraTitle==='inside' && hasTitle;
@@ -1428,15 +1438,28 @@ export function createSlideEditor() {
           units.push(measureLinkUnit(ctx,item,id,opts.grouped?Math.max(1,w-20):w,opts.grouped?'horizontal':orientation,result.palette,issues,opts));
         });
         if(opts.grouped && units.length){
-          let y=0;const inset=10;
+          const inset=10,gap=12,rows=[];let current=[],used=0;
           for(const [index,unit] of units.entries()){
-            const rowH=Math.max(28,unit.h+8),visualY=y+(rowH-unit.h)/2;
-            const bodyOps=unit.ops.filter((op,i)=>!(i===0 && op.kind==='rect' && !unit.compact && !unit.textOnly));
-            offsetOps(result.ops,bodyOps,inset,visualY);
-            const hit={x:0,y,w,h:rowH};
-            result.rows.push({entityId:unit.id,x:inset,y:visualY,w:unit.w,h:unit.h,type:unit.type,label:unit.title,hit});
-            if(unit.href)result.links.push({x:0,y,w,h:rowH,hit,url:unit.href,label:unit.accessible+' · ссылка '+(index+1)+' из '+units.length,entityId:unit.id});
-            y+=rowH;if(index<units.length-1)addRect(result.ops,inset,y-1,Math.max(1,w-inset*2),1,result.palette.border);
+            const required=current.length?gap:0;
+            if(current.length && (orientation==='vertical' || used+required+unit.w>w-inset*2+.01)){rows.push(current);current=[];used=0;}
+            if(current.length)used+=gap;
+            current.push({unit,index,x:inset+used});used+=unit.w;
+          }
+          if(current.length)rows.push(current);
+          let y=0;
+          for(const [rowIndex,row] of rows.entries()){
+            const rowH=Math.max(28,...row.map(cell=>cell.unit.h+8));
+            for(const [cellIndex,cell] of row.entries()){
+              const {unit,index,x}=cell,visualY=y+(rowH-unit.h)/2;
+              const bodyOps=unit.ops.filter((op,i)=>!(i===0 && op.kind==='rect' && !unit.compact && !unit.textOnly));
+              offsetOps(result.ops,bodyOps,x,visualY);
+              const left=orientation==='vertical'?0:Math.max(0,x-gap/2),right=orientation==='vertical'?w:Math.min(w,x+unit.w+gap/2);
+              const hit={x:left,y,w:right-left,h:rowH};
+              result.rows.push({entityId:unit.id,x,y:visualY,w:unit.w,h:unit.h,type:unit.type,label:unit.title,hit});
+              if(unit.href)result.links.push({...hit,hit,url:unit.href,label:unit.accessible+' · ссылка '+(index+1)+' из '+units.length,entityId:unit.id});
+              if(cellIndex<row.length-1)addRect(result.ops,x+unit.w+gap/2,y+5,1,Math.max(1,rowH-10),result.palette.border);
+            }
+            y+=rowH;if(rowIndex<rows.length-1)addRect(result.ops,inset,y-1,Math.max(1,w-inset*2),1,result.palette.border);
           }
           result.ops.unshift({kind:'rect',x:0,y:0,w,h:y,fill:result.palette.surface,r:8,stroke:result.palette.border});result.height=y;
           return capHeight(result,opts);
@@ -1549,7 +1572,7 @@ export function createSlideEditor() {
           y+=rowHeight+(opts.grouped?0:GAP);
           if(opts.grouped && start+count<cards.length)addRect(ops,PAD,y-1,Math.max(1,w-PAD*2),1,palette.border);
         }
-        if(opts.grouped && cards.length)ops.unshift({kind:'rect',x:0,y:0,w,h:y,fill:palette.surface,r:8,stroke:palette.border});
+        if(opts.grouped && cards.length)ops.unshift({kind:'rect',x:0,y:0,w,h:y,fill:palette.surface,r:8});
       } finally {ctx.restore();}
       result.height=cardsLength(tasks)?y-(opts.grouped?0:GAP):0;result.columns=count;return capHeight(result,opts);
     }
@@ -2169,7 +2192,7 @@ export function createSlideEditor() {
       const titleHeight=titleLines.length*74-4;
       const blockHeight=hasSubtitle?titleLines.length*74+20+(Math.min(subtitleLines.length,2)-1)*30+25:titleHeight;
       let lowerBound=HEIGHT-MARGIN;
-      if(hasSpeakers)lowerBound=Math.min(lowerBound,HEIGHT-190-GAP);
+      if(hasSpeakers || documentValue.coverAvatar)lowerBound=Math.min(lowerBound,HEIGHT-190-GAP);
       if(hasDate)lowerBound=Math.min(lowerBound,HEIGHT-55-GAP);
       const maxY=lowerBound-blockHeight;
       if(maxY<116)issue('title','Заголовок и подзаголовок не помещаются над нижними полями. Сократите текст или список спикеров.');
@@ -2187,9 +2210,14 @@ export function createSlideEditor() {
         ctx.fillStyle='#111315';subtitleLines.slice(0,2).forEach((line,i)=>ctx.fillText(line,MARGIN,yy+20+i*30));
         hit.push({id:'coverSubtitle',x:MARGIN,y:yy+14,w:WIDTH-MARGIN*2,h:65});
       }
-      ctx.font=font(documentValue.coverSpeakersWeight,22,DISPLAY_FONT);const speakers=splitLines(ctx,documentValue.coverSpeakers || '',570);
+      const avatar=documentValue.coverAvatar?loadedImage(documentValue.coverAvatar):null,avatarSize=88,avatarGap=18;
+      if(avatar?.failed)issue('coverSpeakers','Не удалось открыть аватар спикера. Загрузите изображение заново.');
+      if(avatar?.ready){const image=avatar.img,side=Math.min(image.width,image.height),sx=(image.width-side)/2,sy=(image.height-side)/2;ctx.save();ctx.beginPath();ctx.arc(MARGIN+avatarSize/2,HEIGHT-190+avatarSize/2,avatarSize/2,0,Math.PI*2);ctx.clip();ctx.drawImage(image,sx,sy,side,side,MARGIN,HEIGHT-190,avatarSize,avatarSize);ctx.restore();}
+      const speakerX=MARGIN+(documentValue.coverAvatar?avatarSize+avatarGap:0),speakerWidth=570-(speakerX-MARGIN);
+      ctx.font=font(documentValue.coverSpeakersWeight,22,DISPLAY_FONT);const speakers=splitLines(ctx,documentValue.coverSpeakers || '',speakerWidth);
       if(hasSpeakers && speakers.length>5)issue('coverSpeakers','Список спикеров не помещается. Сократите текст.');
-      ctx.fillStyle='#111315';if(hasSpeakers){speakers.slice(0,5).forEach((line,i)=>ctx.fillText(line,MARGIN,HEIGHT-190+i*26));hit.push({id:'coverSpeakers',x:MARGIN,y:HEIGHT-195,w:580,h:140});}
+      ctx.fillStyle='#111315';if(hasSpeakers)speakers.slice(0,5).forEach((line,i)=>ctx.fillText(line,speakerX,HEIGHT-190+i*26));
+      if(hasSpeakers || documentValue.coverAvatar)hit.push({id:'coverSpeakers',x:MARGIN,y:HEIGHT-195,w:580,h:140});
       ctx.font=font(documentValue.coverDateWeight,20,DISPLAY_FONT);ctx.textAlign='right';
       if(hasDate && ctx.measureText(documentValue.coverDate).width>250)issue('coverDate','Дата не помещается');
       ctx.fillStyle='#111315';ctx.fillText(documentValue.coverDate || '',WIDTH-MARGIN,HEIGHT-55);ctx.textAlign='left';
@@ -2757,7 +2785,9 @@ export function createSlideEditor() {
     }
     if(['coverSubtitle','coverSpeakers','coverDate'].includes(selected)){
       const names={coverSubtitle:'Подзаголовок',coverSpeakers:'Спикеры',coverDate:'Дата'},key=selected;
-      return weightedField(names[key],'data-se-doc="'+key+'"',doc[key] || '','data-se-doc="'+key+'Weight"',doc[key+'Weight'],key==='coverSpeakers');
+      let html=weightedField(names[key],'data-se-doc="'+key+'"',doc[key] || '','data-se-doc="'+key+'Weight"',doc[key+'Weight'],key==='coverSpeakers');
+      if(key==='coverSpeakers')html+='<div class="se-section"><strong>Аватар спикера</strong><p class="se-hint">PNG, JPEG или WebP до 1 МБ. Изображение обрезается по кругу.</p><div class="se-file"><input class="se-file-input" id="se-cover-avatar" type="file" accept="image/png,image/jpeg,image/webp" data-se-cover-avatar><label class="se-file-button" for="se-cover-avatar">'+(doc.coverAvatar?'Заменить аватар':'Загрузить аватар')+'</label><span>'+escapeHtml(doc.coverAvatarName || 'Файл не выбран')+'</span></div>'+(doc.coverAvatar?'<button type="button" data-se-action="remove-cover-avatar">Убрать аватар</button>':'')+'</div>';
+      return html;
     }
     const found=find(selected);if(!found)return '';
     const item=found.item,isGroup=item.type==='group';
@@ -2818,7 +2848,7 @@ export function createSlideEditor() {
       return section?'details[data-se-section-key="'+CSS.escape(section.dataset.seSectionKey)+'"] > summary':'';
     }
     const names=['data-se-action','data-se-layout','data-se-select','data-se-slide','data-se-doc','data-se-field','data-se-badge',
-      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-column-align','data-se-layout-select','data-se-column-ratio','data-se-image','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation','data-se-cover-position-number','data-se-cover-position-range','data-se-cover-position-preset'];
+      'data-se-badge-id','data-se-badge-action','data-se-entity-kind','data-se-entity-id','data-se-entity-field','data-se-entity-action','data-se-plan','data-se-plan-field','data-se-preview-link','data-se-table-row-field','data-se-row-id','data-se-table-id','data-se-table-row-action','data-se-table-action','data-se-table-layout','data-se-move-column','data-se-column-align','data-se-layout-select','data-se-column-ratio','data-se-image','data-se-cover-avatar','data-se-import','data-se-add-type','data-se-add-column','data-se-presentation','data-se-cover-position-number','data-se-cover-position-range','data-se-cover-position-preset'];
     const attrs=names.filter(name=>element.hasAttribute(name));if(!attrs.length)return '';
     let result=element.tagName.toLowerCase();
     for(const name of attrs)result+='['+name+'="'+CSS.escape(element.getAttribute(name))+'"]';
@@ -2868,7 +2898,7 @@ export function createSlideEditor() {
       'html[data-ozon-fcrm-theme="dark"] #ozon-structure-root .se-app button.se-primary:not(:disabled){background:var(--ozon-fcrm-link,#8bb4ff);border-color:var(--ozon-fcrm-link,#8bb4ff);color:#10161f}'+
       'html[data-ozon-fcrm-theme="dark"] #ozon-structure-root .se-app button.se-primary:hover:not(:disabled){background:#a6c4ff;border-color:#a6c4ff;color:#10161f}'+
       '#ozon-structure-root .se-app button.se-primary:disabled{background:var(--ozon-fcrm-raised,#e9edf4);color:var(--ozon-fcrm-muted,#526274);border-color:var(--ozon-fcrm-border,#d5deea);opacity:1;cursor:not-allowed}'+
-      '#ozon-structure-root .se-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}#ozon-structure-root .se-head h2{margin:0 0 4px;font-size:20px;color:var(--ozon-fcrm-text,#14233a)}#ozon-structure-root .se-hint{color:var(--ozon-fcrm-muted,#697a8c);font-size:12px;margin:4px 0}'+
+      '#ozon-structure-root .se-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:8px}#ozon-structure-root .se-head-meta{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;min-width:0}#ozon-structure-root .se-head h2{margin:0;font-size:16px;color:var(--ozon-fcrm-text,#14233a)}#ozon-structure-root .se-head-meta .se-hint{margin:0}#ozon-structure-root .se-hint{color:var(--ozon-fcrm-muted,#697a8c);font-size:12px;margin:4px 0}'+
       '#ozon-structure-root .se-columns{display:grid;grid-template-columns:220px minmax(0,1fr) 8px var(--se-inspector-width,320px);gap:8px;align-items:start}#ozon-structure-root .se-panel{background:var(--ozon-fcrm-surface,#fff);border:1px solid var(--ozon-fcrm-border,#e1e7ef);border-radius:9px;padding:14px;min-width:0}#ozon-structure-root .se-panel h3{margin:0 0 10px;font-size:14px;color:var(--ozon-fcrm-text,#14233a)}'+
       '#ozon-structure-root .se-separator{width:8px;align-self:stretch;min-height:80px;cursor:col-resize;touch-action:none;border-radius:4px;background:var(--ozon-fcrm-border,#d5deea)}#ozon-structure-root .se-separator:focus-visible{outline:2px solid var(--ozon-fcrm-focus,#005bff);outline-offset:2px}'+
       '#ozon-structure-root .se-side{max-height:calc(100dvh - 185px);overflow:auto;scrollbar-width:thin}#ozon-structure-root .se-toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}#ozon-structure-root .se-toolbar strong{margin-right:5px}'+
@@ -2896,7 +2926,7 @@ export function createSlideEditor() {
       '@media(max-width:1100px){#ozon-structure-root .se-columns{grid-template-columns:190px minmax(0,1fr)}#ozon-structure-root .se-separator{display:none}#ozon-structure-root .se-inspector{grid-column:1/-1;max-height:none;overflow:visible}#ozon-structure-root .se-inspector-body{overflow:visible}#ozon-structure-root .se-preview .se-columns{grid-template-columns:1fr}}'+
       '@media(max-width:700px){#ozon-structure-root .se-columns{grid-template-columns:1fr}#ozon-structure-root .se-side{max-height:none}#ozon-structure-root .se-layers{overflow:visible}#ozon-structure-root .se-left-scroll{overflow:visible}#ozon-structure-root .se-inspector{grid-column:auto}}'+
     '</style><section class="se-app '+(preview?'se-preview':'')+'" aria-label="Подготовка слайда">'+
-      '<header class="se-head"><div><h2>Подготовка презентации</h2><p class="se-hint">Слайды 16:9 · черновик хранится только в этом браузере</p><p data-se-save role="status" class="se-hint"></p><button type="button" data-se-retry data-se-action="retry" hidden>Повторить сохранение</button></div>'+
+      '<header class="se-head"><div class="se-head-meta"><h2>Подготовка презентации</h2><span class="se-hint">Слайды 16:9 · черновик хранится только в этом браузере</span><span data-se-save role="status" class="se-hint"></span><button type="button" data-se-retry data-se-action="retry" hidden>Повторить сохранение</button></div>'+
       '<div class="se-top-actions"><button type="button" data-se-action="preview">'+(preview?'Вернуться к редактированию':'Предпросмотр')+'</button><button type="button" class="se-primary" data-se-action="pdf">Скачать PDF</button></div></header>'+
       (pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal" role="dialog" aria-modal="true" aria-labelledby="se-dialog-title" aria-describedby="se-dialog-description"><h3 id="se-dialog-title">Подтвердите действие</h3><p id="se-dialog-description">'+escapeHtml(pendingConfirm.text)+'</p><div class="se-actions"><button type="button" data-se-action="cancel-confirm">Отмена</button><button type="button" class="se-primary" data-se-action="accept-confirm">Продолжить</button></div></div></div>':'')+
       (corrupt?'<div class="se-alert">'+escapeHtml(storageError || 'Сохранённая презентация повреждена. Исходная запись ещё не заменена.')+(corruptBackup!==null?' <button type="button" data-se-action="export-corrupt">'+(corruptSource==='legacy'?'Скачать повреждённый старый черновик':'Скачать повреждённую презентацию')+'</button>':'')+(recoverableRecordBackup!==null?' <button type="button" data-se-action="export-recoverable-record">Скачать презентации из записи</button>':'')+' <button type="button" data-se-action="export-backup">Скачать текущие правки</button>'+(unsupportedRecord || corruptRecoveryApproved?'':' <button type="button" data-se-action="new-after-corrupt">Начать новую презентацию</button>')+'</div>':'')+
@@ -3048,6 +3078,7 @@ export function createSlideEditor() {
     const target=event.target;
     if(target.matches('[data-se-layout-select]')){changeLayout(target.value);if(target.isConnected)target.value=doc.layout==='2-asym'?'2':doc.layout;return;}
     if(target.matches('[data-se-image]')){readImage(target);return;}
+    if(target.matches('[data-se-cover-avatar]')){readCoverAvatar(target);return;}
     if(target.matches('[data-se-import]')){readBackup(target);return;}
     if(target.matches('[data-se-add-type]')){addType=target.value;return;}
     if(target.matches('[data-se-add-column]')){addColumn=Number(target.value);return;}
@@ -3333,6 +3364,7 @@ export function createSlideEditor() {
       if(next>=0 && next<found.list.length){[found.list[found.index],found.list[next]]=[found.list[next],found.list[found.index]];save();render();}return;
     }
     if(action==='delete' && found){pendingConfirm={kind:'delete',value:found.item.id,text:found.item.type==='group'?'Удалить группу «'+found.item.title+'» вместе со всеми вложенными элементами?':'Удалить элемент «'+found.item.title+'»?'};render();return;}
+    if(action==='remove-cover-avatar' && doc.template==='cover'){imageRequests.set(doc,(imageRequests.get(doc)||0)+1);doc.coverAvatar='';doc.coverAvatarName='';save();render();return;}
     if(action==='remove-image' && found){imageRequests.set(found.item,(imageRequests.get(found.item)||0)+1);found.item.image='';found.item.imageName='';save();render();return;}
     if((action==='add-badge' || action==='add-badge-section') && found){found.item.badges ||= [];const current={...badge(),id:uid(),enabled:true,colorMode:'inherit'},ownerId=found.item.id;found.item.badges.push(current);activeBadgeId=current.id;sectionState.set(sectionKey(found.item,'badge'),true);save();render();requestAnimationFrame(()=>{if(selected!==ownerId || activeBadgeId!==current.id)return;const body=container?.querySelector('.se-inspector-body'),field=body?.querySelector('[data-se-badge-id="'+CSS.escape(current.id)+'"][data-se-badge="text"]');if(!body || !field)return;field.focus({preventScroll:true});const area=body.getBoundingClientRect(),box=field.getBoundingClientRect();if(box.top<area.top)body.scrollTop-=area.top-box.top;else if(box.bottom>area.bottom)body.scrollTop+=box.bottom-area.bottom+8;});return;}
     if((action==='add-link' || action==='add-task') && found){
@@ -3351,6 +3383,14 @@ export function createSlideEditor() {
     if((action==='table-add-item'||action==='table-add-section') && found?.item.tables){const table=found.item.tables.find(value=>value.id===target.dataset.seTableId);if(!table)return;const row=createTableRow(action==='table-add-item'?'item':'section');table.rows.push(row);activeTableRow=row.id;save();render();return;}
     if(action==='delete-table' && found?.item.tables){pendingConfirm={kind:'table-delete',itemId:found.item.id,tableId:target.dataset.seTableId,text:'Удалить таблицу со всеми её строками?'};render();return;}
     if(action==='pdf'){exportPdf();}
+  }
+  function readCoverAvatar(input) {
+    const file=input.files?.[0],documentValue=doc,presentationId=activePresentationId,slideId=deck.activeId;if(!file || documentValue.template!=='cover')return;
+    const token=(imageRequests.get(documentValue)||0)+1;imageRequests.set(documentValue,token);
+    const current=()=>imageRequests.get(documentValue)===token && activePresentationId===presentationId && deck.activeId===slideId && doc===documentValue;
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>1024*1024){setMessage('Выберите PNG, JPEG или WebP размером не больше 1 МБ.','error');input.value='';return;}
+    const reader=new FileReader();reader.onerror=()=>{if(current())setMessage('Не удалось прочитать изображение.','error');};
+    reader.onload=()=>{if(!current())return;const url=String(reader.result),test=new Image();test.onerror=()=>{if(current())setMessage('Не удалось открыть это изображение.','error');};test.onload=()=>{if(!current())return;documentValue.coverAvatar=url;documentValue.coverAvatarName=file.name;images.set(url,{img:test,ready:true,failed:false,promise:Promise.resolve(true)});setMessage('Аватар добавлен локально');save();render();};test.src=url;};reader.readAsDataURL(file);
   }
   function readImage(input) {
     const file=input.files?.[0],found=find(selected);if(!file||!found)return;
@@ -3444,7 +3484,7 @@ export function createSlideEditor() {
       const snapshot=JSON.parse(JSON.stringify(deck));await fontsReady;
       const urls=new Set();
       function collect(list){for(const item of list){if(item.image)urls.add(item.image);if(item.type==='group')collect(item.children || []);}}
-      for(const slide of snapshot.slides)slide.document.columns.forEach(collect);
+      for(const slide of snapshot.slides){if(slide.document.coverAvatar)urls.add(slide.document.coverAvatar);slide.document.columns.forEach(collect);}
       await Promise.all([...urls].map(async url=>{
         const entry=loadedImage(url);await entry?.promise;
         if(entry?.ready && entry.img.decode)try{await entry.img.decode();}catch(error){entry.failed=true;entry.ready=false;}
