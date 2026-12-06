@@ -1518,21 +1518,21 @@ export function createSlideEditor() {
           const titleAvailable=Math.max(1,cardW-titleX-PAD-(horizontal||!showNumber?arrowReserve:0));
           const titleLines=wrap(ctx,visibleTitle,titleAvailable,item.labelWeight,issues,id,'Название задачи');
           let statusX=PAD,statusY=titleY+titleLines.length*LINE_HEIGHT+8,inline=false;
-          const statusInset=badge?16:dot?14:0;
-          let statusLines=wrap(ctx,visibleStatus,Math.max(1,available-statusInset-(horizontal?arrowReserve:0)),item.statusWeight,issues,id,'Статус задачи');
+          const statusInset=badge?16:dot?14:0,statusFont=badge?11:TEXT_SIZE,statusLineHeight=badge?14:LINE_HEIGHT;
+          let statusLines=wrap(ctx,visibleStatus,Math.max(1,available-statusInset-(horizontal?arrowReserve:0)),item.statusWeight,issues,id,'Статус задачи',statusFont);
           if(horizontal && titleLines.length===1 && !/[\r\n]/.test(visibleStatus)){
             setFont(ctx,item.labelWeight);const titleWidth=ctx.measureText(titleLines[0]).width;
-            setFont(ctx,item.statusWeight);const statusWidth=ctx.measureText(visibleStatus).width;
+            setFont(ctx,item.statusWeight,statusFont);const statusWidth=ctx.measureText(visibleStatus).width;
             const inlineX=titleX+titleWidth+GAP;
-            if(inlineX+statusInset+statusWidth<=cardW-PAD-arrowReserve){statusX=inlineX;statusY=titleY;statusLines=[visibleStatus];inline=true;}
+            if(inlineX+statusInset+statusWidth<=cardW-PAD-arrowReserve){statusX=inlineX;statusY=titleY+(badge?(LINE_HEIGHT-20)/2:0);statusLines=[visibleStatus];inline=true;}
           }
-          const statusHeight=badge?Math.max(26,statusLines.length*LINE_HEIGHT+4):statusLines.length*LINE_HEIGHT;
+          const statusHeight=badge?Math.max(20,statusLines.length*statusLineHeight+6):statusLines.length*LINE_HEIGHT;
           const contentEnd=Math.max(titleY+titleLines.length*LINE_HEIGHT,statusY+statusHeight,showNumber?PAD+LINE_HEIGHT:0,href?PAD+16:0);
           const h=Math.max(showNumber?62:46,contentEnd+PAD);
           const marker=hex(item.color,palette.accent);
           if(item.color && !/^#[0-9a-f]{6}$/i.test(item.color))addIssue(issues,'status-color','Проверьте цвет статуса',id);
           if((badge || dot) && contrast(marker,palette.surface)<3)addIssue(issues,'status-contrast','Цвет отметки статуса слабо различим на фоне',id,'warning');
-          return {id,title,visibleTitle,status,visibleStatus,href,titleLines,statusLines,sequence,showNumber,titleX,titleY,statusX,statusY,statusHeight,contentEnd,h,marker,item,badge,dot,inline};
+          return {id,title,visibleTitle,status,visibleStatus,href,titleLines,statusLines,sequence,showNumber,titleX,titleY,statusX,statusY,statusHeight,statusFont,statusLineHeight,contentEnd,h,marker,item,badge,dot,inline};
         });
         for(let start=0;start<cards.length;start+=count){
           const row=cards.slice(start,start+count),rowHeight=Math.max(...row.map(card=>card.h));
@@ -1542,7 +1542,7 @@ export function createSlideEditor() {
             // Center the entire content block within equal-height cards in the same row.
             const contentTop=PAD,shift=(rowHeight-(card.contentEnd-contentTop))/2-contentTop;
             const numberInk=contrast(palette.accent,palette.surface)>=4.5?palette.accent:palette.text;
-            const titleCentre=y+shift+card.titleY+(card.inline && card.badge?13:LINE_HEIGHT/2);
+            const titleCentre=y+shift+card.titleY+LINE_HEIGHT/2;
             if(card.showNumber){
               const centre=card.inline?titleCentre:y+shift+PAD+LINE_HEIGHT/2;
               addText(ops,card.sequence,x+PAD,glyphTop(ctx,card.sequence,700,TEXT_SIZE,centre),700,numberInk);
@@ -1554,13 +1554,13 @@ export function createSlideEditor() {
               addLinkIcon(ops,x+cardW-PAD-iconSize,y+shift+PAD+2,iconSize,iconInk);
             }
             card.titleLines.forEach((line,i)=>addText(ops,line,x+card.titleX,glyphTop(ctx,line,item.labelWeight,TEXT_SIZE,titleCentre+i*LINE_HEIGHT),item.labelWeight,palette.text));
-            const statusCentre=y+shift+card.statusY+(card.badge?13:LINE_HEIGHT/2);
+            const statusCentre=y+shift+card.statusY+(card.badge?card.statusHeight/2-(card.statusLines.length-1)*card.statusLineHeight/2:LINE_HEIGHT/2);
             if(card.badge){
-              const measured=Math.max(...card.statusLines.map(line=>{setFont(ctx,item.statusWeight);return ctx.measureText(line).width;}));
+              const measured=Math.max(...card.statusLines.map(line=>{setFont(ctx,item.statusWeight,card.statusFont);return ctx.measureText(line).width;}));
               const badgeWidth=Math.min(cardW-card.statusX-PAD,Math.ceil(measured)+16);
               addRect(ops,x+card.statusX,y+shift+card.statusY,badgeWidth,card.statusHeight,card.marker,5);
               const ink=automaticInk(card.marker);
-              card.statusLines.forEach((line,i)=>addText(ops,line,x+card.statusX+8,glyphTop(ctx,line,item.statusWeight,TEXT_SIZE,statusCentre+i*LINE_HEIGHT),item.statusWeight,ink));
+              card.statusLines.forEach((line,i)=>addText(ops,line,x+card.statusX+8,glyphTop(ctx,line,item.statusWeight,card.statusFont,statusCentre+i*card.statusLineHeight),item.statusWeight,ink,card.statusFont));
             }else{
               if(card.dot)addCircle(ops,x+card.statusX+4,statusCentre,4,card.marker);
               const inset=card.dot?14:0;
