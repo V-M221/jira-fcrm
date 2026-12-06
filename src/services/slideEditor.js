@@ -117,11 +117,12 @@ export function createSlideEditor() {
   });
   const badge = () => ({enabled:false, text:'В работе', color:'#2559F6', due:'', compound:false, position:'top'});
   function localToday(){const now=new Date();return String(now.getFullYear()).padStart(4,'0')+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');}
+  function groupRatios(count){return count===2?[['equal','50% / 50%',[1,1]],['1:2','1/3 + 2/3',[1,2]],['2:1','2/3 + 1/3',[2,1]],['1:3','1/4 + 3/4',[1,3]],['3:1','3/4 + 1/4',[3,1]]]:count===3?[['equal','Равные',[1,1,1]],['1:2:1','1/4 + 1/2 + 1/4',[1,2,1]],['2:1:1','1/2 + 1/4 + 1/4',[2,1,1]],['1:1:2','1/4 + 1/4 + 1/2',[1,1,2]]]:[['equal','Одна колонка',[1]]];}
   function newCalendar(){const today=localToday(),year=Number(today.slice(0,4)),month=Number(today.slice(5,7));return {id:uid(),title:'',titleWeight:700,axisWeight:400,legendWeight:400,mode:'month',year,month,quarter:Math.ceil(month/3),weekStart:today,events:[]};}
   function newGantt(){const today=localToday(),year=Number(today.slice(0,4)),month=Number(today.slice(5,7)),last=new Date(year,month,0).getDate();return {id:uid(),title:'График',titleWeight:700,axisWeight:400,start:today.slice(0,8)+'01',end:today.slice(0,8)+String(last).padStart(2,'0'),activities:[]};}
   const newChart=()=>({type:'line',data:'Период\tПоказатель\nЯнв\t25\nФев\t40\nМар\t55',colors:[],widths:[],seriesMarkers:[],height:260,smooth:false,markers:true,showX:true,showY:true,xAxis:'bottom',yAxis:'left',xTitle:'',yTitle:'',grid:true,legend:'bottom',labels:'none',min:'',max:''});
   const newMetrics=()=>({data:'Показатель\t96,5%\nВремя\t4,2 мин\nРезультат\t578,4',columns:3,dividers:true,colors:[]});
-  const newKpi=()=>({value:'83,9',unit:'%',delta:'',trend:'up',sentiment:'positive',previous:'',period:'',note:''});
+  const newKpi=()=>({value:'83,9',unit:'%',delta:'',trend:'up',sentiment:'positive',previous:'',period:'',note:'',notePosition:'auto'});
   const createItem = type => ({
     id:uid(), type, title:({group:'Группа', accent:'Акцентная шапка', text:'Текстовый блок', image:'Изображение', island:'Новый остров',card:'Новый остров',calendar:'Календарь'})[type] || 'Новая карточка',
     body:'', color:'#AEFF65', colorMode:type==='accent'?'inherit':undefined, backgroundColor:['card','island'].includes(type)?'#0C0E10':undefined, backgroundColorMode:['card','island'].includes(type)?'explicit':undefined, badges:[], tables:[],links:[],tasks:[], calendar:type==='calendar'?newCalendar():undefined,children:type === 'group' ? [] : undefined, innerColumns:1, image:'', imageName:''
@@ -213,10 +214,10 @@ export function createSlideEditor() {
       if(item.tasks!==undefined && (!Array.isArray(item.tasks) || !item.tasks.every(task=>unique(task) && typeof task.label==='string' && typeof task.status==='string' && (task.url===undefined || typeof task.url==='string') && (task.linkId===undefined || typeof task.linkId==='string') && (task.showNumber===undefined || typeof task.showNumber==='boolean') && (task.statusVisible===undefined || typeof task.statusVisible==='boolean') && (task.jiraSync===undefined || typeof task.jiraSync==='boolean') && (task.contentLayout===undefined || ['vertical','horizontal'].includes(task.contentLayout)) && validEntityColor(task) && validWeight(task.labelWeight) && validWeight(task.statusWeight))))return false;
       if(item.chart!==undefined){const v=item.chart;if(!v || !['line','bar'].includes(v.type) || typeof v.data!=='string' || v.data.length>100000 || !Array.isArray(v.colors) || v.colors.length>8 || !v.colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)) || (v.widths!==undefined && (!Array.isArray(v.widths) || v.widths.length>8 || !v.widths.every(n=>[1,2,3,4].includes(Number(n))))) || (v.seriesMarkers!==undefined && (!Array.isArray(v.seriesMarkers) || v.seriesMarkers.length>8 || !v.seriesMarkers.every(x=>typeof x==='boolean'))) || ![190,260,320,380].includes(Number(v.height)) || !['top','bottom'].includes(v.xAxis) || !['left','right'].includes(v.yAxis) || !['top','bottom','left','right','none'].includes(v.legend) || !['none','all','last'].includes(v.labels) || !['xTitle','yTitle','min','max'].every(key=>typeof v[key]==='string') || !['smooth','markers','showX','showY','grid'].every(key=>typeof v[key]==='boolean'))return false;}
       if(item.metrics!==undefined){const v=item.metrics;if(!v || typeof v.data!=='string' || v.data.length>100000 || ![1,2,3,4,5,6].includes(Number(v.columns)) || typeof v.dividers!=='boolean' || (v.colors!==undefined && (!Array.isArray(v.colors) || v.colors.length>24 || !v.colors.every(c=>c==='' || /^#[0-9a-f]{6}$/i.test(c)))))return false;}
-      if(item.kpi!==undefined){const v=item.kpi;if(!v || !['value','unit','delta','previous','period','note'].every(key=>typeof v[key]==='string' && v[key].length<=1000) || !['up','down','neutral'].includes(v.trend) || !['positive','negative','neutral'].includes(v.sentiment))return false;}
+      if(item.kpi!==undefined){const v=item.kpi;if(!v || !['value','unit','delta','previous','period','note'].every(key=>typeof v[key]==='string' && v[key].length<=1000) || !['up','down','neutral'].includes(v.trend) || !['positive','negative','neutral'].includes(v.sentiment) || (v.notePosition!==undefined && !['auto','side','below'].includes(v.notePosition)))return false;}
       if(item.gantt!==undefined){const plan=item.gantt;if(!unique(plan) || typeof plan.start!=='string' || typeof plan.end!=='string' || (plan.title!==undefined && typeof plan.title!=='string') || !validWeight(plan.titleWeight) || !validWeight(plan.axisWeight) || !Array.isArray(plan.activities) || !plan.activities.every(a=>unique(a) && typeof a.label==='string' && typeof a.start==='string' && typeof a.end==='string' && validEntityColor(a) && validWeight(a.labelWeight)))return false;}
       if(item.calendar!==undefined){const calendar=item.calendar;if(!unique(calendar) || !['week','month','quarter','three-months'].includes(calendar.mode) || (calendar.title!==undefined && typeof calendar.title!=='string') || !Array.isArray(calendar.events) || !validWeight(calendar.titleWeight) || !validWeight(calendar.axisWeight) || !validWeight(calendar.legendWeight) || !calendar.events.every(e=>unique(e) && typeof e.label==='string' && typeof e.start==='string' && typeof e.end==='string' && validEntityColor(e) && validWeight(e.labelWeight) && validWeight(e.dateWeight)))return false;}
-      if (item.type === 'group') return Array.isArray(item.children) && (item.innerColumns === undefined || [1,2,3].includes(Number(item.innerColumns))) && item.children.every(child => validItem(child,true,depth+1));
+      if (item.type === 'group') return Array.isArray(item.children) && (item.innerColumns === undefined || [1,2,3].includes(Number(item.innerColumns))) && (item.innerRatio===undefined || ['equal','1:2','2:1','1:3','3:1','1:2:1','2:1:1','1:1:2'].includes(item.innerRatio)) && item.children.every(child => validItem(child,true,depth+1));
       return item.children === undefined || (Array.isArray(item.children) && item.children.length === 0);
     }
     return value.columns.every(column => Array.isArray(column) && column.every(item => validItem(item)));
@@ -2468,10 +2469,12 @@ export function createSlideEditor() {
       const contentSurface=theme.palette?.islandBg || '#101216',contentText=themes.resolveColor({theme,property:'text',fallback:'#ffffff',background:contentSurface}).color,linkOptions={layout:item.linksLayout || 'vertical',ownerBackground:background,backgroundImage,manualText:theme.palette?.textMode==='fixed',manualAccent:theme.palette?.accentMode==='fixed',palette:{surface:contentSurface,text:contentText,muted:contentText,accent:theme.palette?.accent || '#6a9cfc'}};
       const linkData=(item.links || []).map(link=>{const key=link.jiraSync===true && link.statusVisible!==false && actualLinkType(link)==='jira'?jiraIssueKey(link.url,window.location.origin):'',synced=key?jiraStatuses.get(key):null;return {...link,...(synced?{status:synced.name}:{}),...(synced?.color?{statusColorMode:'explicit',statusColor:synced.color}:{}),resolvedStatusColor:themes.resolveColor({theme,property:'accent',fallback:'#2559F6'}).color};});
       const badgeLinks=linkData.filter(link=>linkPosition(link)!=='content').map(link=>{const layout=linkVisuals.measureLinks(ctx,[link],available,{...linkOptions,layout:'horizontal',badgeRow:true});const row=layout.rows[0];return {id:link.id,position:linkPosition(link),linkLayout:{...layout,width:row?.w || layout.width}};});
-      const noteWidth=item.kpi?.note?Math.max(44,Math.min(120,available*.32)):0;ctx.font=font(400,12,DISPLAY_FONT);const noteLines=noteWidth?splitLines(ctx,item.kpi.note,noteWidth):[];
+      const noteText=item.kpi?.note || '',notePosition=item.kpi?.notePosition || 'auto',sideNote=!!noteText && notePosition!=='below' && available>=300;
+      const noteWidth=noteText?(sideNote?Math.min(120,available*.32):available):0;ctx.font=font(400,12,DISPLAY_FONT);const noteLines=noteWidth?splitLines(ctx,noteText,noteWidth):[];
       if(noteLines.some(line=>ctx.measureText(line).width>noteWidth+.05))issue(item.id,'Примечание KPI не помещается по ширине.');
-      const header=badgeLayout.measure(ctx,{title:item.title,body:inlineImage?'':item.body,titleWeight:item.titleWeight,bodyWeight:item.bodyWeight,badges:[...themedBadges(item,theme),...badgeLinks],available:Math.max(1,available-(noteWidth?noteWidth+10:0)),titleSize:isChild?16:18,bodySize:isChild?14:16,pad,titleColor:item.type==='accent'?bodyColor:title.color,bodyColor});
-      header.height=Math.max(header.height,noteLines.length*16);
+      const header=badgeLayout.measure(ctx,{title:item.title,body:inlineImage?'':item.body,titleWeight:item.titleWeight,bodyWeight:item.bodyWeight,badges:[...themedBadges(item,theme),...badgeLinks],available:Math.max(1,available-(sideNote?noteWidth+10:0)),titleSize:isChild?16:18,bodySize:isChild?14:16,pad,titleColor:item.type==='accent'?bodyColor:title.color,bodyColor});
+      let noteOffset=0;if(noteLines.length){if(sideNote)header.height=Math.max(header.height,noteLines.length*16);else{noteOffset=header.height+(header.height?6:0);header.height=noteOffset+noteLines.length*16;}}
+
       for(const problem of header.issues)issue(item.id,problem.message+' «'+(item.title || 'элемент')+'»',problem.entityId || '',problem.entityId?'badge':'');
       ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);const afterImage=inlineImage && item.body?splitLines(ctx,item.body,available):[];
       if(afterImage.some(line=>ctx.measureText(line).width>available+.05))issue(item.id,'Текст «'+(item.title || 'элемент')+'» не помещается по ширине');
@@ -2496,7 +2499,7 @@ export function createSlideEditor() {
       if(gantt?.height)cursor+=(cursor>pad?8:0)+gantt.height;
       if(calendar?.height)cursor+=(cursor>pad?8:0)+calendar.height;
       if(header.bottomHeight)cursor+=(cursor>pad?8:0)+header.bottomHeight;
-      return {pad,header,noteLines,img,table,links,tasks,analytics,gantt,calendar,theme,background,bodyColor,backgroundImage,inlineImage,afterImage,h:Math.max(backgroundImage?150:isChild?55:82,cursor+pad)};
+      return {pad,header,noteLines,noteOffset,sideNote,img,table,links,tasks,analytics,gantt,calendar,theme,background,bodyColor,backgroundImage,inlineImage,afterImage,h:Math.max(backgroundImage?150:isChild?55:82,cursor+pad)};
     }
     function badgeHitRegions(item,header,x,y,height){
       const entries=[[header.top,y+header.pad],[header.bottom,y+height-header.pad-header.bottomHeight]],out=[];
@@ -2521,7 +2524,7 @@ export function createSlideEditor() {
         if(item.title || item.body || data.table.height || data.links.height || data.tasks.height || data.analytics.height || data.gantt?.height || data.calendar?.height || data.header.top.length || data.header.bottom.length){ctx.fillStyle='rgba(0,0,0,'+(Number(item.imageShade ?? 60)/100)+')';ctx.fillRect(x,y,w,data.h);}ctx.restore();
       }
       badgeLayout.draw(ctx,data.header,x,y,w,data.h);
-      if(data.noteLines.length){ctx.save();ctx.font=font(400,12,DISPLAY_FONT);ctx.fillStyle=mutedInk(data.bodyColor,data.background);ctx.textBaseline='top';ctx.textAlign='right';data.noteLines.forEach((line,i)=>ctx.fillText(line,x+w-pad,y+pad+i*16));ctx.restore();}
+      if(data.noteLines.length){ctx.save();ctx.font=font(400,12,DISPLAY_FONT);ctx.fillStyle=mutedInk(data.bodyColor,data.background);ctx.textBaseline='top';ctx.textAlign=data.sideNote?'right':'left';data.noteLines.forEach((line,i)=>ctx.fillText(line,data.sideNote?x+w-pad:x+pad,y+pad+data.noteOffset+i*16));ctx.restore();}
       let cy=y+pad+data.header.height;
       if(data.inlineImage){if(data.header.height)cy+=8;if(data.img.ready){const img=data.img.img,iw=Math.max(1,w-pad*2),factor=Math.min(iw/img.width,95/img.height);ctx.drawImage(img,x+pad+(iw-img.width*factor)/2,cy+(95-img.height*factor)/2,img.width*factor,img.height*factor);}cy+=95;}
       if(data.afterImage.length){if(cy>y+pad)cy+=6;ctx.font=font(item.bodyWeight,isChild?14:16,DISPLAY_FONT);ctx.fillStyle=data.bodyColor;data.afterImage.forEach((line,i)=>ctx.fillText(line,x+pad,cy+i*(isChild?19:21)));cy+=data.afterImage.length*(isChild?19:21);}
@@ -2565,12 +2568,12 @@ export function createSlideEditor() {
       const outsideLines=outside.slice(0,2),outsideHeight=outsideLines.length?outsideLines.length*23+6:0;
       const header=badgeLayout.measure(ctx,{title:position==='inside'?item.title:'',body:item.body,titleWeight:item.titleWeight,bodyWeight:item.bodyWeight,badges:themedBadges(item,theme),available,titleSize:18,bodySize:16,pad,titleColor:title.color,bodyColor});
       for(const problem of header.issues)issue(item.id,problem.message+' «'+(item.title || 'группа')+'»',problem.entityId || '',problem.entityId?'badge':'');
-      const count=Math.max(1,Math.min(3,Number(item.innerColumns)||1)),childW=Math.max(1,(w-pad*2-(count-1)*8)/count),children=item.children || [],rows=[];
-      if(childW<45 && children.length)issue(item.id,'Вложенная группа «'+(item.title || 'без названия')+'» слишком узкая');
+      const count=Math.max(1,Math.min(3,Number(item.innerColumns)||1)),ratios=groupRatios(count),weights=(ratios.find(option=>option[0]===item.innerRatio) || ratios[0])[2],total=weights.reduce((a,b)=>a+b,0),space=Math.max(1,w-pad*2-(count-1)*8),childWidths=weights.map(weight=>space*weight/total),childOffsets=childWidths.map((_,i)=>childWidths.slice(0,i).reduce((a,b)=>a+b,0)+i*8),children=item.children || [],rows=[];
+      if(Math.min(...childWidths)<45 && children.length)issue(item.id,'Вложенная группа «'+(item.title || 'без названия')+'» слишком узкая');
       let cursor=pad+header.height;if(children.length && header.height)cursor+=8;
       for(let i=0;i<children.length;i+=count){
         const row=children.slice(i,i+count),last=alignLastRow && i+count>=children.length;
-        const measures=row.map(child=>child.type==='group'?measureGroup(child,childW,depth+1,theme,background,last):measureBlock(child,childW,true,theme,background));
+        const measures=row.map((child,index)=>child.type==='group'?measureGroup(child,childWidths[index],depth+1,theme,background,last):measureBlock(child,childWidths[index],true,theme,background));
         // An external bottom title belongs below the visible surface. Reserve
         // the largest such title across the row so all surface bottoms align.
         const bottoms=measures.map(value=>value.bottom || 0),bottomReserve=Math.max(0,...bottoms);
@@ -2579,7 +2582,7 @@ export function createSlideEditor() {
       }
       if(header.bottomHeight)cursor+=(cursor>pad?8:0)+header.bottomHeight;
       const backgroundHeight=Math.max(pad*2,cursor+pad),top=position==='top'?outsideHeight:0,bottom=position==='bottom'?outsideHeight:0;
-      return {pad,header,rows,childW,position,outsideLines,top,bottom,theme,background,titleColor:title.color,backgroundHeight,h:top+backgroundHeight+bottom};
+      return {pad,header,rows,childWidths,childOffsets,position,outsideLines,top,bottom,theme,background,titleColor:title.color,backgroundHeight,h:top+backgroundHeight+bottom};
     }
     function drawGroup(item,x,y,w,depth=0,parentTheme=null,parentBackground='#0c0e10',targetHeight=null) {
       const stretch=Number.isFinite(targetHeight),group=measureGroup(item,w,depth,parentTheme,parentBackground,stretch),pad=group.pad,bgY=y+group.top;
@@ -2594,8 +2597,8 @@ export function createSlideEditor() {
       group.rows.forEach((row,rowIndex)=>{
         const isLast=stretch && rowIndex===group.rows.length-1,rowHeight=row.height+(isLast?extra:0);
         row.children.forEach((child,index)=>{
-          const childX=x+pad+index*(group.childW+8),childTarget=rowHeight-row.bottomReserve+row.bottoms[index];
-          if(child.type==='group')drawGroup(child,childX,yy,group.childW,depth+1,group.theme,group.background,childTarget);else drawBlock(child,childX,yy,group.childW,true,group.theme,group.background,childTarget);
+          const childX=x+pad+group.childOffsets[index],childW=group.childWidths[index],childTarget=rowHeight-row.bottomReserve+row.bottoms[index];
+          if(child.type==='group')drawGroup(child,childX,yy,childW,depth+1,group.theme,group.background,childTarget);else drawBlock(child,childX,yy,childW,true,group.theme,group.background,childTarget);
         });
         yy+=rowHeight+8;
       });
@@ -2882,7 +2885,7 @@ export function createSlideEditor() {
       jiraStatuses.clear();for(const [key,value] of next)jiraStatuses.set(key,value);
       const problems=failed+invalid;jiraSyncLastProblem=problems;
       setMessage((problems?'Статусы Jira обновлены: '+success+'. Не удалось получить: '+problems+'. Для них используется введённый статус.':'Статусы Jira обновлены: '+success+'.')+(missingColor?' Jira не вернула цвет для '+missingColor+' статусов; используется ручной цвет.':''),problems || missingColor?'error':'info');
-      if(container)render();
+      if(container){refreshInspector();redraw();}
     })();jiraSyncPromise=work;work.finally(()=>{if(jiraSyncPromise===work)jiraSyncPromise=null;});return work;
   }
   function entityList(item,kind){return kind==='links' || kind==='tasks'?(item[kind] || []):kind==='activities'?(item.gantt?.activities || []):kind==='events'?(item.calendar?.events || []):[];}
@@ -2974,7 +2977,7 @@ export function createSlideEditor() {
       html+=weightedField('Заголовок карточки','data-se-field="title"',item.title,'data-se-field="titleWeight"',item.titleWeight,false,700)+'<label>Описание карточки<textarea data-se-field="body" rows="2">'+escapeHtml(item.body || '')+'</textarea></label><label>Толщина описания<select data-se-field="bodyWeight">'+weightOptions(item.bodyWeight,400)+'</select></label>';
       html+='<div class="se-inline-selects"><label>Значение<input maxlength="1000" '+attr('value')+' value="'+escapeHtml(v.value)+'"></label><label>Единица<input maxlength="1000" '+attr('unit')+' value="'+escapeHtml(v.unit)+'" placeholder="%, тыс."></label></div><label>Изменение<input maxlength="1000" '+attr('delta')+' value="'+escapeHtml(v.delta)+'" placeholder="Необязательно"></label>';
       if(v.delta)html+='<div class="se-inline-selects"><label>Направление<select '+attr('trend')+'>'+[['up','Вверх'],['down','Вниз'],['neutral','Без стрелки']].map(([key,label])=>'<option value="'+key+'" '+(v.trend===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label><label>Оценка<select '+attr('sentiment')+'>'+[['positive','Хорошо'],['negative','Плохо'],['neutral','Нейтрально']].map(([key,label])=>'<option value="'+key+'" '+(v.sentiment===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>';
-      html+='<div class="se-option-group"><strong>Сравнение с предыдущим периодом</strong><div class="se-inline-selects"><label>Предыдущее значение<input maxlength="1000" '+attr('previous')+' value="'+escapeHtml(v.previous)+'" placeholder="Необязательно"></label><label>Его период<input maxlength="1000" '+attr('period')+' value="'+escapeHtml(v.period)+'" placeholder="Необязательно"></label></div></div><label>Примечание<textarea maxlength="1000" '+attr('note')+' rows="2">'+escapeHtml(v.note)+'</textarea></label>';
+      html+='<div class="se-option-group"><strong>Сравнение с предыдущим периодом</strong><div class="se-inline-selects"><label>Предыдущее значение<input maxlength="1000" '+attr('previous')+' value="'+escapeHtml(v.previous)+'" placeholder="Необязательно"></label><label>Его период<input maxlength="1000" '+attr('period')+' value="'+escapeHtml(v.period)+'" placeholder="Необязательно"></label></div></div><label>Примечание<textarea maxlength="1000" '+attr('note')+' rows="2">'+escapeHtml(v.note)+'</textarea></label>'+(v.note?'<label>Расположение примечания<select '+attr('notePosition')+'>'+[['auto','Автоматически'],['side','Справа от заголовка'],['below','Под описанием']].map(([key,label])=>'<option value="'+key+'" '+((v.notePosition || 'auto')===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="se-hint">В узкой карточке примечание переносится под описание.</p>':'');
     }
     html+='<button type="button" class="se-delete" data-se-action="delete-'+kind+'">Удалить '+title.toLowerCase()+'</button>';
     return disclosure(item,kind,title,'Добавлен',html);
@@ -3051,7 +3054,7 @@ export function createSlideEditor() {
     }
     if(item.type==='accent') html+='<div class="se-color-row"><label>Цвет шапки<select data-se-field="colorMode"><option value="inherit" '+(item.colorMode==='inherit'?'selected':'')+'>По теме</option><option value="explicit" '+(item.colorMode!=='inherit'?'selected':'')+'>Свой цвет</option></select></label>'+(item.colorMode==='inherit'?'':'<label>Готовый цвет<select data-se-field="color">'+colorOptions(item.color)+'</select></label><label>Свой<input type="color" data-se-field="color" aria-label="Свой цвет шапки" value="'+validColor(item.color,'#AEFF65')+'"></label>')+'</div>';
     html+='<div class="se-section"><label>Цветовая тема<select data-se-field="themeMode"><option value="inherit" '+((item.themeMode || 'inherit')==='inherit'?'selected':'')+'>Наследовать</option><option value="auto" '+(item.themeMode==='auto'?'selected':'')+'>Авто / стандартная</option><option value="custom" '+(item.themeMode==='custom'?'selected':'')+'>Своя тема</option></select></label>'+(item.themeMode==='custom'?'<label>Выбранная тема<select data-se-field="themePalette">'+[['blue','Синяя'],['violet','Фиолетовая'],['green','Зелёная'],['graphite','Графитовая']].map(([value,label])=>'<option value="'+value+'" '+((item.themePalette || 'blue')===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label>':'')+'<p class="se-hint">Явные цвета элементов сохраняются при смене темы.</p></div>';
-    if(isGroup) html+='<label>Положение названия<select data-se-field="titlePosition"><option value="inside" '+((item.titlePosition || 'inside')==='inside'?'selected':'')+'>Внутри группы</option><option value="top" '+(item.titlePosition==='top'?'selected':'')+'>Снаружи сверху</option><option value="bottom" '+(item.titlePosition==='bottom'?'selected':'')+'>Снаружи снизу</option></select></label><div class="se-section"><label>Колонки внутри группы<select data-se-field="innerColumns">'+[1,2,3].map(n=>'<option value="'+n+'" '+(Number(item.innerColumns || 1)===n?'selected':'')+'>'+n+' '+(n===1?'колонка':'колонки')+'</option>').join('')+'</select></label>'+
+    if(isGroup) html+='<label>Положение названия<select data-se-field="titlePosition"><option value="inside" '+((item.titlePosition || 'inside')==='inside'?'selected':'')+'>Внутри группы</option><option value="top" '+(item.titlePosition==='top'?'selected':'')+'>Снаружи сверху</option><option value="bottom" '+(item.titlePosition==='bottom'?'selected':'')+'>Снаружи снизу</option></select></label><div class="se-section"><label>Колонки внутри группы<select data-se-field="innerColumns">'+[1,2,3].map(n=>'<option value="'+n+'" '+(Number(item.innerColumns || 1)===n?'selected':'')+'>'+n+' '+(n===1?'колонка':'колонки')+'</option>').join('')+'</select></label>'+(Number(item.innerColumns || 1)>1?'<label>Пропорции колонок<select data-se-field="innerRatio">'+groupRatios(Number(item.innerColumns)).map(([key,label])=>'<option value="'+key+'" '+((item.innerRatio || 'equal')===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label>':'')+
       '<div class="se-actions"><button type="button" data-se-action="add-island">+ Остров</button><button type="button" data-se-action="add-group-child">+ Группа</button><button type="button" data-se-action="add-chart-child">+ График</button><button type="button" data-se-action="add-metrics-child">+ Показатели</button><button type="button" data-se-action="add-kpi-child">+ KPI</button></div></div>';
     html+='<div class="se-actions"><button type="button" data-se-action="up" '+(found.index===0?'disabled':'')+' aria-label="Переместить выше">↑ Выше</button><button type="button" data-se-action="down" '+(found.index===found.list.length-1?'disabled':'')+' aria-label="Переместить ниже">↓ Ниже</button></div>';
     const destinations=moveDestinations(found);html+='<label>Переместить элемент<select data-se-move-destination><option value="">Выберите место</option><optgroup label="Колонки слайда">'+doc.columns.map((_,i)=>'<option value="column:'+i+'" '+(!found.parent && i===found.column?'disabled':'')+'>Колонка '+(i+1)+'</option>').join('')+'</optgroup>'+(destinations.length?'<optgroup label="Группы">'+destinations.map(option=>'<option value="'+escapeHtml(option.value)+'">'+escapeHtml(option.label)+'</option>').join('')+'</optgroup>':'')+'</select></label><p class="se-hint">Элемент и его содержимое сохранятся; унаследованная тема может измениться.</p>';
@@ -3266,7 +3269,7 @@ export function createSlideEditor() {
       else if(target.dataset.seVizSeriesMarker!==undefined){const i=Number(target.dataset.seVizSeriesMarker);if(kind!=='chart'||!Number.isInteger(i)||i<0||i>7)return false;v.seriesMarkers ||= [];while(v.seriesMarkers.length<=i)v.seriesMarkers.push(true);v.seriesMarkers[i]=target.checked;}
       else if(target.dataset.seVizMetricColor!==undefined){const i=Number(target.dataset.seVizMetricColor);if(kind!=='metrics'||!Number.isInteger(i)||i<0||i>23||!(target.value==='' || /^#[0-9a-f]{6}$/i.test(target.value)))return false;v.colors ||= [];while(v.colors.length<=i)v.colors.push('');v.colors[i]=target.value;}
       else if(target.dataset.seVizColor!==undefined){const i=Number(target.dataset.seVizColor),palette=['#AEFF65','#6A9CFC','#A989EF','#FA0F55','#FFCA56','#48D7B3'];if(kind!=='chart'||!Number.isInteger(i)||i<0||i>7||!/^#[0-9a-f]{6}$/i.test(target.value))return false;while(v.colors.length<=i)v.colors.push(palette[v.colors.length%palette.length]);v.colors[i]=target.value;}
-      else {const key=target.dataset.seVizField;if(!Object.hasOwn(v,key))return false;v[key]=target.type==='checkbox'?target.checked:['height','columns'].includes(key)?Number(target.value):kind==='kpi'?target.value.slice(0,1000):target.value;}
+      else {const key=target.dataset.seVizField;if(kind==='kpi' && key==='notePosition' && !Object.hasOwn(v,key))v.notePosition='auto';if(!Object.hasOwn(v,key))return false;v[key]=target.type==='checkbox'?target.checked:['height','columns'].includes(key)?Number(target.value):kind==='kpi'?target.value.slice(0,1000):target.value;}
       sectionState.set(sectionKey(item,kind),true);
     } else if(target.dataset.seSpeaker) {const person=(doc.coverExtraSpeakers || []).find(p=>p.id===target.dataset.seSpeakerId);if(!person || !['name','description'].includes(target.dataset.seSpeaker))return false;person[target.dataset.seSpeaker]=target.value;
     } else if(target.dataset.seDoc) {
@@ -3276,7 +3279,7 @@ export function createSlideEditor() {
       doc[key]=key.endsWith('Weight')?Number(target.value):target.value;
       const label=container?.querySelector('[data-se-slide="'+deck.activeId+'"] strong');if(label && key==='title')label.textContent=doc.title || 'Без названия';
     } else if(target.dataset.seField && item) {
-      const key=target.dataset.seField;item[key]=key.endsWith('Weight')||key==='innerColumns'||key==='imageShade'?Number(target.value):target.value;
+      const key=target.dataset.seField;item[key]=key.endsWith('Weight')||key==='innerColumns'||key==='imageShade'?Number(target.value):target.value;if(key==='innerColumns' && !groupRatios(item.innerColumns).some(option=>option[0]===item.innerRatio))item.innerRatio='equal';
       if(key==='color')item.colorMode='explicit';if(key==='backgroundColor')item.backgroundColorMode='explicit';if(key==='backgroundColorMode' && target.value==='explicit' && !item.backgroundColor)item.backgroundColor='#0C0E10';if(key==='themeMode' && target.value==='custom' && !item.themePalette)item.themePalette='blue';
       if(key==='linksLayout')sectionState.set(sectionKey(item,'links'),true);
       if(key==='title') {
@@ -3330,6 +3333,25 @@ export function createSlideEditor() {
     } else return false;
     save();redraw();return true;
   }
+  // Update the inspector in place so changing one field does not replace the
+  // whole panel, lose focus or flash the surrounding editor.
+  function refreshInspector() {
+    const body=container?.querySelector('.se-inspector-body');if(!body)return;
+    const focus=focusSelector(document.activeElement),scroll=body.scrollTop,template=document.createElement('div');template.innerHTML=inspector();
+    function patch(oldNode,newNode){
+      if(oldNode.nodeType!==newNode.nodeType || oldNode.nodeName!==newNode.nodeName){oldNode.replaceWith(newNode.cloneNode(true));return;}
+      if(oldNode.nodeType===3){if(oldNode.nodeValue!==newNode.nodeValue)oldNode.nodeValue=newNode.nodeValue;return;}
+      if(oldNode.nodeType!==1)return;
+      for(const attr of [...oldNode.attributes])if(!newNode.hasAttribute(attr.name))oldNode.removeAttribute(attr.name);
+      for(const attr of [...newNode.attributes])if(oldNode.getAttribute(attr.name)!==attr.value)oldNode.setAttribute(attr.name,attr.value);
+      let i=0;while(i<newNode.childNodes.length){const fresh=newNode.childNodes[i],current=oldNode.childNodes[i];if(!current)oldNode.appendChild(fresh.cloneNode(true));else patch(current,fresh);i++;}while(oldNode.childNodes.length>newNode.childNodes.length)oldNode.lastChild.remove();
+      if(oldNode.tagName==='INPUT'){if(oldNode.type==='checkbox')oldNode.checked=newNode.checked;else if(oldNode.type!=='file' && oldNode.value!==newNode.value)oldNode.value=newNode.value;}
+      else if(oldNode.tagName==='SELECT' && oldNode.value!==newNode.value)oldNode.value=newNode.value;
+      else if(oldNode.tagName==='TEXTAREA' && oldNode.value!==newNode.value)oldNode.value=newNode.value;
+    }
+    let i=0;while(i<template.childNodes.length){const fresh=template.childNodes[i],current=body.childNodes[i];if(current)patch(current,fresh);else body.appendChild(fresh.cloneNode(true));i++;}while(body.childNodes.length>template.childNodes.length)body.lastChild.remove();
+    body.scrollTop=scroll;if(focus && !body.contains(document.activeElement))body.querySelector(focus)?.focus({preventScroll:true});
+  }
   function onInput(event) {
     const target=event.target;
     if(target.matches('[data-se-cover-position-number]')){applyCoverPositionNumber(target);return;}
@@ -3364,10 +3386,10 @@ export function createSlideEditor() {
       return;
     }
     if(target.matches('[data-se-column-align]')){const index=Number(target.dataset.seColumnAlign);if(Number.isInteger(index) && doc.columns[index] && ['flow','bottom'].includes(target.value)){doc.columnAlignments=doc.columns.map((_,i)=>i===index?target.value:doc.columnAlignments?.[i] || 'flow');save();render();}return;}
-    if(target.tagName==='SELECT' || target.type==='checkbox') {const entityField=target.dataset.seEntityField,kind=target.dataset.seEntityKind,refresh=['links','tasks'].includes(kind) && ['jiraSync','statusVisible','linkId','type'].includes(entityField);if(applyInput(target)){render();if(refresh)void refreshJiraStatuses();}return;}
+    if(target.tagName==='SELECT' || target.type==='checkbox') {const entityField=target.dataset.seEntityField,kind=target.dataset.seEntityKind,refresh=['links','tasks'].includes(kind) && ['jiraSync','statusVisible','linkId','type'].includes(entityField);if(applyInput(target)){if(target.closest('.se-inspector-body'))refreshInspector();else render();if(refresh)void refreshJiraStatuses();}return;}
     if(target.dataset.seEntityField==='url' && ['links','tasks'].includes(target.dataset.seEntityKind)){void refreshJiraStatuses();return;}
-    if(target.dataset.seVizField==='delta'){render();return;}
-    if(target.type==='color')render();
+    if(['delta','note'].includes(target.dataset.seVizField)){refreshInspector();return;}
+    if(target.type==='color'){if(target.closest('.se-inspector-body'))refreshInspector();else render();}
   }
   function setMessage(value,kind='info') {
     message=value;messageKind=kind;const el=container?.querySelector('[data-se-message]');
