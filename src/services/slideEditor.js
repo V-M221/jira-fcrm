@@ -209,7 +209,7 @@ export function createSlideEditor() {
       if (item.table !== undefined && !validTable(item.table)) return false;
       if(item.tables!==undefined && (!Array.isArray(item.tables) || !item.tables.every(table=>{if(!table || typeof table.id!=='string' || !table.id || tableIds.has(table.id))return false;tableIds.add(table.id);return validTable(table);})))return false;
       const unique=value=>{if(!value || typeof value.id!=='string' || !value.id || entityIds.has(value.id))return false;entityIds.add(value.id);return true;};
-      if(item.links!==undefined && (!Array.isArray(item.links) || !item.links.every(link=>unique(link) && ['jira','planner','figma'].includes(link.type) && (link.placement===undefined || ['content','top','bottom'].includes(link.placement)) && typeof link.label==='string' && typeof link.url==='string' && (link.status===undefined || typeof link.status==='string') && (link.variant===undefined || ['prominent','compact'].includes(link.variant)) && (link.appearance===undefined || ['color','neutral'].includes(link.appearance)) && (link.jiraTitle===undefined || ['outside','inside'].includes(link.jiraTitle)) && (link.statusVisible===undefined || typeof link.statusVisible==='boolean') && (link.jiraSync===undefined || typeof link.jiraSync==='boolean') && (link.statusColorMode===undefined || ['inherit','explicit','neutral'].includes(link.statusColorMode)) && (link.statusColor===undefined || /^#[0-9a-f]{6}$/i.test(link.statusColor)) && validWeight(link.labelWeight) && validWeight(link.statusWeight))))return false;
+      if(item.links!==undefined && (!Array.isArray(item.links) || !item.links.every(link=>unique(link) && ['jira','planner','figma'].includes(link.type) && (link.placement===undefined || ['content','top','bottom'].includes(link.placement)) && typeof link.label==='string' && typeof link.url==='string' && (link.status===undefined || typeof link.status==='string') && (link.variant===undefined || ['prominent','compact'].includes(link.variant)) && (link.appearance===undefined || ['color','neutral'].includes(link.appearance)) && (link.jiraTitle===undefined || ['outside','inside'].includes(link.jiraTitle)) && (link.jiraIconOnly===undefined || typeof link.jiraIconOnly==='boolean') && (link.statusPlacement===undefined || ['inline','right'].includes(link.statusPlacement)) && (link.statusVisible===undefined || typeof link.statusVisible==='boolean') && (link.jiraSync===undefined || typeof link.jiraSync==='boolean') && (link.statusColorMode===undefined || ['inherit','explicit','neutral'].includes(link.statusColorMode)) && (link.statusColor===undefined || /^#[0-9a-f]{6}$/i.test(link.statusColor)) && validWeight(link.labelWeight) && validWeight(link.statusWeight))))return false;
       const validEntityColor=value=>(value.color===undefined || typeof value.color==='string') && (value.colorMode===undefined || ['inherit','auto','explicit'].includes(value.colorMode));
       if(item.tasks!==undefined && (!Array.isArray(item.tasks) || !item.tasks.every(task=>unique(task) && typeof task.label==='string' && typeof task.status==='string' && (task.url===undefined || typeof task.url==='string') && (task.linkId===undefined || typeof task.linkId==='string') && (task.showNumber===undefined || typeof task.showNumber==='boolean') && (task.statusVisible===undefined || typeof task.statusVisible==='boolean') && (task.jiraSync===undefined || typeof task.jiraSync==='boolean') && (task.contentLayout===undefined || ['vertical','horizontal'].includes(task.contentLayout)) && validEntityColor(task) && validWeight(task.labelWeight) && validWeight(task.statusWeight))))return false;
       if(item.chart!==undefined){const v=item.chart;if(!v || !['line','bar'].includes(v.type) || typeof v.data!=='string' || v.data.length>100000 || !Array.isArray(v.colors) || v.colors.length>8 || !v.colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)) || (v.widths!==undefined && (!Array.isArray(v.widths) || v.widths.length>8 || !v.widths.every(n=>[1,2,3,4].includes(Number(n))))) || (v.seriesMarkers!==undefined && (!Array.isArray(v.seriesMarkers) || v.seriesMarkers.length>8 || !v.seriesMarkers.every(x=>typeof x==='boolean'))) || ![190,260,320,380].includes(Number(v.height)) || !['top','bottom'].includes(v.xAxis) || !['left','right'].includes(v.yAxis) || !['top','bottom','left','right','none'].includes(v.legend) || !['none','all','last'].includes(v.labels) || !['xTitle','yTitle','min','max'].every(key=>typeof v[key]==='string') || !['smooth','markers','showX','showY','grid'].every(key=>typeof v[key]==='boolean'))return false;}
@@ -1364,30 +1364,31 @@ export function createSlideEditor() {
       }
       if(opts.badgeRow){
         const backdrop=hex(opts.ownerBackground,palette.surface),fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff',size=11,pad=8,lineHeight=14;
-        const caption=(hasTitle?(item.type==='jira' && item.jiraTitle==='inside'?title:type+' · '+title):type)+(shownStatus?' · '+shownStatus:'');
-        const available=Math.max(1,maxWidth-pad*2);setFont(ctx,item.labelWeight,size);
-        const lines=wrap(ctx,caption,available,item.labelWeight,issues,id,'Ссылка',size),width=Math.min(maxWidth,Math.max(1,Math.ceil(Math.max(...lines.map(line=>ctx.measureText(line).width),0))+pad*2)),height=Math.max(20,lines.length*lineHeight+6),unitOps=[];
-        addRect(unitOps,0,0,width,height,fill,5);
-        lines.forEach((value,i)=>addText(unitOps,value,pad,glyphTop(ctx,value,item.labelWeight,size,(height-lines.length*lineHeight)/2+i*lineHeight+lineHeight/2),item.labelWeight,ink,size));
+        const iconOnly=item.type==='jira' && item.jiraIconOnly===true,caption=iconOnly?[hasTitle?title:'',shownStatus].filter(Boolean).join(' · '):(hasTitle?(item.type==='jira' && item.jiraTitle==='inside'?title:type+' · '+title):type)+(shownStatus?' · '+shownStatus:'');
+        const iconWidth=iconOnly?16:0,available=Math.max(1,maxWidth-pad*2-iconWidth);setFont(ctx,item.labelWeight,size);
+        const lines=caption?wrap(ctx,caption,available,item.labelWeight,issues,id,'Ссылка',size):[],width=Math.min(maxWidth,Math.max(20,Math.ceil(Math.max(...lines.map(line=>ctx.measureText(line).width),0))+pad*2+iconWidth)),height=Math.max(20,lines.length*lineHeight+6),unitOps=[];
+        addRect(unitOps,0,0,width,height,fill,5);if(iconOnly)addJiraIcon(unitOps,pad,(height-12)/2,12,ink);
+        lines.forEach((value,i)=>addText(unitOps,value,pad+iconWidth,glyphTop(ctx,value,item.labelWeight,size,(height-lines.length*lineHeight)/2+i*lineHeight+lineHeight/2),item.labelWeight,ink,size));
         return {id,type,title,href,accessible:type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:''),compact:true,textOnly:false,w:width,h:height,ops:unitOps};
       }
       const backdrop=compact || textOnly?hex(opts.ownerBackground,palette.surface):palette.surface;
       const outer=0,innerMax=Math.max(1,maxWidth-outer*2),gap=5,linkSize=11,linkLineHeight=14;
       const inside=!textOnly && item.type==='jira' && item.jiraTitle==='inside' && hasTitle;
-      const typeText=textOnly?'':inside?title:type,externalTitle=textOnly?(hasTitle?title:type):(inside || !hasTitle?'':title);
-      const typeWeight=inside?item.labelWeight:700,icon=!textOnly && item.type==='jira' && (compact || inside),iconPart=icon?16:0;
-      const typePadX=6,typeNatural=typeText?Math.ceil(textNaturalWidth(ctx,typeText,typeWeight,linkSize))+typePadX*2+iconPart:0;
+      const iconOnly=item.type==='jira' && item.jiraIconOnly===true,typeText=textOnly?'':inside?title:iconOnly?'':type,externalTitle=textOnly?(hasTitle?title:type):(inside || !hasTitle?'':title);
+      const typeWeight=inside?item.labelWeight:700,icon=!textOnly && item.type==='jira' && (compact || inside || iconOnly),iconPart=icon?16:0;
+      const typePadX=6,typeNatural=typeText?Math.ceil(textNaturalWidth(ctx,typeText,typeWeight,linkSize))+typePadX*2+iconPart:iconOnly?24:0;
       const protectedTitle=compact && !!opts.backgroundImage,titlePad=protectedTitle?5:0;
       const titleNatural=externalTitle?Math.ceil(textNaturalWidth(ctx,externalTitle,item.labelWeight,linkSize))+titlePad*2:0;
       const statusMode=item.statusColorMode || 'neutral',statusPad=textOnly?0:7;
       const statusNatural=shownStatus?Math.ceil(textNaturalWidth(ctx,shownStatus,item.statusWeight,linkSize))+statusPad*2:0;
       const natural=[typeNatural,titleNatural,statusNatural].filter(n=>n>0).reduce((sum,n,index)=>sum+n+(index?gap:0),0)+outer*2;
-      const unitWidth=!compact && !textOnly && orientation==='vertical'?maxWidth:Math.min(maxWidth,Math.max(1,natural));
+      const pinStatus=item.statusPlacement==='right' && !!shownStatus && orientation==='vertical';
+      const unitWidth=(!compact || pinStatus) && !textOnly && orientation==='vertical'?maxWidth:Math.min(maxWidth,Math.max(1,natural));
       const innerWidth=Math.max(1,unitWidth-outer*2),segments=[];
-      if(typeText){
+      if(typeText || iconOnly){
         const typeWidth=Math.min(innerWidth,Math.max(1,typeNatural)),textWidth=typeWidth-typePadX*2-iconPart;
-        if(textWidth<1)addIssue(issues,'width','Не хватает места для типа ссылки',id);
-        const lines=wrap(ctx,typeText,Math.max(1,textWidth),typeWeight,issues,id,'Тип ссылки',linkSize);
+        if(typeText && textWidth<1)addIssue(issues,'width','Не хватает места для типа ссылки',id);
+        const lines=typeText?wrap(ctx,typeText,Math.max(1,textWidth),typeWeight,issues,id,'Тип ссылки',linkSize):[];
         segments.push({kind:'type',w:typeWidth,h:Math.max(20,lines.length*linkLineHeight+6),lines,weight:typeWeight,padX:typePadX,icon});
       }
       if(externalTitle){
@@ -1408,7 +1409,7 @@ export function createSlideEditor() {
         const required=current.length?gap:0;
         if(current.length && lineW+required+segment.w>innerWidth+.001)flush();
         const offset=current.length?gap:0;
-        current.push({...segment,x:lineW+offset});lineW+=offset+segment.w;lineH=Math.max(lineH,segment.h);
+        if(pinStatus && segment.kind==='status'){const rightX=innerWidth-segment.w;if(current.length && lineW+gap>rightX)flush();current.push({...segment,x:rightX});lineW=innerWidth;}else{current.push({...segment,x:lineW+offset});lineW+=offset+segment.w;}lineH=Math.max(lineH,segment.h);
       }
       flush();
       const contentHeight=lines.reduce((sum,line,index)=>sum+line.h+(index?gap:0),0);
@@ -1418,11 +1419,11 @@ export function createSlideEditor() {
       for(const line of lines){
         for(const segment of line.items){
           // Keep the first line aligned even when another segment wraps.
-          const xx=outer+segment.x,sy=yy,firstCentre=yy+(line.h-segment.lines.length*linkLineHeight)/2+linkLineHeight/2;
+          const xx=outer+segment.x,sy=yy+(line.h-segment.h)/2,firstCentre=sy+(segment.h-segment.lines.length*linkLineHeight)/2+linkLineHeight/2;
           if(segment.kind==='type'){
             const fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff';
             addRect(unitOps,xx,sy,segment.w,segment.h,fill,5,neutral?ink:'');
-            if(segment.icon)addJiraIcon(unitOps,xx+segment.padX,firstCentre-6,12,ink);
+            if(segment.icon)addJiraIcon(unitOps,xx+segment.padX,sy+(segment.h-12)/2,12,ink);
             segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX+(segment.icon?16:0),glyphTop(ctx,value,segment.weight,linkSize,firstCentre+i*linkLineHeight),segment.weight,ink,linkSize));
           } else if(segment.kind==='title'){
             const inheritedInk=textOnly && !neutral?palette.accent:palette.text;
@@ -1472,7 +1473,7 @@ export function createSlideEditor() {
       try {
         links.forEach((value,index)=>{
           const item=value && typeof value==='object'?value:{},id=validateId(item.id,index,ids,issues,'link');
-          units.push(measureLinkUnit(ctx,item,id,opts.grouped?Math.max(1,w-20):w,opts.grouped?'horizontal':orientation,result.palette,issues,opts));
+          units.push(measureLinkUnit(ctx,item,id,opts.grouped?Math.max(1,w-20):w,opts.grouped && orientation==='horizontal'?'horizontal':orientation,result.palette,issues,opts));
         });
         if(opts.grouped && units.length){
           const inset=10,gap=12,rows=[];let current=[],used=0;
@@ -2257,7 +2258,7 @@ export function createSlideEditor() {
           points.forEach((p,i)=>{const value=p.values[j];if(!Number.isFinite(value)){flush();return;}const y=yFor(value),x=xs[i];let labelX=x;
             if(chart.type==='bar'){const group=Math.min(step*.8,90),barW=Math.max(1,(group-(series.length-1)*3)/series.length),bx=x-group/2+j*(barW+3),zero=yFor(0);rect(bx,Math.min(y,zero),barW,Math.max(1,Math.abs(zero-y)),seriesItem.color,2);labelX=bx+barW/2;}else run.push({x,y});
             if(chart.type!=='bar' && chart.markers!==false && seriesItem.markers)ops.push({kind:'dot',x,y,r:4,color:seriesItem.color});
-            if(chart.labels==='all' || (chart.labels==='last' && i===last)){const label=fmt(value)+(p.percent[j]?'%':'');ctx.font=font(400,13,DISPLAY_FONT);const lw=ctx.measureText(label).width+8,lh=17,candidates=[];for(const dy of [-22,8,-40,26,-58,44])for(const dx of [0,-lw*.7,lw*.7]){const cx=Math.max(left+lw/2+2,Math.min(right-lw/2-2,labelX+dx)),cy=Math.max(top+2,Math.min(bottom-lh-2,y+dy));const box={left:cx-lw/2,right:cx+lw/2,top:cy,bottom:cy+lh,cx,cy};const collisions=valueLabelBoxes.filter(b=>box.left<b.right+2 && box.right>b.left-2 && box.top<b.bottom+2 && box.bottom>b.top-2).length;const hits=obstacles.filter(pt=>pt.x>=box.left-3 && pt.x<=box.right+3 && pt.y>=box.top-3 && pt.y<=box.bottom+3).length;box.score=collisions*100+hits*10+Math.abs(dy)*.01+Math.abs(dx)*.02;candidates.push(box);}candidates.sort((a,b)=>a.score-b.score);const best=candidates[0];if(best.score>=100)issue(warnings,'Метки данных могут пересекаться. Покажите только последние или увеличьте график.');valueLabelBoxes.push(best);valueLabels.push({label,box:best,color:seriesItem.color,anchorX:labelX,anchorY:y});}
+            if(chart.labels==='all' || (chart.labels==='last' && i===last)){const label=fmt(value)+(p.percent[j]?'%':'');ctx.font=font(400,13,DISPLAY_FONT);const lw=ctx.measureText(label).width+8,lh=17,candidates=[];for(const dy of [-22,8,-40,26,-58,44,-76,62,-94,80])for(const dx of [0,-lw*.7,lw*.7,-lw*1.4,lw*1.4]){const cx=Math.max(left+lw/2+2,Math.min(right-lw/2-2,labelX+dx)),cy=Math.max(top+2,Math.min(bottom-lh-2,y+dy));const box={left:cx-lw/2,right:cx+lw/2,top:cy,bottom:cy+lh,cx,cy};const collisions=valueLabelBoxes.filter(b=>box.left<b.right+2 && box.right>b.left-2 && box.top<b.bottom+2 && box.bottom>b.top-2).length;const hits=obstacles.filter(pt=>pt.x>=box.left-3 && pt.x<=box.right+3 && pt.y>=box.top-3 && pt.y<=box.bottom+3).length;box.collisions=collisions;box.score=hits*10+Math.abs(cy+lh/2-y)*.04+Math.abs(cx-labelX)*.03;candidates.push(box);}const free=candidates.filter(box=>box.collisions===0);free.sort((a,b)=>a.score-b.score);const best=free[0];if(!best){issue(warnings,'Часть подписей значений скрыта: увеличьте график или выберите меньше меток.');return;}valueLabelBoxes.push(best);valueLabels.push({label,box:best,color:seriesItem.color,anchorX:labelX,anchorY:y});}
           });flush();
         });
         ops.splice(plotStart,0,...plotPaths);
@@ -2275,8 +2276,8 @@ export function createSlideEditor() {
         const cols=Math.max(1,Math.min(6,Number(metrics.columns)||3)),gap=8,cw=(w-(cols-1)*gap)/cols;
         for(let start=0;start<Math.min(24,list.length);start+=cols){
           const cells=list.slice(start,start+cols).map((row,offset)=>{ctx.font=font(400,16,DISPLAY_FONT);const title=splitLines(ctx,row[0] || '',Math.max(1,cw-8));ctx.font=font(700,20,DISPLAY_FONT);const value=splitLines(ctx,row[1] || '',Math.max(1,cw-8));ctx.font=font(400,12,DISPLAY_FONT);const notes=row[2]?splitLines(ctx,row[2],Math.max(1,cw-8)):[];if(title.length>2 || value.length>1)issue(errors,'Показатель не помещается: сократите текст или уменьшите число колонок.');if(notes.length>1)issue(errors,'Пояснение показателя не помещается: сократите текст или уменьшите число колонок.');return {title:title.slice(0,2),value:value[0] || '',notes,offset,index:start+offset};});
-          const titleHeight=Math.max(1,...cells.map(cell=>cell.title.length))*19,valueY=cursor+titleHeight+3,hasNotes=cells.some(cell=>cell.notes.length),rowHeight=titleHeight+3+24+(hasNotes?18:0)+10;
-          cells.forEach(cell=>{const x=cell.offset*(cw+gap);cell.title.forEach((v,j)=>text(v,x,cursor+j*19,16,400,ink));const valueInk=hex(metrics.colors?.[cell.index],ink);if(metrics.colors?.[cell.index] && colorContrast(valueInk,background)<4.5)issue(warnings,'Цвет показателя может быть плохо виден на фоне.');text(cell.value,x,valueY,20,700,valueInk);if(cell.notes.length)text(cell.notes[0],x,valueY+25,12,400,muted);if(metrics.dividers!==false && cell.offset>0)line(x-gap/2,cursor,x-gap/2,cursor+rowHeight-10);});cursor+=rowHeight;
+          const rowHeight=Math.max(...cells.map(cell=>Math.max(1,cell.title.length)*19+3+24+(cell.notes.length?18:0)))+10;
+          cells.forEach(cell=>{const x=cell.offset*(cw+gap),valueY=cursor+Math.max(1,cell.title.length)*19+3;cell.title.forEach((v,j)=>text(v,x,cursor+j*19,16,400,ink));const valueInk=hex(metrics.colors?.[cell.index],ink);if(metrics.colors?.[cell.index] && colorContrast(valueInk,background)<4.5)issue(warnings,'Цвет показателя может быть плохо виден на фоне.');text(cell.value,x,valueY,20,700,valueInk);if(cell.notes.length)text(cell.notes[0],x,valueY+25,12,400,muted);if(metrics.dividers!==false && cell.offset>0)line(x-gap/2,cursor,x-gap/2,cursor+rowHeight-10);});cursor+=rowHeight;
         }
       }
       const kpi=item.kpi;
@@ -2881,7 +2882,7 @@ export function createSlideEditor() {
     }return {keys:[...keys],invalid,enabled};
   }
   function jiraStatusColor(status) {
-    const palette={'blue-gray':'#4A6785','medium-gray':'#707070','yellow':'#FFD351','green':'#14892C','blue':'#0052CC','red':'#DE350B'};
+    const palette={'blue-gray':'#4A6785','medium-gray':'#707070','yellow':'#0052CC','green':'#14892C','blue':'#0052CC','red':'#DE350B'};
     for(const value of [status?.statusColor,status?.statusCategory?.colorName]){const raw=String(value || '').trim().toLowerCase();if(/^#[0-9a-f]{6}$/.test(raw))return raw;if(palette[raw])return palette[raw];}
     const category=status?.statusCategory,key=String(category?.key || '').trim().toLowerCase(),categoryColors={new:palette['blue-gray'],done:palette.green,indeterminate:palette.yellow,undefined:palette['medium-gray']};if(Object.hasOwn(categoryColors,key))return categoryColors[key];
     const ids={'1':palette['medium-gray'],'2':palette['blue-gray'],'3':palette.green,'4':palette.yellow};return ids[String(category?.id || '')] || '';
@@ -2911,13 +2912,13 @@ export function createSlideEditor() {
       const placement=linkPosition(entity),linkView=textOnlyLink(entity)?'text':entity.variant || 'prominent',statusMode=entity.statusColorMode || 'neutral',statusColor=validColor(entity.statusColor,'#2559F6');
       html+='<div class="se-option-group"><strong>Ссылка</strong><label>Тип ссылки<select '+attr('type')+'><option value="jira" '+(actualLinkType(entity)==='jira'?'selected':'')+'>Jira</option><option value="planner" '+(actualLinkType(entity)==='planner'?'selected':'')+'>Planner</option><option value="figma" '+(actualLinkType(entity)==='figma'?'selected':'')+'>Figma</option></select></label>';
       html+=weightedField('Название ссылки',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
-      if(entity.type==='jira' && linkView!=='text')html+='<label>Как показывать название Jira<select '+attr('jiraTitle')+'><option value="outside" '+((entity.jiraTitle || 'outside')==='outside'?'selected':'')+'>Рядом с меткой</option><option value="inside" '+(entity.jiraTitle==='inside'?'selected':'')+'>Внутри метки</option></select></label>';
+      if(entity.type==='jira' && linkView!=='text')html+='<label class="se-check"><input type="checkbox" '+attr('jiraIconOnly')+' '+(entity.jiraIconOnly?'checked':'')+'> Только иконка Jira без надписи</label><label>Как показывать название Jira<select '+attr('jiraTitle')+'><option value="outside" '+((entity.jiraTitle || 'outside')==='outside'?'selected':'')+'>Рядом с меткой</option><option value="inside" '+(entity.jiraTitle==='inside'?'selected':'')+'>Внутри метки</option></select></label>';
       html+='<div class="se-link-row"><label>Адрес HTTP(S)<input '+attr('url')+' value="'+escapeHtml(entity.url || '')+'" placeholder="https://…"></label><button type="button" data-se-action="open-entity" data-se-entity-kind="links" data-se-entity-id="'+id+'" aria-label="Открыть ссылку">Открыть</button></div></div>';
       html+='<div class="se-option-group"><strong>Отображение</strong><label>Расположение ссылки<select '+attr('placement')+'><option value="content" '+(placement==='content'?'selected':'')+'>В содержимом</option><option value="top" '+(placement==='top'?'selected':'')+'>Рядом с верхними бейджами</option><option value="bottom" '+(placement==='bottom'?'selected':'')+'>Рядом с нижними бейджами</option></select></label><div class="se-inline-selects"><label>Вид ссылки<select '+attr('variant')+'><option value="prominent" '+(linkView==='prominent'?'selected':'')+'>Обычная</option><option value="compact" '+(linkView==='compact'?'selected':'')+'>Компактная</option><option value="text" '+(linkView==='text'?'selected':'')+'>Только текст</option></select></label><label>Оформление<select '+attr('appearance')+'><option value="color" '+((entity.appearance || 'color')==='color'?'selected':'')+'>Цветное</option><option value="neutral" '+(entity.appearance==='neutral'?'selected':'')+'>Нейтральное</option></select></label></div></div>';
       html+='<div class="se-option-group"><strong>Статус</strong><label class="se-check"><input type="checkbox" '+attr('statusVisible')+' '+(entity.statusVisible!==false?'checked':'')+'> Показывать статус этой ссылки</label>';
       if(entity.statusVisible!==false){
         if(actualLinkType(entity)==='jira')html+='<label class="se-check"><input type="checkbox" '+attr('jiraSync')+' '+(entity.jiraSync===true?'checked':'')+'> Синхронизировать статус и цвет с Jira</label><p class="se-hint">Статус и цвет читаются из задачи Jira; при ошибке используются введённые значения.</p>';
-        html+=weightedField('Статус ссылки',attr('status'),entity.status || '',attr('statusWeight'),entity.statusWeight);
+        html+=weightedField('Статус ссылки',attr('status'),entity.status || '',attr('statusWeight'),entity.statusWeight);if(placement==='content' && linkView!=='text' && (item.linksLayout || 'vertical')==='vertical')html+='<label>Положение статуса<select '+attr('statusPlacement')+'><option value="inline" '+((entity.statusPlacement || 'inline')==='inline'?'selected':'')+'>Рядом с названием</option><option value="right" '+(entity.statusPlacement==='right'?'selected':'')+'>У правого края</option></select></label>';
         html+='<div class="se-color-row"><label>Цвет статуса<select '+attr('statusColorMode')+'><option value="inherit" '+(statusMode==='inherit'?'selected':'')+'>По теме</option><option value="neutral" '+(statusMode==='neutral'?'selected':'')+'>Нейтральный</option><option value="explicit" '+(statusMode==='explicit'?'selected':'')+'>Свой цвет</option></select></label>';
         if(statusMode==='explicit')html+='<label>Готовый цвет<select '+attr('statusColor')+'>'+colorOptions(statusColor)+'</select></label><label>Свой<input type="color" '+attr('statusColor')+' value="'+statusColor+'" aria-label="Свой цвет статуса ссылки"></label>';
         html+='</div>';
