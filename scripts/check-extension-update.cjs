@@ -7,6 +7,15 @@ const JSZip = require('jszip');
 async function main() {
   const archiveBytes = fs.readFileSync('FCRM-Chrome-3.3.zip');
   const archive = await JSZip.loadAsync(archiveBytes);
+  // These are the exact allowlists used by already-installed update.ps1.
+  const updater = fs.readFileSync('scripts/update-3.5.237.ps1', 'utf8');
+  const readList = key => { const m=updater.match(new RegExp('\\$'+key+' = @\\(([^\\r\\n]+)\\)')); assert(m, 'Updater allowlist missing: '+key); return [...m[1].matchAll(/'([^']+)'/g)].map(x=>x[1]); };
+  const required=readList('files'), allowed=new Set([...required,...readList('optional')]);
+  const names=Object.values(archive.files).filter(x=>!x.dir).map(x=>x.name);
+  for(const name of names) assert(allowed.has(name),'Installed updater rejects: '+name);
+  for(const name of required) assert.equal(names.filter(x=>x===name).length,1,'Missing or duplicate: '+name);
+  const content=await archive.file('content.js').async('string');
+  for(const notice of ['Third-party licenses','PptxGenJS','JSZip (MIT option)','pako']) assert(content.includes(notice),'Missing bundled license notice: '+notice);
   const manifest = JSON.parse(await archive.file('manifest.json').async('string'));
   const metadata = JSON.parse(fs.readFileSync('extension-version.json', 'utf8'));
   assert.equal(metadata.version, manifest.version);
