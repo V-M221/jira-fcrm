@@ -1431,7 +1431,8 @@ export function createSlideEditor() {
         segments.push({kind:'type',w:typeWidth,h:Math.max(20,lines.length*linkLineHeight+6),lines,weight:typeWeight,padX:typePadX,icon});
       }
       if(externalTitle){
-        const titleWidth=Math.min(innerWidth,Math.max(1,titleNatural));
+        const reserved=pinStatus?innerWidth-Math.min(innerWidth,typeNatural)-Math.min(innerWidth,statusNatural)-gap*((typeNatural?1:0)+1):innerWidth;
+        const titleWidth=Math.min(reserved>=40?reserved:innerWidth,Math.max(1,titleNatural));
         if(titleWidth-titlePad*2<1)addIssue(issues,'width','Не хватает места для названия ссылки',id);
         const lines=wrap(ctx,externalTitle,Math.max(1,titleWidth-titlePad*2),item.labelWeight,issues,id,'Название ссылки',linkSize);
         segments.push({kind:'title',w:titleWidth,h:Math.max(20,lines.length*linkLineHeight+6),lines,weight:item.labelWeight,padX:titlePad,protectedTitle});
@@ -3922,23 +3923,22 @@ export function createSlideEditor() {
       await fontsReady;
       if(!ready || conflict || corrupt || recoveryDecisionPending() || legacyCheckBlocked || source236Blocked || source237Blocked || !db || saveFailed) throw new Error('Сначала завершите восстановление или сохранение презентаций во вкладке «Слайды».');
       const slides=[], canvas=document.createElement('canvas');let current=null,column=3;
-      function advance(stream){column++;if(!current || column>=3){const documentValue=newDoc();documentValue.title=stream;documentValue.layout='3';documentValue.columns=[[],[],[]];documentValue.columnAlignments=['bottom','bottom','bottom'];current={id:uid(),document:documentValue};slides.push(current);column=0;}}
+      function advance(){column++;if(!current || column>=3){const documentValue=newDoc();documentValue.title=name;documentValue.layout='3';documentValue.columns=[[],[],[]];documentValue.columnAlignments=['bottom','bottom','bottom'];current={id:uid(),document:documentValue};slides.push(current);column=0;}}
       for(const stream of groups){
-        current=null;column=3;
         for(const theme of stream.themes){
-          advance(stream.name);let block=null,pieceTasks=0,previousEpic=null,island=null;
-          function startBlock(){block=createItem('group');block.title=theme.name;block.body='';block.innerColumns=1;block.children=[];current.document.columns[column].push(block);pieceTasks=0;previousEpic=null;island=null;}
+          if(!current)advance();let block=null,pieceTasks=0,previousEpic=null,island=null;
+          function startBlock(){block=createItem('group');block.title=theme.name;block.body='';block.innerColumns=1;block.children=[];block.badges=[{...badge(),id:uid(),enabled:true,text:stream.name,color:'#34373c',colorMode:'explicit',position:'bottom'}];current.document.columns[column].push(block);pieceTasks=0;previousEpic=null;island=null;}
           startBlock();
           for(const epic of theme.epics)for(const task of epic.tasks){
             for(;;){
               const fresh=previousEpic!==epic;
-              if(fresh){island=createItem('island');island.title=epic.name || '';island.body=epic.description || '';island.linksLayout='vertical';island.linksGroup='separate';block.children.push(island);}
-              island.links.push({id:uid(),type:'jira',label:task.title+(task.description?'\n'+task.description:''),url:window.location.origin+'/browse/'+encodeURIComponent(task.key),variant:'compact',jiraIconOnly:true,status:task.status || '',statusVisible:true,jiraSync:true,statusPlacement:'right',statusColorMode:'inherit',labelWeight:400,statusWeight:400});
+              if(fresh){island=createItem('island');island.title=epic.name || '';island.body=epic.description || '';island.linksLayout='vertical';island.linksGroup='grouped';block.children.push(island);}
+              island.links.push({id:uid(),type:'jira',label:task.title+(task.description?'\n'+task.description:''),url:window.location.origin+'/browse/'+encodeURIComponent(task.key),variant:'compact',appearance:'neutral',jiraIconOnly:true,status:task.status || '',statusVisible:true,jiraSync:true,statusPlacement:'right',statusColorMode:'inherit',labelWeight:400,statusWeight:400});
               const overflow=draw(canvas,current.document).problems.some(problem=>problem.label.includes('не помещается'));
               if(!overflow){pieceTasks++;previousEpic=epic;break;}
               island.links.pop();if(fresh)block.children.pop();
-              if(!pieceTasks){current.document.columns[column].pop();throw new Error('Задача '+task.key+' или описание эпика не помещаются на слайде. Сократите текст и повторите.');}
-              advance(stream.name);startBlock();
+              if(!pieceTasks){current.document.columns[column].pop();if(!current.document.columns[column].length)throw new Error('Задача '+task.key+' или описание эпика не помещаются на слайде. Сократите текст и повторите.');}
+              advance();startBlock();
             }
           }
         }

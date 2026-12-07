@@ -62,3 +62,8 @@ for(const badgeRow of [false,true])for(const choice of ['auto','merged','separat
 const foreign={fcrmSlideEditorLinkComposition:{kind:'foreign',value:'merged'},fcrmSlideEditorLinkComposition2:{kind:compositionKind,value:'separate'}};
 assert.equal(context.linkCompositionSetting(foreign),'separate');
 console.log('PASS link composition: independent of position, legacy defaults, status color and URL');
+for(const grouped of [false,true]){
+ const link={id:'long',type:'jira',label:'Очень длинное название задачи которое должно аккуратно переноситься на несколько строк',url:'https://example.com/long',variant:'compact',jiraIconOnly:true,status:'OnDev',statusVisible:true,statusColorMode:'explicit',statusColor:'#0052CC',statusPlacement:'right'};
+ const layout=context.visuals.measureLinks(ctx,[link],300,{layout:'vertical',grouped});const icon=layout.ops.find(op=>op.kind==='jira-icon'),status=layout.ops.find(op=>op.kind==='rect' && op.fill==='#0052CC'),texts=layout.ops.filter(op=>op.kind==='text' && op.text!=='OnDev');assert(icon && status && texts.length>1);assert(Math.abs(icon.y+icon.size/2-(status.y+status.h/2))<.01);assert(texts.every(op=>op.x<status.x));assert.equal(layout.links[0].url,link.url);
+}
+console.log('PASS long link wraps between icon and pinned status');
