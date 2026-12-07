@@ -3917,11 +3917,7 @@ export function createSlideEditor() {
       if(buttons.length && (!modal.contains(document.activeElement) || (event.shiftKey && document.activeElement===buttons[0]) || (!event.shiftKey && document.activeElement===buttons[buttons.length-1]))){event.preventDefault();(event.shiftKey?buttons[buttons.length-1]:buttons[0]).focus();}
     }
   }
-  return {
-    async createSprintPresentation(name, groups) {
-      if(initializationPending) await initializationPending;
-      await fontsReady;
-      if(!ready || conflict || corrupt || recoveryDecisionPending() || legacyCheckBlocked || source236Blocked || source237Blocked || !db || saveFailed) throw new Error('Сначала завершите восстановление или сохранение презентаций во вкладке «Слайды».');
+  function planSprintPresentation(name,groups) {
       const slides=[], canvas=document.createElement('canvas');let current=null,column=3;
       function advance(){column++;if(!current || column>=3){const documentValue=newDoc();documentValue.title=name;documentValue.layout='3';documentValue.columns=[[],[],[]];documentValue.columnAlignments=['bottom','bottom','bottom'];current={id:uid(),document:documentValue};slides.push(current);column=0;}}
       for(const stream of groups){
@@ -3934,16 +3930,28 @@ export function createSlideEditor() {
               const fresh=previousEpic!==epic;
               if(fresh){island=createItem('island');island.title=epic.name || '';island.body=epic.description || '';island.linksLayout='vertical';island.linksGroup='grouped';block.children.push(island);}
               island.links.push({id:uid(),type:'jira',label:task.title+(task.description?'\n'+task.description:''),url:window.location.origin+'/browse/'+encodeURIComponent(task.key),variant:'compact',appearance:'neutral',jiraIconOnly:true,status:task.status || '',statusVisible:true,jiraSync:true,statusPlacement:'right',statusColorMode:'inherit',labelWeight:400,statusWeight:400});
-              const overflow=draw(canvas,current.document).problems.some(problem=>problem.label.includes('не помещается'));
+              const problems=draw(canvas,current.document).problems;
+              const specific=problems.find(problem=>problem.id==='title' || (problem.id===block.id && (problem.entityId || problem.label.startsWith('Заголовок'))) || (problem.id===island.id && (problem.label.startsWith('Заголовок') || (epic.description && problem.label.startsWith('Описание')))));
+              if(specific){let field='task',key=task.key,message='Проверьте текст задачи '+task.key+'.';if(specific.id==='title'){field='sprint';key='';message='Название спринта не помещается в заголовок слайда. Сократите его на первом шаге.';}else if(specific.id===block.id && specific.entityId){field='component';key=stream.key || stream.name;message='Название компонента не помещается в бейдж. Сократите подпись на шаге «Задачи».';}else if(specific.id===block.id){field='theme';key=theme.key || theme.name;message='Название тематики не помещается в две строки. Сократите его на шаге «Задачи».';}else{field='epic';key=epic.key || epic.name;message=specific.label.startsWith('Описание')?'Описание эпика не помещается по ширине. Сократите длинное слово на шаге «Эпики».':'Название эпика не помещается в две строки. Сократите его на шаге «Эпики».';}throw Object.assign(new Error(message),{field,key});}
+              const overflow=problems.some(problem=>problem.label.includes('не помещается на слайде'));
+              const other=problems.find(problem=>problem.id===island.id && problem.label.includes('не помещается') && !problem.label.includes('на слайде'));if(other)throw Object.assign(new Error('Текст задачи '+task.key+' не помещается по ширине. Сократите непрерывное слово или ссылку.'),{field:'task',key:task.key});
               if(!overflow){pieceTasks++;previousEpic=epic;break;}
               island.links.pop();if(fresh)block.children.pop();
-              if(!pieceTasks){current.document.columns[column].pop();if(!current.document.columns[column].length)throw new Error('Задача '+task.key+' или описание эпика не помещаются на слайде. Сократите текст и повторите.');}
+              if(!pieceTasks){current.document.columns[column].pop();if(!current.document.columns[column].length)throw Object.assign(new Error(epic.description ? 'Название или описание эпика вместе с задачей '+task.key+' не помещаются. Сократите описание эпика или текст задачи.' : 'Название или описание задачи '+task.key+' не помещается в колонке. Сократите текст задачи.'),{field:epic.description?'epic':'task',key:epic.description?(epic.key || epic.name):task.key});}
               advance();startBlock();
             }
           }
         }
       }
-      if(!slides.length)throw new Error('Выберите хотя бы одну задачу.');
+      if(!slides.length)throw new Error('Выберите хотя бы одну задачу.');return slides;
+  }
+  return {
+    async validateSprintPresentation(name,groups) {await fontsReady;try{planSprintPresentation(name,groups);return null;}catch(error){return {message:error.message,field:error.field || 'general',key:error.key || ''};}},
+    async createSprintPresentation(name, groups) {
+      if(initializationPending) await initializationPending;
+      await fontsReady;
+      if(!ready || conflict || corrupt || recoveryDecisionPending() || legacyCheckBlocked || source236Blocked || source237Blocked || !db || saveFailed) throw new Error('Сначала завершите восстановление или сохранение презентаций во вкладке «Слайды».');
+      const slides=planSprintPresentation(name,groups);
       syncPresentation();const id=uid(),nextDeck={schema:3,activeId:slides[0].id,slides};
       presentations.push({id,name,deck:nextDeck});activePresentationId=id;deck=nextDeck;doc=slides[0].document;selected=null;activeTableRow=null;save();render();void refreshJiraStatuses();
     },
