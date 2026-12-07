@@ -1,5 +1,5 @@
 /** Standalone slide editor packaged into the extension's content script. */
-export function createSlideEditor() {
+export function createSlideEditor(pptxExporter) {
   'use strict';
   const STORAGE_KEY = 'fcrm.slide-editor.v1';
   const UI_PREF_KEY = 'fcrm.slide-editor.ui.v237';
@@ -133,6 +133,7 @@ export function createSlideEditor() {
   const createTableRow = kind => kind === 'section'
     ? {id:uid(), kind:'section', text:'Новый раздел', weight:700}
     : {id:uid(), kind:'item', number:'', text:'Новый пункт', highlight:'', numberWeight:400, textWeight:400, highlightWeight:700,highlightColorMode:'inherit'};
+  const issueTypeRequests = new Map();
   const images = new Map(), mounted = new WeakSet(), imageRequests = new WeakMap(), jiraStatuses = new Map();
   let jiraSyncPromise=null,jiraSyncSerial=0,jiraSyncLastProblem=0;
   let doc = newDoc(), firstSlide = {id:uid(),document:doc}, deck = {schema:3,activeId:firstSlide.id,slides:[firstSlide]};
@@ -901,6 +902,18 @@ export function createSlideEditor() {
     }
     return images.get(url);
   }
+  function safeIssueIcon(url) {
+    if(!url)return '';
+    try {const parsed=new URL(url,window.location.origin);return parsed.origin===window.location.origin && /^https?:$/.test(parsed.protocol)?parsed.href:'';} catch(error){return '';}
+  }
+  function issueTypeIcon(key) {
+    if(!key)return '';
+    if(!issueTypeRequests.has(key)){
+      const entry={url:''};issueTypeRequests.set(key,entry);
+      entry.promise=fetch('/rest/api/2/issue/'+encodeURIComponent(key)+'?fields=issuetype',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}).then(response=>response.ok?response.json():null).then(data=>{entry.url=safeIssueIcon(data?.fields?.issuetype?.iconUrl || '');if(container)redraw();}).catch(()=>{});
+    }
+    return issueTypeRequests.get(key).url;
+  }
   /* Self-contained FCRM slide geometry. Place this function inside createSlideEditor. */
   function createBadgeLayout() {
     'use strict';
@@ -1375,7 +1388,7 @@ export function createSlideEditor() {
     function offsetOps(target,source,x,y) {
       for(const op of source) target.push({...op,x:op.x+x,y:op.y+y});
     }
-    function addJiraIcon(ops,x,y,size,color) {ops.push({kind:'jira-icon',x,y,size,color});}
+    function addJiraIcon(ops,x,y,size,color,image) {ops.push(image?{kind:'issue-icon',x,y,size,image}:{kind:'jira-icon',x,y,size,color});}
 
     // Measure one complete visual link. Components can wrap inside the link,
     // but the resulting link itself is never split between outer rows.
@@ -1406,7 +1419,7 @@ export function createSlideEditor() {
         const iconOnly=item.type==='jira' && item.jiraIconOnly===true,caption=iconOnly?[hasTitle?title:'',shownStatus].filter(Boolean).join(' · '):(hasTitle?(item.type==='jira' && item.jiraTitle==='inside'?title:type+' · '+title):type)+(shownStatus?' · '+shownStatus:'');
         const iconWidth=iconOnly?16:0,available=Math.max(1,maxWidth-pad*2-iconWidth);setFont(ctx,item.labelWeight,size);
         const lines=caption?wrap(ctx,caption,available,item.labelWeight,issues,id,'Ссылка',size):[],width=Math.min(maxWidth,Math.max(20,Math.ceil(Math.max(...lines.map(line=>ctx.measureText(line).width),0))+pad*2+iconWidth)),height=Math.max(20,lines.length*lineHeight+6),unitOps=[];
-        addRect(unitOps,0,0,width,height,fill,5);if(iconOnly)addJiraIcon(unitOps,pad,(height-12)/2,12,ink);
+        addRect(unitOps,0,0,width,height,fill,5);if(iconOnly)addJiraIcon(unitOps,pad,(height-12)/2,12,ink,item.issueIconImage);
         lines.forEach((value,i)=>addText(unitOps,value,pad+iconWidth,glyphTop(ctx,value,item.labelWeight,size,(height-lines.length*lineHeight)/2+i*lineHeight+lineHeight/2),item.labelWeight,ink,size));
         return {id,type,title,href,accessible:type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:''),compact:true,textOnly:false,w:width,h:height,ops:unitOps};
       }
@@ -1415,7 +1428,7 @@ export function createSlideEditor() {
       const inside=!textOnly && item.type==='jira' && item.jiraTitle==='inside' && hasTitle;
       const iconOnly=item.type==='jira' && item.jiraIconOnly===true,typeText=textOnly?'':inside?title:iconOnly?'':type,externalTitle=textOnly?(hasTitle?title:type):(inside || !hasTitle?'':title);
       const typeWeight=inside?item.labelWeight:700,icon=!textOnly && item.type==='jira' && (compact || inside || iconOnly),iconPart=icon?16:0;
-      const typePadX=6,typeNatural=typeText?Math.ceil(textNaturalWidth(ctx,typeText,typeWeight,linkSize))+typePadX*2+iconPart:iconOnly?24:0;
+      const typePadX=6,typeNatural=typeText?Math.ceil(textNaturalWidth(ctx,typeText,typeWeight,linkSize))+typePadX*2+iconPart:iconOnly?20:0;
       const protectedTitle=compact && !!opts.backgroundImage,titlePad=protectedTitle?5:0;
       const titleNatural=externalTitle?Math.ceil(textNaturalWidth(ctx,externalTitle,item.labelWeight,linkSize))+titlePad*2:0;
       const statusMode=item.statusColorMode || 'neutral',statusPad=textOnly?0:7;
@@ -1463,7 +1476,7 @@ export function createSlideEditor() {
           if(segment.kind==='type'){
             const fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff';
             addRect(unitOps,xx,sy,segment.w,segment.h,fill,5,neutral?ink:'');
-            if(segment.icon)addJiraIcon(unitOps,xx+segment.padX,sy+(segment.h-12)/2,12,ink);
+            if(segment.icon)addJiraIcon(unitOps,xx+(iconOnly?4:segment.padX),sy+(segment.h-12)/2,12,ink,item.issueIconImage);
             segment.lines.forEach((value,i)=>addText(unitOps,value,xx+segment.padX+(segment.icon?16:0),glyphTop(ctx,value,segment.weight,linkSize,firstCentre+i*linkLineHeight),segment.weight,ink,linkSize));
           } else if(segment.kind==='title'){
             const inheritedInk=textOnly && !neutral?palette.accent:palette.text;
@@ -1694,6 +1707,8 @@ export function createSlideEditor() {
             ctx.moveTo(op.x+op.size*.2,op.y+op.size*.8);ctx.lineTo(op.x+op.size*.8,op.y+op.size*.2);
             ctx.moveTo(op.x+op.size*.4,op.y+op.size*.2);ctx.lineTo(op.x+op.size*.8,op.y+op.size*.2);ctx.lineTo(op.x+op.size*.8,op.y+op.size*.6);
             ctx.stroke();ctx.restore();
+          } else if(op.kind==='issue-icon' && op.size>0) {
+            ctx.drawImage(op.image,op.x,op.y,op.size,op.size);
           } else if(op.kind==='jira-icon' && op.size>0) {
             // CC0 Jira mark used in the approved UX reference. Keep it as a
             // vector so it works even when the local slide font lacks glyphs.
@@ -2519,7 +2534,7 @@ export function createSlideEditor() {
       if(bodyInk?.warning && item.body)warnings.push({id:item.id,label:'Цвет описания может быть плохо виден на фоне'});
       const title=themes.resolveColor({explicit:item.titleColor,mode:item.titleColorMode,theme,property:'text',fallback:bodyColor,background});if(title.warning)warnings.push({id:item.id,label:'Цвет заголовка может быть плохо виден на фоне'});
       const contentSurface=theme.palette?.islandBg || '#101216',contentText=themes.resolveColor({theme,property:'text',fallback:'#ffffff',background:contentSurface}).color,linkOptions={layout:item.linksLayout || 'vertical',ownerBackground:background,backgroundImage,manualText:theme.palette?.textMode==='fixed',manualAccent:theme.palette?.accentMode==='fixed',palette:{surface:contentSurface,text:contentText,muted:contentText,accent:theme.palette?.accent || '#6a9cfc'}};
-      const linkData=(item.links || []).map(link=>{const key=link.jiraSync===true && link.statusVisible!==false && actualLinkType(link)==='jira'?jiraIssueKey(link.url,window.location.origin):'',synced=key?jiraStatuses.get(key):null;return {...link,...(synced?{status:synced.name}:{}),...(synced?.color?{statusColorMode:'explicit',statusColor:synced.color}:{}),resolvedStatusColor:themes.resolveColor({theme,property:'accent',fallback:'#2559F6'}).color};});
+      const linkData=(item.links || []).map(link=>{const issueKey=actualLinkType(link)==='jira'?jiraIssueKey(link.url,window.location.origin):'',key=link.jiraSync===true && link.statusVisible!==false?issueKey:'',synced=key?jiraStatuses.get(key):null,iconUrl=link.jiraIcon==='issue'?(safeIssueIcon(link.jiraTypeIcon || '') || issueTypeIcon(issueKey)):'',icon=iconUrl?loadedImage(iconUrl):null;return {...link,issueIconImage:icon?.ready?icon.img:null,...(synced?{status:synced.name}:{}),...(synced?.color?{statusColorMode:'explicit',statusColor:synced.color}:{}),resolvedStatusColor:themes.resolveColor({theme,property:'accent',fallback:'#2559F6'}).color};});
       const badgeLinks=linkData.filter(link=>linkPosition(link)!=='content').map(link=>{const layout=linkVisuals.measureLinks(ctx,[link],available,{...linkOptions,layout:'horizontal',badgeRow:true});const row=layout.rows[0];return {id:link.id,position:linkPosition(link),linkLayout:{...layout,width:row?.w || layout.width}};});
       const noteText=item.kpi?.note || '',notePosition=item.kpi?.notePosition || 'auto',bottomNote=notePosition==='bottom',sideNote=!!noteText && !bottomNote && notePosition!=='below' && available>=300;
       const noteWidth=noteText?(sideNote?Math.min(120,available*.32):available):0;ctx.font=font(400,12,DISPLAY_FONT);const noteLines=noteWidth?splitLines(ctx,noteText,noteWidth):[];
@@ -2790,7 +2805,7 @@ export function createSlideEditor() {
     const error=container.querySelector('[data-se-overflow]');
     if(error){const entries=problems.map(p=>'<button type="button" class="se-problem" data-se-select="'+escapeHtml(p.id)+'" data-se-problem-entity="'+escapeHtml(p.entityId)+'" data-se-problem-kind="'+escapeHtml(p.kind)+'">'+escapeHtml(p.label)+'</button>').concat(invalidCoverSlides.map(({slide,index})=>'<button type="button" class="se-problem" data-se-error-slide="'+escapeHtml(slide.id)+'" data-se-error-item="title">Слайд '+(index+1)+': исправьте положение заголовка</button>'));error.hidden=!entries.length;error.innerHTML=entries.length?'<strong>Исправьте перед выгрузкой:</strong> '+entries.join(' '):'';}
     const warning=container.querySelector('[data-se-content-warnings]');if(warning){warning.hidden=!result.warnings.length;warning.textContent=[...new Set(result.warnings.map(value=>value.label))].join(' · ');}
-    const button=container.querySelector('[data-se-action="pdf"]');if(button){button.disabled=!!problems.length || !!invalidCoverSlides.length;button.title=button.disabled?'Исправьте отмеченные элементы':'';}
+    for(const button of container.querySelectorAll('[data-se-action="pdf"],[data-se-action="pptx"]')){button.disabled=!!problems.length || !!invalidCoverSlides.length;button.title=button.disabled?'Исправьте отмеченные элементы':'';}
     fitCanvas();scheduleFit();
   }
   function labels(type) {return ({text:'Текст',card:'Остров',accent:'Акцентная шапка',group:'Группа',island:'Остров',image:'Изображение',calendar:'Календарь'})[type] || 'Элемент';}
@@ -2922,7 +2937,7 @@ export function createSlideEditor() {
     }return {keys:[...keys],invalid,enabled};
   }
   function jiraStatusColor(status) {
-    const palette={'blue-gray':'#4A6785','medium-gray':'#707070','yellow':'#0052CC','green':'#14892C','blue':'#0052CC','red':'#DE350B'};
+    const palette={'blue-gray':'#4A6785','medium-gray':'#707070','yellow':'#0052CC','green':'#AEFF65','blue':'#0052CC','red':'#DE350B'};
     for(const value of [status?.statusColor,status?.statusCategory?.colorName]){const raw=String(value || '').trim().toLowerCase();if(/^#[0-9a-f]{6}$/.test(raw))return raw;if(palette[raw])return palette[raw];}
     const category=status?.statusCategory,key=String(category?.key || '').trim().toLowerCase(),categoryColors={new:palette['blue-gray'],done:palette.green,indeterminate:palette.yellow,undefined:palette['medium-gray']};if(Object.hasOwn(categoryColors,key))return categoryColors[key];
     const ids={'1':palette['medium-gray'],'2':palette['blue-gray'],'3':palette.green,'4':palette.yellow};return ids[String(category?.id || '')] || '';
@@ -2952,7 +2967,7 @@ export function createSlideEditor() {
       const placement=linkPosition(entity),linkView=textOnlyLink(entity)?'text':entity.variant || 'prominent',statusMode=entity.statusColorMode || 'neutral',statusColor=validColor(entity.statusColor,'#2559F6'),composition=linkCompositionSetting(entity),merged=composition==='merged' || (composition==='auto' && placement!=='content');
       html+='<div class="se-option-group"><strong>Ссылка</strong><label>Тип ссылки<select '+attr('type')+'><option value="jira" '+(actualLinkType(entity)==='jira'?'selected':'')+'>Jira</option><option value="planner" '+(actualLinkType(entity)==='planner'?'selected':'')+'>Planner</option><option value="figma" '+(actualLinkType(entity)==='figma'?'selected':'')+'>Figma</option></select></label>';
       html+=weightedField('Название ссылки',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
-      if(entity.type==='jira' && linkView!=='text')html+='<label class="se-check"><input type="checkbox" '+attr('jiraIconOnly')+' '+(entity.jiraIconOnly?'checked':'')+'> Только иконка Jira без надписи</label><label>Как показывать название Jira<select '+attr('jiraTitle')+'><option value="outside" '+((entity.jiraTitle || 'outside')==='outside'?'selected':'')+'>Рядом с меткой</option><option value="inside" '+(entity.jiraTitle==='inside'?'selected':'')+'>Внутри метки</option></select></label>';
+      if(entity.type==='jira' && linkView!=='text')html+='<label class="se-check"><input type="checkbox" '+attr('jiraIconOnly')+' '+(entity.jiraIconOnly?'checked':'')+'> Только иконка без надписи</label><label>Иконка<select '+attr('jiraIcon')+'><option value="jira" '+(entity.jiraIcon!=='issue'?'selected':'')+'>Jira</option><option value="issue" '+(entity.jiraIcon==='issue'?'selected':'')+'>Тип задачи</option></select></label><label>Как показывать название Jira<select '+attr('jiraTitle')+'><option value="outside" '+((entity.jiraTitle || 'outside')==='outside'?'selected':'')+'>Рядом с меткой</option><option value="inside" '+(entity.jiraTitle==='inside'?'selected':'')+'>Внутри метки</option></select></label>';
       html+='<div class="se-link-row"><label>Адрес HTTP(S)<input '+attr('url')+' value="'+escapeHtml(entity.url || '')+'" placeholder="https://…"></label><button type="button" data-se-action="open-entity" data-se-entity-kind="links" data-se-entity-id="'+id+'" aria-label="Открыть ссылку">Открыть</button></div></div>';
       html+='<div class="se-option-group"><strong>Отображение</strong><label>Расположение ссылки<select '+attr('placement')+'><option value="content" '+(placement==='content'?'selected':'')+'>В содержимом</option><option value="top" '+(placement==='top'?'selected':'')+'>Рядом с верхними бейджами</option><option value="bottom" '+(placement==='bottom'?'selected':'')+'>Рядом с нижними бейджами</option></select></label><div class="se-inline-selects"><label>Вид ссылки<select '+attr('variant')+'><option value="prominent" '+(linkView==='prominent'?'selected':'')+'>Обычная</option><option value="compact" '+(linkView==='compact'?'selected':'')+'>Компактная</option><option value="text" '+(linkView==='text'?'selected':'')+'>Только текст</option></select></label><label>Оформление<select '+attr('appearance')+'><option value="color" '+((entity.appearance || 'color')==='color'?'selected':'')+'>Цветное</option><option value="neutral" '+(entity.appearance==='neutral'?'selected':'')+'>Нейтральное</option></select></label></div></div>';
       html+='<div class="se-option-group"><strong>Статус</strong><label class="se-check"><input type="checkbox" '+attr('statusVisible')+' '+(entity.statusVisible!==false?'checked':'')+'> Показывать статус этой ссылки</label>';
@@ -3242,7 +3257,7 @@ export function createSlideEditor() {
       '@media(max-width:700px){#ozon-structure-root .se-columns{grid-template-columns:1fr}#ozon-structure-root .se-side{max-height:none}#ozon-structure-root .se-layers{overflow:visible}#ozon-structure-root .se-left-scroll{overflow:visible}#ozon-structure-root .se-inspector{grid-column:auto}}'+
     '</style><section class="se-app '+(preview?'se-preview':'')+(layersHidden?' se-layers-hidden':'')+'" aria-label="Подготовка слайда">'+
       '<header class="se-head"><div class="se-head-meta"><h2>Подготовка презентации</h2><span class="se-hint">Слайды 16:9 · черновик хранится только в этом браузере</span><span data-se-save role="status" class="se-hint"></span><button type="button" data-se-retry data-se-action="retry" hidden>Повторить сохранение</button></div>'+
-      '<div class="se-top-actions"><button type="button" data-se-action="preview">'+(preview?'Вернуться к редактированию':'Предпросмотр')+'</button><button type="button" data-se-action="export-backup" aria-label="Скачать копию всех презентаций в JSON">Скачать копию (JSON)</button><button type="button" class="se-primary" data-se-action="pdf">Скачать PDF</button></div></header>'+
+      '<div class="se-top-actions"><button type="button" data-se-action="preview">'+(preview?'Вернуться к редактированию':'Предпросмотр')+'</button><button type="button" data-se-action="export-backup" aria-label="Скачать копию всех презентаций в JSON">Скачать копию (JSON)</button><button type="button" data-se-action="pptx" aria-label="Скачать PPTX с редактируемым текстом и фигурами">Скачать PPTX</button><button type="button" class="se-primary" data-se-action="pdf">Скачать PDF</button></div></header>'+
       (addModalOpen && !pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal se-add-modal" role="dialog" aria-modal="true" aria-labelledby="se-add-title"><h3 id="se-add-title">Добавить элемент</h3>'+addControls+'<div class="se-actions"><button type="button" data-se-action="close-add-modal">Отмена</button><button type="button" class="se-primary" data-se-action="add">Добавить</button></div></div></div>':'')+
       (layoutModalOpen && !pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal se-layout-modal" role="dialog" aria-modal="true" aria-labelledby="se-layout-title"><h3 id="se-layout-title">Разметка слайда</h3><div class="se-modal-fields"><label>Количество колонок<select data-se-layout-select aria-label="Разметка слайда">'+layoutOptions+'</select></label>'+(ratioSelector?'<label>Пропорции'+ratioSelector+'</label>':'')+'</div><div class="se-modal-section"><strong>Размещение элементов</strong><div class="se-modal-fields" role="group" aria-label="Размещение элементов в колонках">'+columnSelectors+'</div></div><div class="se-actions"><button type="button" data-se-action="close-layout-modal">Готово</button></div></div></div>':'')+
       (pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal" role="dialog" aria-modal="true" aria-labelledby="se-dialog-title" aria-describedby="se-dialog-description"><h3 id="se-dialog-title">Подтвердите действие</h3><p id="se-dialog-description">'+escapeHtml(pendingConfirm.text)+'</p><div class="se-actions"><button type="button" data-se-action="cancel-confirm">Отмена</button><button type="button" class="se-primary" data-se-action="accept-confirm">Продолжить</button></div></div></div>':'')+
@@ -3761,6 +3776,7 @@ export function createSlideEditor() {
     if((action==='table-add-item'||action==='table-add-section') && found?.item.tables){const table=found.item.tables.find(value=>value.id===target.dataset.seTableId);if(!table)return;const row=createTableRow(action==='table-add-item'?'item':'section');table.rows.push(row);activeTableRow=row.id;save();render();return;}
     if(action==='delete-table' && found?.item.tables){pendingConfirm={kind:'table-delete',itemId:found.item.id,tableId:target.dataset.seTableId,text:'Удалить таблицу со всеми её строками?'};render();return;}
     if(action==='pdf'){exportPdf();}
+    if(action==='pptx'){exportPowerPoint();}
   }
   function readSpeakerAvatar(input) {
     const file=input.files?.[0],documentValue=doc,person=(doc.coverExtraSpeakers || []).find(p=>p.id===input.dataset.seSpeakerAvatar),presentationId=activePresentationId,slideId=deck.activeId;if(!file || !person)return;
@@ -3869,8 +3885,9 @@ export function createSlideEditor() {
       if(jiraSyncPromise)await jiraSyncPromise;else if(collectJiraTasks(deck,window.location.origin).enabled)await refreshJiraStatuses();
       const snapshot=JSON.parse(JSON.stringify(deck));await fontsReady;
       const urls=new Set();
-      function collect(list){for(const item of list){if(item.image)urls.add(item.image);if(item.type==='group')collect(item.children || []);}}
+      function collect(list){for(const item of list){if(item.image)urls.add(item.image);for(const link of item.links || [])if(link.jiraIcon==='issue'){const key=jiraIssueKey(link.url,window.location.origin),url=safeIssueIcon(link.jiraTypeIcon || '') || issueTypeIcon(key);if(url)urls.add(url);}if(item.type==='group')collect(item.children || []);}}
       for(const slide of snapshot.slides){if(slide.document.coverAvatar)urls.add(slide.document.coverAvatar);for(const person of slide.document.coverExtraSpeakers || [])if(person.avatar)urls.add(person.avatar);slide.document.columns.forEach(collect);}
+      await Promise.all([...issueTypeRequests.values()].map(entry=>entry.promise));for(const slide of snapshot.slides)slide.document.columns.forEach(collect);
       await Promise.all([...urls].map(async url=>{
         const entry=loadedImage(url);await entry?.promise;
         if(entry?.ready && entry.img.decode)try{await entry.img.decode();}catch(error){entry.failed=true;entry.ready=false;}
@@ -3889,6 +3906,21 @@ export function createSlideEditor() {
       }
       saveFile(pdfFromImages(pages),'FCRM-презентация.pdf');setMessage('PDF подготовлен и передан браузеру для скачивания.'+(jiraSyncLastProblem?' Статус Jira не получен для '+jiraSyncLastProblem+' элементов: использован введённый статус.':''),jiraSyncLastProblem?'error':'info');
     } catch(error) {setMessage('Не удалось создать PDF. Изменения остаются в редакторе; попробуйте ещё раз.','error');}
+  }
+  async function exportPowerPoint() {
+    try {
+      if(typeof pptxExporter!=='function')throw new Error('Экспорт PPTX недоступен в этой сборке.');
+      if(deck.slides.some(slide=>coverPositionDrafts.has(coverPositionDraftKey(slide.id)))){setMessage('PPTX не создан. Исправьте положение заголовка на отмеченном слайде.','error');redraw();return;}
+      if(jiraSyncPromise)await jiraSyncPromise;else if(collectJiraTasks(deck,window.location.origin).enabled)await refreshJiraStatuses();
+      const snapshot=JSON.parse(JSON.stringify(deck));await fontsReady;const urls=new Set();
+      function collect(list){for(const item of list){if(item.image)urls.add(item.image);for(const link of item.links || [])if(link.jiraIcon==='issue'){const key=jiraIssueKey(link.url,window.location.origin),url=safeIssueIcon(link.jiraTypeIcon || '') || issueTypeIcon(key);if(url)urls.add(url);}if(item.type==='group')collect(item.children || []);}}
+      for(const slide of snapshot.slides){if(slide.document.coverAvatar)urls.add(slide.document.coverAvatar);for(const person of slide.document.coverExtraSpeakers || [])if(person.avatar)urls.add(person.avatar);slide.document.columns.forEach(collect);}
+      await Promise.all([...issueTypeRequests.values()].map(entry=>entry.promise));for(const slide of snapshot.slides)slide.document.columns.forEach(collect);
+      await Promise.all([...urls].map(async url=>{const entry=loadedImage(url);await entry?.promise;if(entry?.ready && entry.img.decode)try{await entry.img.decode();}catch(error){entry.failed=true;entry.ready=false;}}));
+      exportErrors=[];for(let index=0;index<snapshot.slides.length;index++){const slide=snapshot.slides[index],check=draw(document.createElement('canvas'),slide.document);for(const error of check.problems)exportErrors.push({slideId:slide.id,index:index+1,title:slide.document.title || 'Без названия',...error});}
+      if(exportErrors.length){setMessage('PPTX не создан. Исправьте отмеченные слайды.','error');render();return;}
+      setMessage('Подготавливаем PPTX…');const blob=await pptxExporter(snapshot.slides,draw);saveFile(blob,'FCRM-презентация.pptx');setMessage('PPTX подготовлен. Текст и фигуры доступны для редактирования; графики представлены фигурами, а статусы зафиксированы на момент выгрузки.'+(jiraSyncLastProblem?' Статус Jira не получен для '+jiraSyncLastProblem+' элементов: использован введённый статус.':''),jiraSyncLastProblem?'error':'info');
+    } catch(error) {setMessage('Не удалось создать PPTX: '+(error?.message || 'неизвестная ошибка')+'. Изменения остались в редакторе.','error');}
   }
   function revealHorizontalFocus(target) {
     // Keep a partially visible target stationary while a pointer click completes.
@@ -3929,7 +3961,7 @@ export function createSlideEditor() {
             for(;;){
               const fresh=previousEpic!==epic;
               if(fresh){island=createItem('island');island.title=epic.name || '';island.body=epic.description || '';island.linksLayout='vertical';island.linksGroup='grouped';block.children.push(island);}
-              island.links.push({id:uid(),type:'jira',label:task.title+(task.description?'\n'+task.description:''),url:window.location.origin+'/browse/'+encodeURIComponent(task.key),variant:'compact',appearance:'neutral',jiraIconOnly:true,status:task.status || '',statusVisible:true,jiraSync:true,statusPlacement:'right',statusColorMode:'inherit',labelWeight:400,statusWeight:400});
+              island.links.push({id:uid(),type:'jira',label:task.title+(task.description?'\n'+task.description:''),url:window.location.origin+'/browse/'+encodeURIComponent(task.key),variant:'compact',appearance:'neutral',jiraIconOnly:true,jiraIcon:'issue',jiraTypeIcon:safeIssueIcon(task.issueTypeIcon || ''),status:task.status || '',statusVisible:true,jiraSync:true,statusPlacement:'right',statusColorMode:'inherit',labelWeight:400,statusWeight:400});
               const problems=draw(canvas,current.document).problems;
               const specific=problems.find(problem=>problem.id==='title' || (problem.id===block.id && (problem.entityId || problem.label.startsWith('Заголовок'))) || (problem.id===island.id && (problem.label.startsWith('Заголовок') || (epic.description && problem.label.startsWith('Описание')))));
               if(specific){let field='task',key=task.key,message='Проверьте текст задачи '+task.key+'.';if(specific.id==='title'){field='sprint';key='';message='Название спринта не помещается в заголовок слайда. Сократите его на первом шаге.';}else if(specific.id===block.id && specific.entityId){field='component';key=stream.key || stream.name;message='Название компонента не помещается в бейдж. Сократите подпись на шаге «Задачи».';}else if(specific.id===block.id){field='theme';key=theme.key || theme.name;message='Название тематики не помещается в две строки. Сократите его на шаге «Задачи».';}else{field='epic';key=epic.key || epic.name;message=specific.label.startsWith('Описание')?'Описание эпика не помещается по ширине. Сократите длинное слово на шаге «Эпики».':'Название эпика не помещается в две строки. Сократите его на шаге «Эпики».';}throw Object.assign(new Error(message),{field,key});}

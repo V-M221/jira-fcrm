@@ -1,6 +1,8 @@
-# Сборка редактора презентаций 3.5.269
+# Сборка редактора презентаций 3.5.270
 
-Выполните `npm ci` и `npm run build:all`. Сборщик `scripts/build-release-3.5.269.mjs` проверяет SHA-256 архива 3.5.268, заменяет редактор содержимым `src/services/slideEditor.js`, обновляет вкладку планов из `src/services/sprintPlan.js` и создаёт `releases/FCRM-Chrome-3.5.269.zip`, `FCRM-Chrome-3.3.zip` и `extension-version.json`. HTML создаётся для локального предпросмотра. Версия npm-проекта остаётся 3.5.202 и не определяет версию расширения.
+Выполните `npm ci` и `npm run build:all`. Сборщик `scripts/build-release-3.5.270.mjs` проверяет SHA-256 архива 3.5.269, заменяет редактор содержимым `src/services/slideEditor.js`, обновляет вкладку планов из `src/services/sprintPlan.js` и включает локальный модуль экспорта PPTX из `src/services/pptxExport.js` и создаёт `releases/FCRM-Chrome-3.5.270.zip`, `FCRM-Chrome-3.3.zip` и `extension-version.json`. HTML создаётся для локального предпросмотра. Версия npm-проекта остаётся 3.5.202 и не определяет версию расширения.
+
+При следующем выпуске заменяйте модуль PPTX между маркерами `FCRM_PPTX_BUNDLE_START` / `FCRM_PPTX_BUNDLE_END` вместе с редактором, не добавляя вторую копию.
 
 ## Справка о предыдущем выпуске 3.5.241
 
