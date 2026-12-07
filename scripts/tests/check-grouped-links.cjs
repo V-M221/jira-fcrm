@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync('src/services/slideEditor.js','utf8');const start=src.indexOf('  function createLinkVisuals() {'),end=src.indexOf('  const linkVisuals=createLinkVisuals();',start);
-const context={URL,actualLinkType:x=>x.type,textOnlyLink:x=>x.variant==='text',taskStatusShape:x=>x.shape || 'dot'};vm.createContext(context);const helper=src.slice(src.indexOf('  function bindShortWords('),src.indexOf('  function splitLines('));vm.runInContext(helper+src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
+const context={URL,actualLinkType:x=>x.type,textOnlyLink:x=>x.variant==='text',taskStatusShape:x=>x.shape || 'dot'};vm.createContext(context);vm.runInContext(src.slice(src.indexOf('  function markedSetting('),src.indexOf('  const CALENDAR_VIEW_KEY='))+';globalThis.linkCompositionSetting=linkCompositionSetting;',context);const helper=src.slice(src.indexOf('  function bindShortWords('),src.indexOf('  function splitLines('));vm.runInContext(helper+src.slice(start,end)+';globalThis.visuals=createLinkVisuals()',context);
 const ctx={save(){},restore(){},measureText(s){return {width:String(s).length*8,actualBoundingBoxAscent:10,actualBoundingBoxDescent:3}}};
 const items=[{id:'one',type:'jira',label:'One',url:'https://example.com/1',variant:'compact'},{id:'two',type:'figma',label:'Two',url:'https://example.com/2',variant:'compact'}];
 const horizontal=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'horizontal'}),vertical=context.visuals.measureLinks(ctx,items,400,{grouped:true,layout:'vertical'}),narrow=context.visuals.measureLinks(ctx,items,100,{grouped:true,layout:'horizontal'});
@@ -47,3 +47,18 @@ for(const grouped of [false,true]){
 }
 const badgeOnly=context.visuals.measureLinks(ctx,[{id:'icon',type:'jira',label:'',url:'https://example.com',jiraIconOnly:true,variant:'compact'}],400,{layout:'horizontal',badgeRow:true});assert(badgeOnly.ops.some(op=>op.kind==='jira-icon'));assert(!badgeOnly.ops.some(op=>op.kind==='text' && op.text==='Jira'));console.log('PASS Jira icon-only, pinned status and grouped positions');
 const alignment=context.visuals.measureLinks(ctx,[{id:'align',type:'jira',label:'Задача',url:'https://example.com',variant:'compact',jiraIconOnly:true,status:'OnDev',statusVisible:true,statusColorMode:'explicit',statusColor:'#0052CC',statusPlacement:'right'}],400,{layout:'vertical',grouped:true});const iconOp=alignment.ops.find(op=>op.kind==='jira-icon'),statusRect=alignment.ops.find(op=>op.kind==='rect' && op.fill==='#0052CC');assert(Math.abs(iconOp.y+iconOp.size/2-(statusRect.y+statusRect.h/2))<.01);console.log('PASS Jira icon and status vertically centered');
+
+const compositionKind='fcrm-slide-editor/link-composition/v1';
+for(const badgeRow of [false,true])for(const choice of ['auto','merged','separate']){
+ const link={id:'composition',type:'jira',label:'FCRM-42',url:'https://example.com/42',status:'В работе',statusColorMode:'explicit',statusColor:'#0052cc',variant:'compact'};
+ if(choice!=='auto')link.fcrmSlideEditorLinkComposition={kind:compositionKind,value:choice};
+ const actual=context.visuals.measureLinks(ctx,[link],400,{layout:badgeRow?'horizontal':'vertical',badgeRow});
+ const merged=choice==='merged' || (choice==='auto' && badgeRow);
+ const texts=actual.ops.filter(op=>op.kind==='text').map(op=>op.text.replace(/\u00a0/g,' '));
+ if(merged){assert(texts.some(text=>text.includes('FCRM-42') && text.includes('В работе')));assert(!actual.ops.some(op=>op.kind==='rect' && op.fill==='#0052cc'));}
+ else{assert(texts.includes('FCRM-42'));assert(texts.includes('В работе'));assert(actual.ops.some(op=>op.kind==='rect' && op.fill==='#0052cc'));}
+ assert.equal(actual.links[0].url,link.url);
+}
+const foreign={fcrmSlideEditorLinkComposition:{kind:'foreign',value:'merged'},fcrmSlideEditorLinkComposition2:{kind:compositionKind,value:'separate'}};
+assert.equal(context.linkCompositionSetting(foreign),'separate');
+console.log('PASS link composition: independent of position, legacy defaults, status color and URL');

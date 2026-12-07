@@ -77,6 +77,9 @@ export function createSlideEditor() {
   }
   const validLinkView = value => value.value==='standard' || (value.value==='text' && ['prominent','compact'].includes(value.variantAnchor));
   const validTaskStatus = value => ['dot','badge'].includes(value.value);
+  const LINK_COMPOSITION_KEY='fcrmSlideEditorLinkComposition',LINK_COMPOSITION_KIND='fcrm-slide-editor/link-composition/v1';
+  const validLinkComposition = value => ['merged','separate'].includes(value.value);
+  const linkCompositionSetting = link => markedSetting(link,LINK_COMPOSITION_KEY,LINK_COMPOSITION_KIND,validLinkComposition)?.value.value || 'auto';
   const CALENDAR_VIEW_KEY='fcrmSlideEditorCalendarView',CALENDAR_VIEW_KIND='fcrm-slide-editor/calendar-view/v1';
   const validCalendarView = value => ['compact','bands'].includes(value.view) && [1,2,3].includes(value.legendColumns);
   const calendarViewSetting = plan => markedSetting(plan,CALENDAR_VIEW_KEY,CALENDAR_VIEW_KIND,validCalendarView)?.value || {view:'compact',legendColumns:1};
@@ -1362,7 +1365,8 @@ export function createSlideEditor() {
         const accessible=type+' · '+(hasTitle?title:(href || String(item.url || '')))+(shownStatus?' · '+shownStatus:'');
         return {id,type,title,href,accessible,compact:false,textOnly:true,w:Math.max(1,maxX),h:y+lineHeight,ops:unitOps};
       }
-      if(opts.badgeRow){
+      const composition=linkCompositionSetting(item);
+      if(composition==='merged' || (composition==='auto' && opts.badgeRow)){
         const backdrop=hex(opts.ownerBackground,palette.surface),fill=neutral?neutralSurface(backdrop):'#2559f6',ink=neutral?automaticInk(fill):'#ffffff',size=11,pad=8,lineHeight=14;
         const iconOnly=item.type==='jira' && item.jiraIconOnly===true,caption=iconOnly?[hasTitle?title:'',shownStatus].filter(Boolean).join(' · '):(hasTitle?(item.type==='jira' && item.jiraTitle==='inside'?title:type+' · '+title):type)+(shownStatus?' · '+shownStatus:'');
         const iconWidth=iconOnly?16:0,available=Math.max(1,maxWidth-pad*2-iconWidth);setFont(ctx,item.labelWeight,size);
@@ -2909,7 +2913,7 @@ export function createSlideEditor() {
   function entityFields(item,kind,entity){
     const id=escapeHtml(entity.id),attr=key=>'data-se-entity-kind="'+kind+'" data-se-entity-id="'+id+'" data-se-entity-field="'+key+'"';let html='';
     if(kind==='links'){
-      const placement=linkPosition(entity),linkView=textOnlyLink(entity)?'text':entity.variant || 'prominent',statusMode=entity.statusColorMode || 'neutral',statusColor=validColor(entity.statusColor,'#2559F6');
+      const placement=linkPosition(entity),linkView=textOnlyLink(entity)?'text':entity.variant || 'prominent',statusMode=entity.statusColorMode || 'neutral',statusColor=validColor(entity.statusColor,'#2559F6'),composition=linkCompositionSetting(entity),merged=composition==='merged' || (composition==='auto' && placement!=='content');
       html+='<div class="se-option-group"><strong>Ссылка</strong><label>Тип ссылки<select '+attr('type')+'><option value="jira" '+(actualLinkType(entity)==='jira'?'selected':'')+'>Jira</option><option value="planner" '+(actualLinkType(entity)==='planner'?'selected':'')+'>Planner</option><option value="figma" '+(actualLinkType(entity)==='figma'?'selected':'')+'>Figma</option></select></label>';
       html+=weightedField('Название ссылки',attr('label'),entity.label,attr('labelWeight'),entity.labelWeight);
       if(entity.type==='jira' && linkView!=='text')html+='<label class="se-check"><input type="checkbox" '+attr('jiraIconOnly')+' '+(entity.jiraIconOnly?'checked':'')+'> Только иконка Jira без надписи</label><label>Как показывать название Jira<select '+attr('jiraTitle')+'><option value="outside" '+((entity.jiraTitle || 'outside')==='outside'?'selected':'')+'>Рядом с меткой</option><option value="inside" '+(entity.jiraTitle==='inside'?'selected':'')+'>Внутри метки</option></select></label>';
@@ -2918,7 +2922,10 @@ export function createSlideEditor() {
       html+='<div class="se-option-group"><strong>Статус</strong><label class="se-check"><input type="checkbox" '+attr('statusVisible')+' '+(entity.statusVisible!==false?'checked':'')+'> Показывать статус этой ссылки</label>';
       if(entity.statusVisible!==false){
         if(actualLinkType(entity)==='jira')html+='<label class="se-check"><input type="checkbox" '+attr('jiraSync')+' '+(entity.jiraSync===true?'checked':'')+'> Синхронизировать статус и цвет с Jira</label><p class="se-hint">Статус и цвет читаются из задачи Jira; при ошибке используются введённые значения.</p>';
-        html+=weightedField('Статус ссылки',attr('status'),entity.status || '',attr('statusWeight'),entity.statusWeight);if(placement==='content' && linkView!=='text' && (item.linksLayout || 'vertical')==='vertical')html+='<label>Положение статуса<select '+attr('statusPlacement')+'><option value="inline" '+((entity.statusPlacement || 'inline')==='inline'?'selected':'')+'>Рядом с названием</option><option value="right" '+(entity.statusPlacement==='right'?'selected':'')+'>У правого края</option></select></label>';
+        html+=weightedField('Статус ссылки',attr('status'),entity.status || '',attr('statusWeight'),entity.statusWeight);
+        if(linkView!=='text')html+='<label>Название и статус<select '+attr('linkComposition')+'><option value="auto" '+(composition==='auto'?'selected':'')+'>По расположению (как раньше)</option><option value="merged" '+(composition==='merged'?'selected':'')+'>В одном блоке</option><option value="separate" '+(composition==='separate'?'selected':'')+'>Раздельно</option></select></label>';
+        if(merged && linkView!=='text')html+='<p class="se-hint">В общем блоке статус использует цвет ссылки. Отдельный цвет применяется в раздельном виде.</p>';
+        if(!merged && placement==='content' && linkView!=='text' && (item.linksLayout || 'vertical')==='vertical')html+='<label>Положение статуса<select '+attr('statusPlacement')+'><option value="inline" '+((entity.statusPlacement || 'inline')==='inline'?'selected':'')+'>Рядом с названием</option><option value="right" '+(entity.statusPlacement==='right'?'selected':'')+'>У правого края</option></select></label>';
         html+='<div class="se-color-row"><label>Цвет статуса<select '+attr('statusColorMode')+'><option value="inherit" '+(statusMode==='inherit'?'selected':'')+'>По теме</option><option value="neutral" '+(statusMode==='neutral'?'selected':'')+'>Нейтральный</option><option value="explicit" '+(statusMode==='explicit'?'selected':'')+'>Свой цвет</option></select></label>';
         if(statusMode==='explicit')html+='<label>Готовый цвет<select '+attr('statusColor')+'>'+colorOptions(statusColor)+'</select></label><label>Свой<input type="color" '+attr('statusColor')+' value="'+statusColor+'" aria-label="Свой цвет статуса ссылки"></label>';
         html+='</div>';
@@ -3321,6 +3328,11 @@ export function createSlideEditor() {
         if(target.value==='text')writeMarkedSetting(entity,LINK_VIEW_KEY,LINK_VIEW_KIND,validLinkView,{value:'text',variantAnchor:entity.variant || 'prominent'});
         else if(['prominent','compact'].includes(target.value)){entity.variant=target.value;if(priorView)priorView.value='standard';}
         else return false;
+      }else if(kind==='links' && key==='linkComposition'){
+        if(!['auto','merged','separate'].includes(target.value))return false;
+        const existing=markedSetting(entity,LINK_COMPOSITION_KEY,LINK_COMPOSITION_KIND,validLinkComposition);
+        if(target.value==='auto'){if(existing)delete entity[existing.key];}
+        else writeMarkedSetting(entity,LINK_COMPOSITION_KEY,LINK_COMPOSITION_KIND,validLinkComposition,{value:target.value});
       }else if(kind==='tasks' && key==='statusShape'){
         if(!['dot','badge'].includes(target.value))return false;
         writeMarkedSetting(entity,TASK_STATUS_KEY,TASK_STATUS_KIND,validTaskStatus,{value:target.value});
@@ -3869,6 +3881,30 @@ export function createSlideEditor() {
     }
   }
   return {
+    async createSprintPresentation(name, groups) {
+      if(initializationPending) await initializationPending;
+      await fontsReady;
+      if(!ready || conflict || corrupt || recoveryDecisionPending() || legacyCheckBlocked || source236Blocked || source237Blocked || !db || saveFailed) throw new Error('Сначала завершите восстановление или сохранение презентаций во вкладке «Слайды».');
+      const slides=[], canvas=document.createElement('canvas');
+      for(const group of groups){
+        let current=null, part=0;
+        const next=()=>{part++;const documentValue=newDoc();documentValue.title=group.name+(part>1?' · продолжение '+part:'');documentValue.layout='1';documentValue.columns=[[]];current={id:uid(),document:documentValue};slides.push(current);};
+        for(const task of group.tasks){
+          if(!current)next();
+          const item=createItem('card');item.title=task.title;item.body=task.description || '';item.links=[{id:uid(),type:'jira',label:task.key,url:window.location.origin+'/browse/'+encodeURIComponent(task.key),status:'',statusVisible:false,labelWeight:400,statusWeight:400}];
+          current.document.columns[0].push(item);
+          if(draw(canvas,current.document).problems.some(problem=>problem.label.includes('не помещается'))){
+            current.document.columns[0].pop();
+            if(!current.document.columns[0].length)throw new Error('Задача '+task.key+' не помещается на слайде. Сократите название или описание.');
+            next();current.document.columns[0].push(item);
+            if(draw(canvas,current.document).problems.some(problem=>problem.label.includes('не помещается')))throw new Error('Задача '+task.key+' не помещается на слайде. Сократите название или описание.');
+          }
+        }
+      }
+      if(!slides.length)throw new Error('Выберите хотя бы одну задачу.');
+      syncPresentation();const id=uid(),nextDeck={schema:3,activeId:slides[0].id,slides};
+      presentations.push({id,name,deck:nextDeck});activePresentationId=id;deck=nextDeck;doc=slides[0].document;selected=null;activeTableRow=null;save();render();
+    },
     mount(host) {
       container=host;
       if(!mounted.has(host)){
