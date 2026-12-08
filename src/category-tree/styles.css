@@ -49,3 +49,4 @@
 #ozon-structure-root .ct-empty{padding:48px 20px;text-align:center;border:1px dashed var(--ct-line);border-radius:12px;margin-top:20px}
 #ozon-structure-root .ct-empty p{margin-top:5px}
 @media(max-width:700px){#ozon-structure-root .ct-panel{padding:18px 14px}#ozon-structure-root .ct-header,#ozon-structure-root .ct-toolbar,#ozon-structure-root .ct-section-title,#ozon-structure-root .ct-table-heading{align-items:flex-start;flex-direction:column}#ozon-structure-root .ct-search{width:100%}#ozon-structure-root .ct-panel .ct-column-row{grid-template-columns:minmax(90px,1fr) minmax(145px,1.4fr)}#ozon-structure-root .ct-table-note{display:none}}
+#ozon-structure-root .ct-panel .ct-group .ct-level-action{font-size:13px;font-weight:700;color:var(--ozon-fcrm-link,#315f9d);min-width:31px;padding:3px 7px}

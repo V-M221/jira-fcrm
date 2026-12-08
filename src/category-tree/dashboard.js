@@ -70,7 +70,7 @@ export function createCategoryTree() {
     const query=state.query.trim().toLocaleLowerCase('ru');
     const rows=query ? state.rows.filter(r=>fields.some(([key])=>r[key].toLocaleLowerCase('ru').includes(query))) : state.rows;
     const opts = fields.map(([key,label])=>`<option value="${key}">${label}</option>`).join('');
-    const groups = state.groups.map((key,i)=>`<span class="ct-group"><span class="ct-group-number">${i+1}</span><select data-ct-group="${i}" aria-label="Уровень группировки ${i+1}">${opts.replace(`value="${key}"`,`value="${key}" selected`)}</select><button data-ct-remove="${i}" title="Убрать уровень" aria-label="Убрать уровень">×</button></span>`).join('');
+    const groups = state.groups.map((key,i)=>`<span class="ct-group"><span class="ct-group-number">${i+1}</span><select data-ct-group="${i}" aria-label="Уровень группировки ${i+1}">${opts.replace(`value="${key}"`,`value="${key}" selected`)}</select><button class="ct-level-action" data-ct-level-collapse="${i}" title="Свернуть все группы уровня ${i+1}" aria-label="Свернуть все группы уровня ${i+1}">▸</button><button class="ct-level-action" data-ct-level-expand="${i}" title="Развернуть все группы уровня ${i+1}" aria-label="Развернуть все группы уровня ${i+1}">▾</button><button data-ct-remove="${i}" title="Убрать уровень" aria-label="Убрать уровень">×</button></span>`).join('');
     const visibleFields=fields.filter(([key])=>state.columns.includes(key));
     const columnSettings=fields.map(([key,label])=>`<div class="ct-column-row"><label class="ct-column-label"><input type="checkbox" data-ct-column="${key}" ${state.columns.includes(key)?'checked':''} ${state.columns.length===1&&state.columns.includes(key)?'disabled':''}> ${label}</label><select class="ct-column-mode" data-ct-aggregation="${key}" aria-label="Отображение: ${label}" ${state.columns.includes(key)?'':'disabled'}><option value="separate" ${state.concat.has(key)?'':'selected'}>Каждое значение отдельно</option><option value="concat" ${state.concat.has(key)?'selected':''}>Список через запятую</option></select></div>`).join('');
     let body='', shown=0;
@@ -102,6 +102,16 @@ export function createCategoryTree() {
       if(target.hasAttribute('data-ct-add')){const key=fields.find(([k])=>!state.groups.includes(k))?.[0];if(key)state.groups.push(key);state.collapsed.clear();draw();}
       if(target.hasAttribute('data-ct-remove')){state.groups.splice(Number(target.dataset.ctRemove),1);state.collapsed.clear();draw();}
       if(target.hasAttribute('data-ct-toggle')){const id=target.dataset.ctToggle;state.collapsed.has(id)?state.collapsed.delete(id):state.collapsed.add(id);draw();}
+      if(target.hasAttribute('data-ct-level-collapse') || target.hasAttribute('data-ct-level-expand')){
+        const expand=target.hasAttribute('data-ct-level-expand');
+        const depth=Number(expand?target.dataset.ctLevelExpand:target.dataset.ctLevelCollapse);
+        for(const row of state.rows){
+          const path=state.groups.slice(0,depth+1).map(key=>row[key]);
+          if(expand){for(let i=1;i<=path.length;i++)state.collapsed.delete(JSON.stringify(path.slice(0,i)));}
+          else state.collapsed.add(JSON.stringify(path));
+        }
+        draw();
+      }
       if(target.hasAttribute('data-ct-expand')){state.collapsed.clear();draw();}
       if(target.hasAttribute('data-ct-collapse')){state.collapsed=new Set(state.rows.map(r=>JSON.stringify([r[state.groups[0]]])));draw();}
       if(target.hasAttribute('data-ct-more')){state.limit+=500;draw();}
