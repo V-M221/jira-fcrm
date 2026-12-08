@@ -1,0 +1,11 @@
+name: Check Actions availability
+on:
+  push:
+    branches: [check-actions-access]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check outbound connectivity
+        run: curl --fail --silent --show-error --max-time 15 https://github.com/ -o /dev/null
