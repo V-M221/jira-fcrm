@@ -1,5 +1,5 @@
 /** Standalone slide editor packaged into the extension's content script. */
-export function createSlideEditor(pptxExporter) {
+export function createSlideEditor(pptxExporter, CollaborationClient) {
   'use strict';
   const STORAGE_KEY = 'fcrm.slide-editor.v1';
   const UI_PREF_KEY = 'fcrm.slide-editor.ui.v237';
@@ -140,6 +140,7 @@ export function createSlideEditor(pptxExporter) {
   let selected = null, container = null, saved = false, corrupt = false, corruptRecoveryApproved = false, storageError = '', message = '', messageKind = 'info', preview = false, hits = [], linkRects = [], problems = [];
   let slideManagerOpen = false, addModalOpen = false, layoutModalOpen = false, layersHidden = false, inspectorTab = 'basic';
   let tableModal=null;
+  let shared=null,sharedClient=null,sharedList=[],sharedPanel=false,sharedLocal=null,sharedBusy=false,sharedError='';
   let initialNote = 'Новый слайд', pendingConfirm = null, activeTableRow = null, activeBadgeId = null, activeEntityId = null, fontsReady = Promise.resolve(), fontWarning = '', viewportBound = false, fitFrame = 0, canvasZoom = 1, addType = 'group', addColumn = 0, layoutObserver = null;
   let selectedEntityId=null,selectedEntityKind=null;
   let inspectorWidth=320,inspectorDrag=null,pointerFocusPending=false;
@@ -400,7 +401,7 @@ export function createSlideEditor(pptxExporter) {
   function preserveLegacyCopy(raw){
     try{const source=JSON.parse(raw);if(!validDocument(source))return;const slide={id:uid(),document:upgradeDocument(source)};preserveSourceCopy({id:uid(),origin:'3.5.235',name:'Выбранный старый черновик',deck:{schema:3,activeId:slide.id,slides:[slide]}});}catch(error){}
   }
-  function syncPresentation(){const item=presentations.find(value=>value.id===activePresentationId);if(item)item.deck=deck;}
+  function syncPresentation(){if(shared)return;const item=presentations.find(value=>value.id===activePresentationId);if(item)item.deck=deck;}
   function recoveryHasChanges() {
     const active=deck.slides.find(slide=>slide.id===deck.activeId);if(active)active.document=doc;
     syncPresentation();
@@ -410,7 +411,7 @@ export function createSlideEditor(pptxExporter) {
   function recoveryDecisionPending() {return writing || legacyChecking || source236DecisionPending || source237DecisionPending || !!source236PendingCopy || !!source237PendingCopy;}
   function importDecisionPending() {return source236DecisionPending || source237DecisionPending || !!source236PendingCopy || !!source237PendingCopy || (corrupt && writing);}
   function checkSource236() {
-    if(!ready || !db || source236Blocked)return Promise.resolve();
+    if(shared || !ready || !db || source236Blocked)return Promise.resolve();
     if(source236Checking){source236Recheck=true;return source236Checking;}
     source236Checking=(async()=>{
       try {
@@ -439,7 +440,7 @@ export function createSlideEditor(pptxExporter) {
   function preserveSource237Copy(copy) {if(copy && !source237Recovery.some(item=>item.id===copy.id))source237Recovery.push({...copy,downloaded:false});}
   function source237Backup(copy) {return {format:'fcrm-slide-deck-backup-v3',deck:copy.deck,presentations:copy.presentations,activePresentationId:copy.activePresentationId};}
   function checkSource237() {
-    if(!ready || !db || source237Blocked)return Promise.resolve();
+    if(shared || !ready || !db || source237Blocked)return Promise.resolve();
     if(source237Checking){source237Recheck=true;return source237Checking;}
     source237Checking=(async()=>{
       try {
@@ -491,7 +492,7 @@ export function createSlideEditor(pptxExporter) {
     return {raw,digest,document:restored,state:'available'};
   }
   function checkLegacyFresh(){
-    if(!ready || source236Blocked || legacyChecking || legacyNotice?.state==='pending')return Promise.resolve();
+    if(shared || !ready || source236Blocked || legacyChecking || legacyNotice?.state==='pending')return Promise.resolve();
     if(legacyFreshPending){legacyFreshAgain=true;return legacyFreshPending;}
     legacyFreshPending=(async()=>{
       try{
@@ -583,8 +584,9 @@ export function createSlideEditor(pptxExporter) {
       ready=true;render();if(collectJiraTasks(deck,window.location.origin).enabled)void refreshJiraStatuses();if(!source236Blocked)checkSource236();if(!source237Blocked)checkSource237();
     }
   }
-  window.addEventListener('beforeunload', event => { if ((!saved && localRevision>savedRevision) || (detachedCorruptBackup && !corruptBackupDownloaded) || source236DecisionPending || source236PendingCopy || source237DecisionPending || source237PendingCopy || legacyChecking || source236Recovery.some(item=>!item.downloaded) || source237Recovery.some(item=>!item.downloaded)) { event.preventDefault(); event.returnValue = ''; } });
+  window.addEventListener('beforeunload', event => { if ((shared && (sharedError || shared.status==='Сохранение…')) || (!saved && localRevision>savedRevision) || (detachedCorruptBackup && !corruptBackupDownloaded) || source236DecisionPending || source236PendingCopy || source237DecisionPending || source237PendingCopy || legacyChecking || source236Recovery.some(item=>!item.downloaded) || source237Recovery.some(item=>!item.downloaded)) { event.preventDefault(); event.returnValue = ''; } });
   function save() {
+    if(shared){if(!sharedClient?.selected || sharedError)return;const active=deck.slides.find(slide=>slide.id===deck.activeId);if(active)active.document=doc;sharedError='';const snapshot=JSON.parse(JSON.stringify(doc));shared.failedDocument=snapshot;shared.pending=(shared.pending || 0)+1;sharedClient.save(snapshot).then(()=>{if(shared && !sharedError && shared.pending===1)shared.status='Сохранено в общей презентации';}).catch(error=>{sharedError='Не удалось сохранить: '+error.message+'. Проверьте и скачайте локальную копию перед выходом.';render();}).finally(()=>{if(shared){shared.pending=Math.max(0,(shared.pending || 1)-1);updateStatus();}});shared.status='Сохранение…';updateStatus();return;}
     exportErrors=[];container?.querySelector('[data-se-export-errors]')?.remove();
     const active=deck.slides.find(slide=>slide.id===deck.activeId);if(active)active.document=doc;
     localRevision++;saved=false;saveFailed=false;
@@ -755,6 +757,7 @@ export function createSlideEditor(pptxExporter) {
   }
   function updateStatus() {
     if (!container) return;
+    if(shared){const el=container.querySelector('[data-se-save]');if(el){el.textContent=sharedError || shared.status || 'Общая презентация';el.classList.toggle('se-error',!!sharedError);}return;}
     const el = container.querySelector('[data-se-save]');
     if (el) { const unsavedCopy=source236Recovery.some(item=>!item.downloaded) || source237Recovery.some(item=>!item.downloaded);el.textContent = source236DecisionPending || source237DecisionPending?'Проверяем выбранную презентацию…':storageError || (unsavedCopy?'Выбранная копия не сохранена; скачайте её.':source237Error || source236Error || (saved ? 'Сохранено в этом браузере' : writing || localRevision>savedRevision ? 'Сохранение…' : initialNote)); el.classList.toggle('se-error',!!(storageError || source236Error || source237Error || unsavedCopy) && !source236DecisionPending && !source237DecisionPending); }
     const retry = container.querySelector('[data-se-retry]'); if (retry) {retry.hidden = !storageError || (corrupt && !corruptRecoveryApproved) || conflict;retry.disabled=legacyChecking;}
@@ -874,6 +877,7 @@ export function createSlideEditor(pptxExporter) {
   }
   function canvasHit(canvas,event){const box=canvas.getBoundingClientRect(),x=(event.clientX-box.left)*WIDTH/box.width,y=(event.clientY-box.top)*HEIGHT/box.height;return {x,y,hit:[...hits].reverse().find(item=>x>=item.x && x<=item.x+item.w && y>=item.y && y<=item.y+item.h && find(item.id))};}
   function onDragStart(event){
+    if(shared && (!sharedClient?.selected || sharedError || event.target.closest?.('[data-se-slide]'))){event.preventDefault();return;}
     if(preview || pendingConfirm || slideManagerOpen || addModalOpen || layoutModalOpen)return;
     const slide=event.target.closest?.('[data-se-slide]'),entity=event.target.closest?.('[data-se-drag-entity]'),layer=event.target.closest?.('.se-layer[data-se-select]'),canvas=event.target.closest?.('canvas[data-se-canvas]');
     if(entity && find(selected))dragState={kind:'entity',ownerId:selected,id:entity.dataset.seDragEntity,entityKind:entity.dataset.seDragKind};
@@ -887,7 +891,7 @@ export function createSlideEditor(pptxExporter) {
   function onDrop(event){
     if(!dragState)return;const state=dragState;onDragEnd();
     if(state.kind==='slide'){const target=event.target.closest?.('[data-se-slide]');if(!target)return;event.preventDefault();const from=deck.slides.findIndex(s=>s.id===state.id),to=deck.slides.findIndex(s=>s.id===target.dataset.seSlide);if(from<0 || to<0 || from===to)return;let index=to+(event.clientX>target.getBoundingClientRect().left+target.getBoundingClientRect().width/2?1:0);if(from<index)index--;if(index===from)return;const [slide]=deck.slides.splice(from,1);deck.slides.splice(index,0,slide);save();render();return;}
-    const slideTarget=event.target.closest?.('[data-se-slide]');if(slideTarget && state.kind!=='slide'){event.preventDefault();const transfer={...state,slideId:slideTarget.dataset.seSlide},options=slideTransferOptions(transfer);if(!options.length){setMessage('Выберите другой содержательный слайд для переноса.','error');return;}pendingConfirm={kind:'slide-transfer',transfer,text:'Выберите место на другом слайде.'};render();container.querySelector('[data-se-transfer-target]')?.focus();return;}
+    const slideTarget=event.target.closest?.('[data-se-slide]');if(shared && slideTarget){event.preventDefault();setMessage('Перенос элементов между общими слайдами пока недоступен.','error');return;}if(slideTarget && state.kind!=='slide'){event.preventDefault();const transfer={...state,slideId:slideTarget.dataset.seSlide},options=slideTransferOptions(transfer);if(!options.length){setMessage('Выберите другой содержательный слайд для переноса.','error');return;}pendingConfirm={kind:'slide-transfer',transfer,text:'Выберите место на другом слайде.'};render();container.querySelector('[data-se-transfer-target]')?.focus();return;}
     if(state.kind==='entity'){
       const handle=event.target.closest?.('[data-se-drag-entity]'),canvas=event.target.closest?.('canvas[data-se-canvas]'),layer=event.target.closest?.('.se-layer[data-se-select]');let targetOwner='',targetId='',after=false;
       if(handle){if(handle.dataset.seDragKind!==state.entityKind)return;targetOwner=selected;targetId=handle.dataset.seDragEntity;const rect=handle.getBoundingClientRect();after=event.clientY>=rect.top+rect.height/2;}
@@ -3278,9 +3282,37 @@ export function createSlideEditor(pptxExporter) {
     if(canPlan){html+='<div role="tabpanel" '+(inspectorTab==='planning'?'':'hidden')+'>';if(item.type==='island' || item.type==='card')html+=planEditor(item,'gantt')+planEditor(item,'calendar');if(item.type==='calendar')html+=planEditor(item,'calendar');html+='</div>';}
     return html;
   }
+  function sharedMarkup(){
+    const rows=sharedList.map(entry=>'<button type="button" data-se-shared-action="open" data-se-shared-id="'+escapeHtml(entry.id)+'">'+escapeHtml(entry.name)+' · '+entry.slides.length+' слайдов</button>').join(' ');
+    const actions=shared?'<strong>Общая: '+escapeHtml(shared.name)+'</strong> <span>'+(sharedClient?.selected?'Редактируете вы':shared.lock?'Занят: '+escapeHtml(shared.lock.owner):'Просмотр')+'</span> <button type="button" data-se-shared-action="'+(sharedClient?.selected?'release':'acquire')+'">'+(sharedClient?.selected?'Завершить редактирование':'Редактировать слайд')+'</button> <button type="button" data-se-shared-action="duplicate">Дублировать слайд</button> <button type="button" data-se-shared-action="leave">К локальным презентациям</button>':'<button type="button" data-se-shared-action="connect">Общие презентации</button> <button type="button" data-se-shared-action="configure">Адрес сервера</button>';
+    const draft=shared && (sharedClient?.draft(shared.id,deck.activeId) || (sharedError && shared.failedDocument?{document:shared.failedDocument}:null));
+    return '<div class="se-message">'+actions+(sharedPanel?'<p>'+rows+'</p><button type="button" data-se-shared-action="publish">Создать общую из текущей</button> <button type="button" data-se-shared-action="refresh">Обновить список</button>':'')+(sharedError?'<p class="se-error">'+escapeHtml(sharedError)+'</p>':'')+(draft?'<p>Есть несохранённая локальная копия слайда.</p><button type="button" data-se-shared-action="download-draft">Скачать локальную копию</button> <button type="button" data-se-shared-action="discard-draft">Удалить локальную копию</button>':'')+'</div>';
+  }
+  async function sharedRefresh(){sharedList=await sharedClient.list();if(shared){const remote=sharedList.find(v=>v.id===shared.id);if(!remote)throw Error('Презентация не найдена');const current=deck.activeId;for(const slide of remote.slides){const local=deck.slides.find(v=>v.id===slide.id);if(local && sharedClient.selected?.slideId===slide.id)slide.document=local.document;}deck.slides=remote.slides;deck.activeId=deck.slides.some(v=>v.id===current)?current:deck.slides[0].id;doc=deck.slides.find(v=>v.id===deck.activeId).document;shared.lock=remote.slides.find(v=>v.id===deck.activeId)?.lock || null;shared.revision=remote.revision;}}
+  async function sharedAction(action,id){
+    if(sharedBusy)return;sharedBusy=true;
+    try{
+      if(action==='configure'){const value=window.prompt('Адрес сервера совместных презентаций',localStorage.getItem('fcrm.collaboration.url') || '');if(!value)return;const url=new URL(value);if(url.protocol!=='https:' && !(url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname)))throw Error('Укажите HTTPS-адрес сервера');localStorage.setItem('fcrm.collaboration.url',url.origin);sharedClient=null;sharedList=[];sharedPanel=false;}
+      if(action==='connect'){const value=localStorage.getItem('fcrm.collaboration.url') || window.prompt('Адрес сервера совместных презентаций', '');if(!value)return;const url=new URL(value);if(url.protocol!=='https:' && !(url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname)))throw Error('Укажите HTTPS-адрес сервера');const response=await fetch('/rest/api/2/myself',{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok)throw Error('Не удалось определить пользователя Jira');const user=await response.json();if(!user.name)throw Error('Jira не вернула логин');sharedClient=new CollaborationClient({baseUrl:url.origin,user:String(user.name)});localStorage.setItem('fcrm.collaboration.url',url.origin);await sharedRefresh();sharedPanel=true;}
+      if(action==='refresh')await sharedRefresh();
+      if(action==='export-pdf' || action==='export-pptx'){await sharedClient.queue;await sharedRefresh();shared.exportReady=true;render();container.querySelector('[data-se-action="'+action.slice(7)+'"]')?.click();shared.exportReady=false;return;}
+      if(action==='publish'){const name=window.prompt('Название общей презентации',presentations.find(v=>v.id===activePresentationId)?.name || 'Презентация');if(!name)return;await sharedClient.create(name,deck.slides.map(slide=>slide.document));await sharedRefresh();}
+      if(action==='open'){if(sharedClient.selected)throw Error('Сначала завершите редактирование');const remote=sharedList.find(v=>v.id===id);if(!remote || !remote.slides.length)throw Error('Презентация не найдена');if(!shared){if(writing || localRevision>savedRevision || conflict || saveFailed || source236Checking || source237Checking || legacyChecking || corrupt || source236Blocked || source237Blocked || legacyCheckBlocked)throw Error('Дождитесь сохранения и проверки локальной презентации');sharedLocal={deck,doc,selected,activeTableRow};}shared={id:remote.id,name:remote.name,revision:remote.revision,status:'Общая презентация'};deck={schema:3,activeId:remote.slides[0].id,slides:remote.slides};doc=deck.slides[0].document;selected=null;await sharedRefresh();}
+      if(action==='acquire'){if(sharedClient.draft(shared.id,deck.activeId))throw Error('Для этого слайда есть несохранённая локальная копия. Скачайте или удалите её перед редактированием.');const slide=await sharedClient.acquire(shared.id,deck.activeId);doc=slide.document;deck.slides.find(v=>v.id===deck.activeId).document=doc;shared.lock=slide.lock;shared.status='Вы редактируете слайд';}
+      if(action==='release'){await sharedClient.release();await sharedRefresh();shared.status='Просмотр';}
+      if(action==='slide-add' || action==='slide-cover'){const copy=await sharedClient.request('/add-slide',{deckId:shared.id,afterId:deck.activeId,document:newDoc(action==='slide-cover'?'cover':'content')});await sharedRefresh();if(!sharedClient.selected){deck.activeId=copy.id;doc=deck.slides.find(v=>v.id===copy.id).document;}slideManagerOpen=false;}
+      if(action==='slide-delete'){if(sharedClient.selected)throw Error('Сначала завершите редактирование слайда');if(!window.confirm('Удалить слайд из общей презентации?'))return;await sharedClient.request('/remove-slide',{deckId:shared.id,slideId:deck.activeId});await sharedRefresh();slideManagerOpen=false;}
+      if(action==='slide-up' || action==='slide-down'){const index=deck.slides.findIndex(v=>v.id===deck.activeId),before=action==='slide-up'?deck.slides[index-1]?.id:deck.slides[index+2]?.id || null;if((action==='slide-up' && index<=0)||(action==='slide-down' && index>=deck.slides.length-1))return;await sharedClient.request('/reorder',{deckId:shared.id,slideId:deck.activeId,beforeId:before,revision:shared.revision});await sharedRefresh();}
+      if(action==='duplicate'){const copy=await sharedClient.duplicate(shared.id,deck.activeId);await sharedRefresh();if(!sharedClient.selected){deck.activeId=copy.id;doc=deck.slides.find(v=>v.id===copy.id).document;}slideManagerOpen=false;}
+      if(action==='discard-draft'){if(sharedClient.selected)throw Error('Сначала завершите редактирование');if(!window.confirm('Удалить локальную копию? Это действие нельзя отменить.'))return;localStorage.removeItem(sharedClient.draftKey(shared.id,deck.activeId));}
+      if(action==='download-draft'){const draft=sharedClient.draft(shared.id,deck.activeId) || (shared.failedDocument?{document:shared.failedDocument}:null);if(draft)saveFile(new Blob([JSON.stringify({format:'fcrm-slide-deck-backup-v3',deck:{schema:3,activeId:deck.activeId,slides:[{id:deck.activeId,document:draft.document}]}},null,2)],{type:'application/json'}),'fcrm-unsaved-slide.json');}
+      if(action==='leave'){if(sharedClient.selected && !sharedError)await sharedClient.release();if(sharedError && !window.confirm('Несохранённые правки могут быть потеряны. Скачайте копию перед выходом. Выйти?'))return;({deck,doc,selected,activeTableRow}=sharedLocal);shared=null;sharedLocal=null;sharedError='';sharedClient=null;sharedPanel=false;slideManagerOpen=false;}
+      if(shared && action!=='download-draft')sharedError='';render();
+    }catch(error){setMessage(error.message,'error');}finally{sharedBusy=false;}
+  }
   function slideList() {
     const activeIndex=deck.slides.findIndex(slide=>slide.id===deck.activeId);
-    const items=deck.slides.map((slide,index)=>'<button type="button" draggable="true" data-se-slide="'+escapeHtml(slide.id)+'" class="se-slide '+(slide.id===deck.activeId?'is-active':'')+'" aria-pressed="'+(slide.id===deck.activeId)+'" title="'+escapeHtml(slide.document.title || 'Без названия')+'"><span class="se-slide-number">'+(index+1)+'</span><span><strong>'+escapeHtml(slide.document.title || 'Без названия')+'</strong><small>'+(slide.document.template==='cover'?'Титульный':'Содержательный')+'</small></span></button>').join('');
+    const items=deck.slides.map((slide,index)=>'<button type="button" draggable="true" data-se-slide="'+escapeHtml(slide.id)+'" class="se-slide '+(slide.id===deck.activeId?'is-active':'')+'" aria-pressed="'+(slide.id===deck.activeId)+'" title="'+escapeHtml(slide.document.title || 'Без названия')+'"><span class="se-slide-number">'+(index+1)+'</span><span><strong>'+escapeHtml(slide.document.title || 'Без названия')+'</strong><small>'+(shared && slide.lock?'Занят: '+escapeHtml(slide.lock.owner):slide.document.template==='cover'?'Титульный':'Содержательный')+'</small></span></button>').join('');
     const manager=slideManagerOpen && !pendingConfirm?'<div class="se-modal-backdrop"><div class="se-modal se-slide-manager" role="dialog" aria-modal="true" aria-labelledby="se-slide-manager-title"><h3 id="se-slide-manager-title">Управление слайдами</h3>'+(presentations.length>1?'<label>Презентация<select data-se-presentation aria-label="Выбрать презентацию">'+presentations.map(item=>'<option value="'+escapeHtml(item.id)+'" '+(item.id===activePresentationId?'selected':'')+'>'+escapeHtml(item.name)+'</option>').join('')+'</select></label>':'')+'<p class="se-hint">Текущий слайд: '+(activeIndex+1)+' из '+deck.slides.length+'</p><div class="se-actions"><button type="button" data-se-action="slide-add">+ Слайд</button><button type="button" data-se-action="slide-cover">+ Титульный</button><button type="button" data-se-action="slide-up" '+(activeIndex<=0?'disabled':'')+'>↑ Выше</button><button type="button" data-se-action="slide-down" '+(activeIndex<0 || activeIndex===deck.slides.length-1?'disabled':'')+'>↓ Ниже</button><button type="button" data-se-action="slide-copy">Дублировать</button><button type="button" class="se-delete" data-se-action="slide-delete" '+(deck.slides.length===1?'disabled':'')+'>Удалить</button></div><div class="se-actions se-backup-actions"><button type="button" data-se-action="export-backup">Скачать копию</button><button type="button" data-se-action="import-backup">Загрузить копию</button></div><p class="se-hint">Копия содержит все презентации.</p><input type="file" data-se-import accept="application/json,.json" hidden><div class="se-actions"><button type="button" data-se-action="close-slide-manager">Готово</button></div></div></div>':'';
     return '<div class="se-deck"><strong>Слайды <span>'+deck.slides.length+'</span></strong><div class="se-deck-list" role="region" tabindex="0" aria-label="Слайды; прокрутите по горизонтали">'+items+'</div><button type="button" data-se-action="open-slide-manager">Управление слайдами</button></div>'+manager;
   }
@@ -3412,7 +3444,7 @@ export function createSlideEditor(pptxExporter) {
         ' <button type="button" data-se-action="legacy-skip">Не переносить</button>')+'</div>':'')+
       '<div class="se-message '+(messageKind==='error'?'is-error':'')+'" data-se-message role="'+(messageKind==='error'?'alert':'status')+'" '+(message?'':'hidden')+'>'+escapeHtml(message)+'</div><div class="se-message" data-se-content-warnings role="status" tabindex="0" hidden></div><div class="se-alert" data-se-overflow role="alert" hidden></div>'+
       (exportErrors.length?'<div class="se-alert" data-se-export-errors role="alert"><strong>Проверьте слайды перед экспортом:</strong> '+exportErrors.map(error=>'<button type="button" data-se-error-slide="'+escapeHtml(error.slideId)+'" data-se-error-item="'+escapeHtml(error.id)+'" data-se-problem-entity="'+escapeHtml(error.entityId)+'" data-se-problem-kind="'+escapeHtml(error.kind)+'">Слайд '+error.index+': '+escapeHtml(error.title)+' — '+escapeHtml(error.label)+'</button>').join(' ')+'</div>':'')+
-      slideList()+'<div class="se-columns"><aside class="se-panel se-side se-layers"><div class="se-left-scroll"><h3>Слои слайда</h3><p class="se-hint">Перетаскивайте слои за точки. Чтобы перенести на другой слайд, отпустите слой или его содержимое на миниатюре слайда.</p><button type="button" class="se-layer '+(selected==='section'?'is-active':'')+'" data-se-select="section" aria-pressed="'+(selected==='section')+'">Левый заголовок</button>'+
+      sharedMarkup()+slideList()+'<div class="se-columns"><aside class="se-panel se-side se-layers"><div class="se-left-scroll"><h3>Слои слайда</h3><p class="se-hint">Перетаскивайте слои за точки. Чтобы перенести на другой слайд, отпустите слой или его содержимое на миниатюре слайда.</p><button type="button" class="se-layer '+(selected==='section'?'is-active':'')+'" data-se-select="section" aria-pressed="'+(selected==='section')+'">Левый заголовок</button>'+
       '<button type="button" class="se-layer '+(selected==='title'?'is-active':'')+'" data-se-select="title" aria-pressed="'+(selected==='title')+'">Основной заголовок</button>'+
       (doc.template==='cover'?['coverSubtitle','coverSpeakers','coverDate'].map(key=>'<button type="button" class="se-layer '+(selected===key?'is-active':'')+'" data-se-select="'+key+'" aria-pressed="'+(selected===key)+'">'+({coverSubtitle:'Подзаголовок',coverSpeakers:'Спикеры',coverDate:'Дата'})[key]+'</button>').join(''):tree())+'</div>'+
       '</aside>'+
@@ -3423,6 +3455,7 @@ export function createSlideEditor(pptxExporter) {
     container.scrollTop=rootScrollTop;container.scrollLeft=rootScrollLeft;const deckStrip=container.querySelector('.se-deck-list');if(deckStrip)deckStrip.scrollLeft=deckScroll;
     const toolbar=container.querySelector('.se-toolbar-main'),actions=container.querySelector('.se-element-actions'),widthActions=container.querySelector('.se-inspector-width');
     if(toolbar)toolbar.scrollLeft=toolbarScroll;if(actions)actions.scrollLeft=actionScroll;if(widthActions)widthActions.scrollLeft=widthScroll;
+    if(shared && (!sharedClient?.selected || sharedError)){container.querySelectorAll('.se-columns input,.se-columns textarea,.se-columns select,.se-columns button').forEach(el=>{el.disabled=true;});}
     observeLayout();applyInspectorWidth();updateStatus();redraw();
     const body=container.querySelector('.se-inspector-body');if(body)body.scrollTop=previousScroll;
     const left=container.querySelector('.se-left-scroll');if(left)left.scrollTop=leftScroll;
@@ -3569,6 +3602,7 @@ export function createSlideEditor(pptxExporter) {
     body.scrollTop=scroll;if(focus && !body.contains(document.activeElement))body.querySelector(focus)?.focus({preventScroll:true});
   }
   function onInput(event) {
+    if(shared && (!sharedClient?.selected || sharedError)){event.preventDefault();return;}
     const target=event.target;
     if(target.matches('[data-se-cover-position-number]')){applyCoverPositionNumber(target);return;}
     if(target.matches('[data-se-cover-position-range]')){setCoverPosition(Number(target.value));return;}
@@ -3578,6 +3612,7 @@ export function createSlideEditor(pptxExporter) {
     if(applyInput(target) && target.dataset.seModalRow && (target.dataset.seModalCell!==undefined || target.dataset.seModalPanel!==undefined)){const source=target.dataset.seModalCell ?? target.dataset.seModalPanel;for(const other of container.querySelectorAll('[data-se-modal-row]'))if(other!==target && other.dataset.seModalRow===target.dataset.seModalRow && (other.dataset.seModalCell ?? other.dataset.seModalPanel)===source)other.value=target.value;const table=find(selected)?.item?.tables?.find(value=>value.id===tableModal?.tableId),row=table?.rows.find(value=>value.id===target.dataset.seModalRow),preview=highlightPreview(target.value,row?.cellSettings?.[Number(source)]?.inlineHighlights),grid=[...container.querySelectorAll('[data-se-modal-cell]')].find(node=>node.dataset.seModalRow===target.dataset.seModalRow && node.dataset.seModalCell===source);for(const node of [grid?.parentElement?.querySelector('[aria-label="Акценты ячейки"]'),container.querySelector('.se-table-modal-cell [aria-label="Предпросмотр акцентов"]')])if(node)node.innerHTML=preview;}
   }
   function onChange(event) {
+    if(shared && (!sharedClient?.selected || sharedError)){event.preventDefault();render();return;}
     const target=event.target;
     if(target.matches('[data-se-layout-select]')){changeLayout(target.value);if(target.isConnected)target.value=doc.layout==='2-asym'?'2':doc.layout;return;}
     if(target.matches('[data-se-image]')){readImage(target);return;}
@@ -3587,6 +3622,7 @@ export function createSlideEditor(pptxExporter) {
     if(target.matches('[data-se-add-type]')){addType=target.value;return;}
     if(target.matches('[data-se-add-column]')){addColumn=Number(target.value);return;}
     if(target.matches('[data-se-presentation]')){
+      if(shared){setMessage('Выйдите из общей презентации, чтобы выбрать локальную.','error');render();return;}
       const next=presentations.find(item=>item.id===target.value);if(!next || next.id===activePresentationId)return;
       syncPresentation();activePresentationId=next.id;deck=next.deck;doc=deck.slides.find(slide=>slide.id===deck.activeId).document;selected=null;activeTableRow=null;save();render();return;
     }
@@ -3630,8 +3666,9 @@ export function createSlideEditor(pptxExporter) {
     doc=candidate;deck.slides.find(slide=>slide.id===deck.activeId).document=doc;setMessage('Разметка изменена; элементы не потеряны.');save();render();
   }
   function selectSlide(id,keepPreview=false) {
+    if(sharedClient?.selected && id!==deck.activeId){setMessage('Сначала завершите редактирование слайда.','error');return;}
     const slide=deck.slides.find(value=>value.id===id);if(!slide || id===deck.activeId)return;
-    deck.activeId=id;doc=slide.document;selected=null;activeTableRow=null;preview=keepPreview && preview;message='';save();render();
+    deck.activeId=id;doc=slide.document;selected=null;activeTableRow=null;preview=keepPreview && preview;message='';if(shared)shared.lock=slide.lock || null;else save();render();
   }
   function addSlide(template) {
     const slide={id:uid(),document:newDoc(template)},index=deck.slides.findIndex(value=>value.id===deck.activeId);
@@ -3712,6 +3749,15 @@ export function createSlideEditor(pptxExporter) {
   }
   function onClick(event) {
     const target=event.target.closest('button,canvas');if(!target)return;
+    if(target.dataset.seSharedAction){void sharedAction(target.dataset.seSharedAction,target.dataset.seSharedId);return;}
+    if(shared && target.matches('[data-se-slide]')){selectSlide(target.dataset.seSlide);return;}
+    if(shared && target.dataset.seAction==='slide-copy'){void sharedAction('duplicate');return;}
+    if(shared && ['pdf','pptx'].includes(target.dataset.seAction) && !shared.exportReady){void sharedAction('export-'+target.dataset.seAction);return;}
+    if(shared && target.dataset.seAction==='open-slide-manager'){slideManagerOpen=true;render();return;}
+    if(shared && target.dataset.seAction==='close-slide-manager'){slideManagerOpen=false;render();return;}
+    if(shared && ['slide-add','slide-cover','slide-up','slide-down','slide-delete'].includes(target.dataset.seAction)){void sharedAction(target.dataset.seAction);return;}
+    if(shared && ['new','import-backup'].includes(target.dataset.seAction)){setMessage('Эта операция доступна только в локальных презентациях.','error');return;}
+    if(shared && (!sharedClient?.selected || sharedError) && !['preview','preview-next','preview-previous','pdf','pptx','export-backup','refresh-jira-statuses','zoom-in','zoom-out','zoom-fit','toggle-layers'].includes(target.dataset.seAction)){event.preventDefault();return;}
     if(target.matches('[data-se-inspector-tab]')){inspectorTab=target.dataset.seInspectorTab;render();container.querySelector('[data-se-inspector-tab="'+CSS.escape(inspectorTab)+'"]')?.focus();return;}
     if(target.matches('[data-se-cover-position-preset]')){setCoverPosition(Number(target.dataset.seCoverPositionPreset));return;}
     if(target.matches('[data-se-slide]')){selectSlide(target.dataset.seSlide);return;}
@@ -3843,6 +3889,7 @@ export function createSlideEditor(pptxExporter) {
       storeUiPreferences();render();return;
     }
     if(action==='export-backup'){
+      if(shared){const snapshot={format:'fcrm-slide-deck-backup-v3',deck};saveFile(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}),'FCRM-общая-презентация.json');return;}
       try {
         syncPresentation();
         const serialized=JSON.stringify({format:'fcrm-slide-deck-backup-v3',deck,presentations,activePresentationId},null,2),copy=JSON.parse(serialized);
@@ -4130,6 +4177,7 @@ export function createSlideEditor(pptxExporter) {
   return {
     async validateSprintPresentation(name,groups) {await fontsReady;try{planSprintPresentation(name,groups);return null;}catch(error){return {message:error.message,field:error.field || 'general',key:error.key || ''};}},
     async createSprintPresentation(name, groups) {
+      if(shared)throw new Error('Сначала вернитесь к локальным презентациям во вкладке «Слайды».');
       if(initializationPending) await initializationPending;
       await fontsReady;
       if(!ready || conflict || corrupt || recoveryDecisionPending() || legacyCheckBlocked || source236Blocked || source237Blocked || !db || saveFailed) throw new Error('Сначала завершите восстановление или сохранение презентаций во вкладке «Слайды».');
@@ -4152,7 +4200,7 @@ export function createSlideEditor(pptxExporter) {
           if(event.target.matches?.('[data-se-details]'))sectionState.set(event.target.dataset.seSectionKey,event.target.open);
         },true);
       }
-      if(!viewportBound){viewportBound=true;window.addEventListener('resize',()=>{applyInspectorWidth();scheduleFit();});window.addEventListener('pointermove',onInspectorPointerMove);window.addEventListener('pointerup',onInspectorPointerUp);window.addEventListener('pointercancel',onInspectorPointerUp);document.addEventListener('scroll',scheduleFit,true);window.addEventListener('focus',()=>{checkSource236();checkSource237();checkLegacyFresh();});window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY)checkLegacyFresh();});document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkSource236();checkSource237();checkLegacyFresh();}});setInterval(()=>{checkSource236();checkSource237();},5000);installFonts();}
+      if(!viewportBound){viewportBound=true;window.addEventListener('resize',()=>{applyInspectorWidth();scheduleFit();});window.addEventListener('pointermove',onInspectorPointerMove);window.addEventListener('pointerup',onInspectorPointerUp);window.addEventListener('pointercancel',onInspectorPointerUp);document.addEventListener('scroll',scheduleFit,true);window.addEventListener('focus',()=>{checkSource236();checkSource237();checkLegacyFresh();});window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY)checkLegacyFresh();});document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkSource236();checkSource237();checkLegacyFresh();}});setInterval(()=>{if(!shared){checkSource236();checkSource237();}else if(!sharedBusy && !sharedError){if(sharedClient.selected)sharedClient.renew().catch(error=>{sharedError='Не удалось подтвердить блокировку: '+error.message+'. Скачайте локальную копию.';render();});else sharedRefresh().then(()=>{if(!slideManagerOpen && !tableModal && !pendingConfirm)render();}).catch(error=>{shared.status='Нет связи с сервером';updateStatus();});}},15000);installFonts();}
       render();if(!ready && !initializationPending)initializationPending=initialize().finally(()=>{initializationPending=null;});
     },
     getState(){return doc;},
