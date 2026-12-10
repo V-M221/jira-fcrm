@@ -1,0 +1,25 @@
+#ozon-structure-root [data-notification-rules-root]{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain}
+#ozon-structure-root .nr-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:20px 0}
+#ozon-structure-root .nr-toolbar label{display:flex;flex-direction:column;gap:6px;min-width:180px;flex:1;color:var(--ct-muted);font-size:12px;font-weight:650}
+#ozon-structure-root .nr-panel .nr-toolbar input,#ozon-structure-root .nr-panel .nr-toolbar select{width:100%;height:40px;padding:8px 10px;font-size:14px;font-weight:400}
+#ozon-structure-root .nr-panel .nr-toolbar button{min-height:40px}
+#ozon-structure-root .nr-panel .nr-progress{margin:14px 0;color:var(--ct-muted)}
+#ozon-structure-root .nr-panel .nr-warning{margin:12px 0;padding:12px;background:var(--ozon-fcrm-warning-surface,#fff7e6);border:1px solid #efcc81;border-radius:8px;color:var(--ozon-fcrm-warning-text,#795100)}
+#ozon-structure-root .nr-scroll{max-height:70vh;overflow:auto;border:1px solid var(--ct-line);border-radius:10px;margin-bottom:12px}
+#ozon-structure-root .nr-panel table{width:100%;border-collapse:separate;border-spacing:0;min-width:900px;font-size:13px}
+#ozon-structure-root .nr-panel th,#ozon-structure-root .nr-panel td{border:0;border-bottom:1px solid var(--ct-line);text-align:left;padding:11px 12px;vertical-align:top;min-width:120px;overflow-wrap:anywhere}
+#ozon-structure-root .nr-panel th{position:sticky;top:0;background:var(--ct-soft);color:var(--ct-muted);z-index:1;font-size:11px;font-weight:700}
+#ozon-structure-root .nr-panel td.nr-template{white-space:pre-wrap;min-width:300px;max-width:620px}
+#ozon-structure-root .nr-panel td.nr-id{min-width:235px;font-family:monospace;font-size:12px}
+#ozon-structure-root .nr-unavailable{color:var(--ozon-fcrm-danger-text,#a33)}
+#ozon-structure-root .nr-settings-layer{position:fixed;inset:40px 0 0;z-index:20;display:flex;justify-content:flex-end}
+#ozon-structure-root.ozon-dashboard-fullscreen .nr-settings-layer{top:0}
+#ozon-structure-root .nr-panel .nr-backdrop{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:rgba(15,28,47,.35);padding:0;cursor:default}
+#ozon-structure-root .nr-panel .nr-backdrop:hover{background:rgba(15,28,47,.35);border:0}
+#ozon-structure-root .nr-settings{position:relative;display:flex;flex-direction:column;width:min(420px,100%);height:100%;background:var(--ct-surface);box-shadow:-12px 0 36px rgba(19,38,64,.18)}
+#ozon-structure-root .nr-settings header{display:flex;justify-content:space-between;align-items:start;gap:12px;padding:22px;border-bottom:1px solid var(--ct-line)}
+#ozon-structure-root .nr-settings header strong{font-size:18px}#ozon-structure-root .nr-settings header p{font-size:12px;margin:4px 0 0}
+#ozon-structure-root .nr-panel .nr-settings header button{font-size:22px;font-weight:400;line-height:1;min-width:36px;padding:4px}
+#ozon-structure-root .nr-settings-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px}
+#ozon-structure-root .nr-column{display:flex;gap:10px;align-items:center;padding:11px;border:1px solid var(--ct-line);border-radius:8px;margin-bottom:8px}
+#ozon-structure-root .nr-column input{width:16px;height:16px;accent-color:#005bff}
