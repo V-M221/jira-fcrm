@@ -2,7 +2,7 @@ from pathlib import Path
 import zipfile
 base=Path(__file__).resolve().parents[1]
 src=base/'src/fcrm'
-with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.303.zip') as archive:
+with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.304.zip') as archive:
     js=archive.read('content.js').decode()
 def extract(start,end):
     a=js.index(start)
@@ -31,17 +31,33 @@ const members=people.map((displayName,i)=>({displayName,name:'user'+i}));
 const kind={name:'Hierarchy',inward:'Задача проекта',outward:'В проекте'};
 const sprints=[{id:1,state:'active',name:'Спринт 47'},{id:2,state:'future',name:'Спринт 48'}];
 const statuses=['Анализ','В работе','Готово'];
+const issueTypes=[{id:'1',name:'Задача'},{id:'2',name:'Ошибка'}];
+const web=new Map();
 let linkId=20;
 for(const item of db){
  const f=item.fields;
  f.components=components.filter(x=>f.components?.some(c=>c.name===x.name));
  f.issuelinks??=[];
+ for(const link of f.issuelinks){link.id??=String(++linkId);link.type=kind}
  f.issuetype??={name:'Задача'};
 }
 async function fetch(url,init={}){
  await new Promise(r=>setTimeout(r,150));
  const u=new URL(url,'https://example.org'),parts=u.pathname.split('/'),last=parts.at(-1),result=x=>({ok:true,json:async()=>structuredClone(x)});
  const row=find(parts[5]),payload=JSON.parse(init.body||'{}');
+ if(parts.includes('createmeta'))return result({values:last==='issuetypes'?issueTypes:[]});
+ if(last==='components')return result(components);
+ if(parts.includes('remotelink')){
+  const bucket=web.get(row.key)||new Map();web.set(row.key,bucket);
+  if(init.method==='DELETE')bucket.delete(last);
+  else if(payload.object){const id=last==='remotelink'?String(++linkId):last;bucket.set(id,{id,...payload})}
+  return result([...bucket.values()]);
+ }
+ if(payload.fields?.issuetype)payload.fields.issuetype=issueTypes.find(t=>t.id===payload.fields.issuetype.id);
+ if(last==='issue'&&payload.fields){
+  const created={key:'FCRM-'+(2100+data.length),fields:{...payload.fields,status:{name:'Анализ'},components:components.filter(c=>c.id===payload.fields.components[0].id),issuelinks:[]}};
+  data.push(created);db.push(created);return result({key:created.key});
+ }
  if(init.method&&init.method!=='GET'){
   if(payload.fields){
     Object.assign(row.fields,payload.fields);
@@ -50,13 +66,18 @@ async function fetch(url,init={}){
   }else if(last==='assignee')row.fields.assignee=members.find(x=>x.name===payload.name)||null;
   else if(last==='transitions')row.fields.status={name:statuses[payload.transition.id],statusCategory:{key:payload.transition.id==='2'?'done':'indeterminate'}};
   else if(payload.issues)find(payload.issues[0]).fields.sprint=sprints.filter(x=>String(x.id)===parts.at(-2));
-  else if(last==='issueLink')find(payload.outwardIssue.key).fields.issuelinks.push({id:String(++linkId),type:kind,inwardIssue:payload.inwardIssue});
+  else if(last==='issueLink'){
+    const a=find(payload.outwardIssue.key),b=find(payload.inwardIssue.key),id=String(++linkId);
+    if(!a||!b)throw Error('В демо доступны только задачи из примера');
+    a.fields.issuelinks.push({id,type:kind,inwardIssue:payload.inwardIssue});
+    b.fields.issuelinks.push({id,type:kind,outwardIssue:payload.outwardIssue});
+  }
   else if(init.method==='DELETE')for(const x of db)x.fields.issuelinks=x.fields.issuelinks.filter(l=>l.id!==last);
   return result({});
  }
  if(last==='field')return result([{id:'customfield_42',name:'Story Points'}]);
  if(last==='transitions')return result({transitions:statuses.map((name,i)=>({name,id:String(i)}))});
- if(last==='editmeta')return result({fields:{components:{allowedValues:components}}});
+ if(last==='editmeta')return result({fields:{issuetype:{allowedValues:issueTypes},components:{allowedValues:components}}});
  if(last==='issueLinkType')return result({issueLinkTypes:[kind]});
  if(last==='board'||last==='sprint')return result({values:last==='board'?[{id:1,name:'Разработка'}]:sprints,isLast:true});
  if(url.includes('/user/'))return result(members);
@@ -68,7 +89,7 @@ async function fetch(url,init={}){
 const jiraPriorityService={options:async()=>priorities.map(label=>({label,value:label})),save:async(k,p)=>data.find(r=>r.key===k).fields.priority={name:p}};
 jiraPriorityService.icon=icon;
 document.addEventListener('click',e=>{if(e.target.closest('a')){e.preventDefault();alert('В расширении здесь откроется задача Jira.')}});
-"""+extract('function icon(name) {','    return { options, save, icon };')+extract('function getLinkedProjectGroupMeta(', 'function getPriorityBadgeClass(')+extract('function getPrioritySortWeight(', 'function parseTaskCreatedTimestamp(')+(src/'obi.js').read_text()+(src/'editor.js').read_text()+(src/'dashboard.js').read_text()+"""
+"""+extract('function icon(name) {','    return { options, save, icon };')+extract('function getLinkedProjectGroupMeta(', 'function getPriorityBadgeClass(')+extract('function getPrioritySortWeight(', 'function parseTaskCreatedTimestamp(')+(src/'obi.js').read_text()+(src/'actions.js').read_text()+(src/'editor.js').read_text()+(src/'dashboard.js').read_text()+"""
 installFcrmObi();createFcrmTab().mount(document.querySelector('.fc-work'));
 </script></html>"""
 (base/'FCRM-demo.html').write_text(html)

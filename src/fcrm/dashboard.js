@@ -40,7 +40,7 @@ function createFcrmTab() {
   function aggregate(items,source){
     const unique=new Map();
     for(const r of items){
-      if(source==='dev'){for(const l of development(r))unique.set(l.key,l.points)}
+      if(source==='dev'){for(const l of development(r))if(teams[l.key.split('-')[0]])unique.set(l.key,l.points)}
       else unique.set(r.key,r.points);
     }
     const numbers=[...unique.values()].filter(Number.isFinite);
@@ -64,7 +64,7 @@ function createFcrmTab() {
       if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(issue?.key))continue;
       const direction=(l.inwardIssue?l.type?.inward:l.type?.outward)||l.type?.name||'Связь';
       const team=issue.key.split('-')[0];
-      const dev=!!teams[team]&&/в проекте|in project/i.test(direction);
+      const dev=/^(в проекте|in project)$/i.test(direction);
       if(!unique.has(issue.key)||dev)unique.set(issue.key,{key:issue.key,team,dev,direction,task:issue.fields?.summary||issue.key,status:issue.fields?.status?.name||'',category:issue.fields?.status?.statusCategory?.key});
     }
     return [...unique.values()];
@@ -73,11 +73,12 @@ function createFcrmTab() {
     return (r?.links||[]).filter(l=>l.dev).map(l=>related.get(l.key)||l).filter(l=>!cancelled(l.status));
   }
   function indicators(list,idx,on){
-    return '<span class="fc-teams">'+Object.entries(teams).map(([id,name])=>{
+    const extraTeams=[...new Set(list.map(l=>l.key.split('-')[0]))].filter(t=>!teams[t]);
+    return '<span class="fc-teams">'+[...Object.entries(teams),...extraTeams.map(t=>[t,t])].map(([id,name])=>{
       const items=list.filter(l=>l.key.startsWith(id+'-')),count=items.filter(done).length;
       const state=!items.length?'absent':count===items.length?'done':items.some(l=>!l.status)?'unknown':'active';
       const label=name+' · '+(!items.length?'нет задач':count+' из '+items.length+' выполнено · '+items.map(l=>l.key+' — '+(l.status||'статус недоступен')).join(', '));
-      const icon=typeof getLinkedProjectGroupMeta==='function'?getLinkedProjectGroupMeta(id+'-1',false).iconSvg:id;
+      const icon=teams[id]&&typeof getLinkedProjectGroupMeta==='function'?getLinkedProjectGroupMeta(id+'-1',false).iconSvg:id;
       return '<button class="ozon-ext-delivery-indicator '+state+'" data-dev="'+idx+'" title="'+esc(label)+'" aria-label="'+esc(label)+'" '+(items.length?'aria-expanded="'+on+'"':'disabled')+'>'+icon+(items.length?'<b>'+count+'/'+items.length+'</b>':'')+'</button>';
     }).join('')+'</span>';
   }
@@ -106,6 +107,12 @@ function createFcrmTab() {
       if(current)Object.assign(current,fresh);
       if(epics.has(k)||/^(эпик|epic)$/i.test(fresh.type))epics.set(k,current||fresh);
       if(!current&&!epics.has(k)||related.has(k))related.set(k,fresh);
+      for(const l of fresh.links.filter(l=>l.dev&&!related.has(l.key))){
+        const snapshot=controller;
+        fetch('/rest/api/2/issue/'+l.key+'?fields='+issueFields,{signal:snapshot.signal,cache:'no-store'}).then(res=>res.ok?res.json():null).then(x=>{
+          if(x?.key===l.key&&snapshot===controller&&stage<0&&!related.has(l.key)){related.set(l.key,normalize(x,planning.sprint,planning.epic));paint()}
+        }).catch(()=>{});
+      }
       resolveThemes(new Map([...epics,...rows.map(r=>[r.key,r])]));
       for(const field of host.querySelectorAll('select[data-filter]')){
         const id=field.dataset.filter;
@@ -115,7 +122,7 @@ function createFcrmTab() {
   }
   function details(k,field='',anchor){
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(k))return;
-    return openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
+    return openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
       sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
   }
   function getJiraIssueTypeIconSvg(issueTypeName) {
@@ -383,7 +390,7 @@ function createFcrmTab() {
   }
   function shell(){
     const c=cfg(),f=prefs.filters;
-    host.innerHTML='<div class="fc-bar fc-presets"><span>Представление</span><select data-preset aria-label="Представление">'+options(views.map((v,i)=>[String(i),v]),String(prefs.i))+'</select><span>Данные</span><select aria-label="Область загрузки" data-scope>'+options([['current','Активные, будущие и бэклог'],['all','Весь проект']],prefs.scope)+'</select><button data-load>Обновить</button></div>'+
+    host.innerHTML='<div class="fc-bar fc-presets"><span>Представление</span><select data-preset aria-label="Представление">'+options(views.map((v,i)=>[String(i),v]),String(prefs.i))+'</select><span>Данные</span><select aria-label="Область загрузки" data-scope>'+options([['current','Активные, будущие и бэклог'],['all','Весь проект']],prefs.scope)+'</select><button data-create class="fc-primary">+ Задача FCRM</button><button data-load>Обновить</button></div>'+
       '<div class="fc-bar"><input type="search" aria-label="Поиск задач" placeholder="Ключ, название или метка" value="'+esc(f.q)+'">'+['component','status','type'].map(k=>{
         return '<select aria-label="'+names[k]+'" data-filter="'+k+'">'+filterOptions(k,f)+'</select>';
       }).join('')+'<button data-clear>Сбросить</button></div>'+
@@ -394,7 +401,7 @@ function createFcrmTab() {
         field.disabled=true;
         field.setAttribute('aria-busy','true');
       }
-      for(const control of host.querySelectorAll('.fc-bar input,[data-clear],[data-load],[data-settings]'))control.disabled=true;
+      for(const control of host.querySelectorAll('.fc-bar input,[data-clear],[data-load],[data-settings],[data-create]'))control.disabled=true;
     }
     paint();
   }
@@ -756,6 +763,14 @@ function bindSettingsDrag(host, getOrder, render) {
     const a=el.dataset,c=cfg();
 
     if(a.cell)return details(a.issue,a.cell,el);
+    if('create'in a)return createFcrmIssue({host,esc,options,notice,onCreated:async key=>{
+      const response=await fetch('/rest/api/2/issue/'+key+'?fields='+issueFields,{cache:'no-store'});
+      if(!response.ok)throw Error('Не удалось обновить таблицу');
+      const issue=await response.json();
+      if(issue.key!==key||!issue.fields)throw Error('Jira не вернула задачу');
+      if(!rows.some(x=>x.key===key))rows.unshift(normalize(issue,planning.sprint,planning.epic));
+      updateIssue(issue);
+    }});
     if(a.quick)return quickAction(el);
     if('load'in a)return load();
     if('clear'in a){clearTimeout(timer);prefs.filters={};reset();save();shell();return}

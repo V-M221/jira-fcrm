@@ -1,5 +1,5 @@
 // The same field forms serve the table and the issue drawer.
-function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){
+function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){
   const dlg=document.createElement('dialog'),inline=!!field,side=!inline||field==='theme';
   const labels={...names,task:'Название',description:'Описание'};
   const api='/rest/api/2/',agile='/rest/agile/1.0/',issue=api+'issue/'+k;
@@ -63,9 +63,9 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
     if(a==='close')return leave(()=>dlg.close());
     if(a==='back')return leave(back);
     if(a==='refresh')return leave(()=>load(field,true));
-    if(a==='field')return load(id);
-    if(a==='reload')return load('',true,id);
-    if(a==='linked')return leave(()=>{dlg.addEventListener('close',()=>openFcrmEditor({host,k:id,field:'',planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}),{once:true});dlg.close()});
+    if(a==='field')return leave(()=>load(id));
+    if(a==='reload')return leave(()=>load('',true,id));
+    if(a==='linked')return leave(()=>{dlg.addEventListener('close',()=>openFcrmEditor({avatar,host,k:id,field:'',planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}),{once:true});dlg.close()});
     if(a==='save')return commit();
   };
   async function request(url,method='GET',body){
@@ -141,45 +141,37 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
   const section=(title,body)=>'<details open><summary>'+esc(title)+'</summary>'+body+'</details>';
   function view(){
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
-    const editable=id=>!['type','author','created'].includes(id)&&ids[id]&&!(epicType(r.type)&&['epic','sprint'].includes(id));
+    const editable=id=>!['author','created'].includes(id)&&ids[id]&&!(epicType(r.type)&&['epic','sprint'].includes(id));
     const groups=[
       ['Основное',['status','type','priority','labels','created']],
       ['Планирование',['points','sprint','component','epic',...(r.ob?['ob']:[]),...(k.startsWith('FCRM-')?['theme']:[])]],
       ['Участники',['owner','customer',...(planning.lead!==planning.customer?['lead']:[]),'author']]
     ];
-    const byLink=new Map([['Задача проекта',[]],['В проекте',[]],['Другие связи',[]]]);
-    for(const l of r.links)byLink.get(/^(задача проекта|project task)$/i.test(l.direction)?'Задача проекта':/^(в проекте|in project)$/i.test(l.direction)?'В проекте':'Другие связи').push(l);
     const controls=id=>'data-id="'+id+'" title="'+esc(labels[id])+'"';
     const refresh=id=>btn('reload','↻','data-id="'+id+'" title="Обновить · '+esc(labels[id])+'" aria-label="Обновить · '+esc(labels[id])+'"');
     main().innerHTML='<div class="fc-title">'+btn('field',r.task,controls('task'))+refresh('task')+'</div>'+
       groups.map(([name,attrs])=>section(name,attrs.map(id=>{
         let text=id==='sprint'?sprintCell(r):esc(r[id]??'');
+        if(['owner','customer','author','lead'].includes(id)){
+          text=[data.fields[ids[id]]].flat().filter(Boolean).map(person=>{
+            const owner=String(person.displayName||person.name||person.key||person.value||(typeof person==='string'?person:'')).trim();
+            const images=person.avatarUrls;
+            return owner?'<span class="fc-person">'+avatar({owner,avatar:images?.['24x24']||images?.['48x48']||images?.['32x32']||images?.['16x16']})+'<span>'+esc(owner)+'</span></span>':'';
+          }).join('');
+        }
       if(text&&id==='status')text='<em class="'+statusTone(r)+'">'+text+'</em>';
       if(text&&id==='priority')text=jiraPriorityService.icon(r.priority)+text;
         return '<div class="fc-attr"><span>'+esc(labels[id])+'</span>'+(editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>')+(ids[id]?refresh(id):'')+'</div>';
       }).join(''))).join('')+
       section('Описание','<div class="fc-description">'+preview(data.fields.description)+'</div>'+btn('field','Изменить описание',controls('description'))+refresh('description'))+
-      [...byLink].map(([title,list])=>section(title+' · '+list.length,list.map(l=>btn('linked',l.direction+' · '+l.key+' · '+l.task+' · '+l.status,'class="fc-link-row" data-state="'+statusTone(l)+'" data-id="'+esc(l.key)+'"')).join('')||'Нет связей')).join('');
+      '<div class="fc-operations"></div>';
+    mountIssueActions({box:q('.fc-operations'),issue:data,r,esc,options,section,btn,statusTone,request,
+      reload:()=>load('',true),busy:v=>{saving=v},markDraft:v=>{dirty=v}});
     q('.fc-foot').innerHTML='<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+k+'">Открыть '+k+' в Jira ↗</a>';
   }
   load(field);
-  function wiki(text){
-    return text.replace(/^([#]{1,6})\s+(.+)$/gm,(_,s,t)=>'h'+s.length+'. '+t)
-      .replace(/^\s*[-+]\s+/gm,'* ').replace(/^\d+\.\s+/gm,'# ').replace(/^> /gm,'bq. ')
-      .replace(/\*\*(.+?)\*\*/g,'*$1*').replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,'[$1|$2]')
-      .replace(/\x60\x60\x60[^\n]*\n([\s\S]*?)\x60\x60\x60/g,'{code}\n$1{code}').replace(/\x60([^\n\x60]+)\x60/g,'{{$1}}');
-  }
-  function preview(value){
-    if(!value)return 'Нет описания';
-    if(typeof value!=='string')return 'Формат описания доступен в Jira';
-    const inline=s=>esc(s).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/_([^_\n]+)_/g,'<i>$1</i>').replace(/\{\{(.+?)\}\}/g,'<code>$1</code>')
-      .replace(/\[([^\]|]+)\|(https?:\/\/[^\]\s<>]+)\]/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
-    return value.split(/\{(?:code|noformat)(?::[^}]*)?\}/i).map((chunk,i)=>i%2?'<pre>'+esc(chunk)+'</pre>':chunk.split('\n').map(line=>{
-      if(/^h[1-6]\. /.test(line))return '<strong>'+inline(line.slice(4))+'</strong>';
-      if(/^bq\. /.test(line))return '<blockquote>'+inline(line.slice(4))+'</blockquote>';
-      return inline(line.replace(/^[*#] /,'• '));
-    }).join('<br>')).join('');
-  }
+  function wiki(text){return fcrmWiki(text)}
+  function preview(value){return fcrmPreview(value,esc)}
   async function pages(path,params,key='values'){
     const result=[];
     while(true){
@@ -221,7 +213,12 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
     const input=()=>q('[data-value-input]').value;
     if(id==='theme')return themes(token);
     if(!key)throw Error('В Jira не найдено поле');
-    if(id==='status'){
+    if(id==='type'){
+      const meta=await request(issue+'/editmeta');if(stale())return;
+      const types=meta.fields?.issuetype?.allowedValues?.filter(x=>x.id&&x.name&&x.name!==r.type);
+      if(!types?.length)throw Error('Нет других доступных типов. Для смены процесса откройте задачу в Jira.');
+      picker(types.map(x=>[String(x.id),x.name]),id,v=>put({id:v}));
+    }else if(id==='status'){
       const {transitions}=await request(issue+'/transitions?expand=transitions.fields');
       if(stale())return;
       if(!transitions?.length)throw Error('Нет доступных переходов');
@@ -319,10 +316,15 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
       if(value!=null&&typeof value!=='string')throw Error('Это описание можно изменить только в Jira');
       main().innerHTML='<select aria-label="Формат описания"><option>Jira Wiki</option><option>Markdown</option></select><textarea data-value-input rows="10" aria-label="Описание"></textarea><p>Предпросмотр · сохранение в Jira Wiki</p><div class="fc-description"></div>';
       q('textarea').value=value||'';
+      fcrmFormatting(q('textarea'),q('select'));
       const text=()=>q('select').selectedIndex?wiki(input()):input();
       const render=()=>q('.fc-description').innerHTML=preview(text());
       q('textarea').oninput=render;q('select').onchange=()=>{dirty=true;render()};render();
-      write=()=>put(text()||null);
+      write=async()=>{
+        const latest=await read(k,'description');
+        if((latest.fields.description||'')!==(value||''))throw Error('Описание изменено в Jira. Скопируйте ваш текст перед обновлением.');
+        return put(text()||null);
+      };
     }else{
       main().innerHTML='<input data-value-input aria-label="'+esc(labels[id])+'" value="'+esc(id==='labels'?(value||[]).join(', '):value??'')+'">'+(id==='labels'?'<p>Добавьте или удалите метки через запятую.</p>':'');
       write=()=>{

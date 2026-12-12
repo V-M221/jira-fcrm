@@ -296,7 +296,7 @@ html[data-ozon-fcrm-theme=dark] .obi-compact-select-chevron{filter:brightness(0)
 }
 #ozon-structure-root .fc-work .fc-row .fc-task-settings{padding:5px 0}
 #ozon-structure-root .fc-work .fc-task-settings label+label{margin-left:22px;color:var(--muted)}
-#ozon-structure-root .fc-work td div>span.fc-avatar{position:relative;display:inline-grid;place-items:center;flex:0 0 22px;height:22px;border-radius:50%;background:var(--ozon-fcrm-accent-surface,#ebf3ff);color:var(--blue);font-size:10px;font-weight:500;overflow:hidden;padding:0}
+#ozon-structure-root .fc-work td div>span.fc-avatar, #ozon-structure-root .fc-work .fc-person>.fc-avatar{width:22px;position:relative;display:inline-grid;place-items:center;flex:0 0 22px;height:22px;border-radius:50%;background:var(--ozon-fcrm-accent-surface,#ebf3ff);color:var(--blue);font-size:10px;font-weight:500;overflow:hidden;padding:0}
 #ozon-structure-root .fc-work .fc-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #ozon-structure-root .fc-work {
  & td button.fc-cell{display:block;max-width:100%;padding:0 3px;height:28px;overflow:hidden;text-overflow:ellipsis;text-align:left;white-space:nowrap;color:inherit;font-weight:400;border-radius:6px}
@@ -490,3 +490,29 @@ html.fc-page[data-ozon-fcrm-theme=dark] #ozon-structure-root .fc-work dialog:not
  & .fc-editor .fc-results label:hover{background:var(--soft)}
  & dialog.fc-inline:has(.fc-current-epic){max-height:min(480px,50dvh)}
 }
+#ozon-structure-root .fc-work {
+ & .fc-tools,& .fc-format{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+ & .fc-tools button,& .fc-format button,& .fc-rel button[data-action]{padding:4px 8px;min-height:28px;font-size:13px;border-radius:8px}
+ & .fc-format button{min-width:30px}
+ & .fc-tools .fc-primary,& .fc-create .fc-primary{background:#005bff;color:white}
+ & .fc-editor .fc-operations :is(input:not([type]),input[type=url],textarea,.obi-compact-select){margin:6px 0}
+ & .fc-editor .fc-operations h4{margin:8px 0;color:var(--muted);font-size:13px}
+ & .fc-operations .fc-rel,& .fc-ai-result,& .fc-proposal:not(:empty),& .fc-operation:not([hidden]){border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;overflow-wrap:anywhere}
+ & .fc-rel small{margin-right:auto;flex:1}
+ & .fc-rel{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+ & .fc-rel .fc-link-row,& .fc-rel a{flex-basis:100%}
+ & .fc-rel [data-action=delete],& .fc-rel [data-action=dropweb]{color:var(--ozon-fcrm-danger-text,#bf321f)}
+ & .fc-editor .fc-feedback:not(:empty),& .fc-ai-status:not(:empty){padding:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+ & .fc-editor .fc-description .fc-doc-grid{display:block;overflow:auto}
+ & .fc-editor .fc-description table{min-width:0;table-layout:auto;border-collapse:collapse}
+ & .fc-editor .fc-description :is(th,td){white-space:normal;height:auto;padding:5px;border:1px solid var(--line);position:static}
+ & .fc-editor :is(code,pre,blockquote){background:var(--bg);border-radius:6px;padding:3px 6px}
+ & .fc-editor blockquote{margin:6px 0;border-left:3px solid var(--blue)}
+ & .fc-editor .fc-description :is(h1,h2,h3,h4,h5,h6){margin:8px 0}
+ & .fc-create .fc-list>label{display:grid;grid-template-columns:minmax(0,1fr);margin:14px 0 6px}
+ & .fc-editor a{color:var(--blue)}
+ & .fc-create .fc-list .fc-skeleton{margin-top:12px}
+ & .fc-editor .fc-operations .fc-tools [data-state-ai]{font-size:13px;color:var(--muted)}
+}
+
+#ozon-structure-root .fc-work .fc-attr .fc-person{display:flex;align-items:center;gap:8px;white-space:normal;overflow-wrap:anywhere;min-height:26px}

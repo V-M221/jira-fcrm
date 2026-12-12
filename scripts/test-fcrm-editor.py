@@ -4,14 +4,15 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.303.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.304.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
 dev=make(5,'Разработка');dev['key']='OB-5'
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
 f=items[1]['fields']
-f.update(customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
+web=[]
+f.update(assignee=dict(displayName='Анна Р',avatarUrls={'24x24':'/photo'}),customfield_14201=[dict(displayName='Иван И')],reporter=dict(displayName='Ольга С',avatarUrls={'48x48':'/missing'}),customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
 items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
 writes=[];errors=[];catalog=[];reject_delete=False
@@ -22,15 +23,31 @@ def route(r):
  if u.hostname=='mock.test':
   filename=path[1:]
   return r.fulfill(body=archive.read(filename),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[filename])
+ if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
+ if path=='/missing':return r.fulfill(status=404)
+ if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM')])
+ if '/createmeta/' in path:return send(dict(values=[dict(id='2',name='Ошибка')]))
+ if '/remotelink' in path:
+  if r.request.method=='GET':return send(web)
+  web.clear()
+  if r.request.method!='DELETE':web.append(dict(id=29,**r.request.post_data_json))
+  return r.fulfill(status=204)
  if r.request.method in ('PUT','POST','DELETE'):
   body=r.request.post_data_json or {}
   writes.append((path,body))
+  if path=='/rest/api/2/issue':
+   db['FCRM-99']=make(99,body['fields']['summary'])
+   return send(dict(key='FCRM-99'))
   if path.endswith('/FCRM-2'):
    if body['fields'].get('summary')=='Ошибка':return r.fulfill(status=400,json={'errors':{'summary':'Недопустимое название'}})
    f.update(body['fields'])
+   if 'issuetype' in body['fields']:f['issuetype']['name']='Ошибка'
    for c in f['components']:c.setdefault('name','CRM' if c['id']=='1' else 'Новый')
   elif path.endswith('issueLink'):
    target=body['inwardIssue']['key']
+   if target=='FCRM-2':
+    f['issuelinks'].append(dict(id='88',type=links,outwardIssue=body['outwardIssue']))
+    return r.fulfill(status=204)
    assert body['outwardIssue']['key']=='FCRM-2'
    f['issuelinks'].append(dict(id=str(100+len(writes)),type=links,inwardIssue=dict(key=target)))
   elif '/issueLink/' in path and reject_delete:return r.fulfill(status=403,json={'errorMessages':['Отказ Jira']})
@@ -39,14 +56,15 @@ def route(r):
  if path.endswith('/field'):return send([dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
  if path.endswith('/issueLinkType'):return send(dict(issueLinkTypes=[links]))
  if path.endswith('/transitions'):return send(dict(transitions=[dict(id='12',name='В работу')]))
- if path.endswith('/editmeta'):return send(dict(fields=dict(components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
+ if path.endswith('/editmeta'):return send(dict(fields=dict(issuetype=dict(allowedValues=[dict(id="2",name="Ошибка")]),components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
+ if path.endswith('/OPS-22'):return send(dict(key='OPS-22',fields=make(22,'OPS')['fields']))
  if '/issue/' in path:return send(db[path.split('/')[-1]])
  if '/user/' in path:return send([dict(name='anna',displayName='Анна')])
  if path.endswith('/board'):return send(dict(values=[dict(id=22,name='OB')],isLast=True))
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
-  if 'labels = ' in query:catalog.append(query)
+  if 'labels = ' in query and 'ORDER BY key' in query:catalog.append(query)
   values=[dev] if 'OB-5' in query else [items[0],items[2],items[3]] if 'labels = ' in query or 'issuetype = Epic' in query else items
   return send(dict(issues=values,total=len(values)))
  return send(dict(issues=[],total=0))
@@ -56,6 +74,10 @@ with sync_playwright() as pw:
  page.set_default_timeout(4000)
  page.on('pageerror',lambda e: errors.append(str(e)))
  page.route('**/*',route)
+ page.add_init_script("""window.calls=[];window.chrome=window.chrome||{};window.chrome.runtime={sendMessage(m,cb){
+ calls.push(m.mode||m.operation||m.type);
+ cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',items:[{title:'Ответ'}]})})
+ }}""")
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
  d=h.locator('.fc-editor')
@@ -100,7 +122,40 @@ with sync_playwright() as pw:
  d.locator('.fc-title').wait_for()
  assert h.locator('tr.fc-current').count()
  assert d.locator('summary').all_text_contents()[:3]==['Основное','Планирование','Участники']
- assert d.locator('summary').all_text_contents()[-3:]==['Задача проекта · 0','В проекте · 1','Другие связи · 0']
+ assert d.locator('summary').all_text_contents()[4:7]==['Задача проекта · 0','В проекте · 1','Другие связи · 0']
+ assert d.locator('.fc-person').count()==3
+ d.locator('.fc-person img[src$="/photo"]').wait_for()
+ d.locator('.fc-person img[src$="/missing"]').wait_for(state='detached')
+ assert d.locator('.fc-person .fc-avatar').all_text_contents()==['АР','ИИ','ОС']
+ assert d.locator('h4').first.inner_text()=='OB · 1'
+ field('type');select('2');save(True)
+ assert f['issuetype']['id']=='2'
+ def action(a):d.locator('[data-action='+a+']').first.click()
+ d.locator('[data-ai] summary').click()
+ d.get_by_text('Доступен',exact=True).wait_for()
+ for i,a in enumerate(['duplicates','theme','component','threads']):
+  action(a);d.locator('.fc-ai-result').nth(i).wait_for()
+ action('web')
+ d.locator('.fc-operation input').first.fill('https://example.org/')
+ action('submit');d.locator('.fc-web a').wait_for()
+ d.locator('.fc-web [data-action=web]').click()
+ d.locator('.fc-operation input').last.fill('Пример')
+ action('submit');d.locator('.fc-web a').get_by_text('Пример').wait_for()
+ action('dropweb');action('submit');d.locator('.fc-web a').wait_for(state='detached')
+ assert not web
+ def relation(value):
+  box=d.locator('.fc-operation')
+  box.locator('.obi-compact-select-trigger').click()
+  d.locator('[role=option][data-value="'+value+'"]').click()
+  action('submit')
+ action('new');d.locator('.fc-operation input').fill('OPS-22');relation('1')
+ d.locator('[data-action=change][data-ref="88"]').click()
+ relation('0')
+ d.locator('[data-ref="88"]').first.wait_for(state='detached')
+ d.locator('.fc-rel').filter(has_text='OPS-22').locator('[data-action=delete]').click()
+ action('submit')
+ d.locator('.fc-rel').filter(has_text='OPS-22').wait_for(state='detached')
+ d.locator('.fc-title').wait_for()
  d.locator('.fc-resizer').press('ArrowLeft')
  assert d.evaluate('e=>e.offsetWidth')==544
  field('task');d.locator('[data-value-input]').fill('Ошибка');op('save')
@@ -133,7 +188,7 @@ with sync_playwright() as pw:
  page.evaluate('''() => {
    const fetchNow=window.fetch;
    window.fetch=async (url,options)=>{
-     if(String(url).includes('fcrm_umb_epic'))await new Promise(resolve=>window.releaseCatalog=resolve);
+     if(!window.releaseCatalog&&String(url).includes('fcrm_umb_epic'))await new Promise(resolve=>window.releaseCatalog=resolve);
      return fetchNow(url,options)
    }
  }''')
@@ -176,5 +231,19 @@ with sync_playwright() as pw:
  h.locator('[data-development]').click()
  cell('sprint','OB-5');select('30');save()
  assert writes[-1][1]==dict(issues=['OB-5'])
+ h.locator('[data-create]').click()
+ create=h.locator('.fc-create')
+ for attr,v in [('kind','2'),('part','1')]:
+  create.locator('[data-'+attr+'] + span button').first.click()
+  create.locator('[role=option][data-value="'+v+'"]').click()
+ create.get_by_text('Черновик с DeepSeek').click()
+ create.locator('[data-sources]').fill('OB-5')
+ for a in ('draft','use','create'):
+  create.locator('[data-do='+a+']').click()
+  if a=='draft':
+   create.locator('[data-do=use], [role=alert]:not(:empty)').first.wait_for()
+   assert not create.locator('[role=alert]').inner_text(),create.inner_text()
+ create.locator('h3 a').wait_for()
+ assert db['FCRM-99']['fields']['summary']=='Новая задача'
  assert not errors,errors
  print('EDITOR OK',len(writes))
