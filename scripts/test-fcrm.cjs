@@ -10,9 +10,9 @@ async function fetch(url){
   calls.push(url);
   if(url.includes('startAt=2'))assert.match(el('.fc-message').innerHTML,/2 из 5 · 40%/);
   const start=+new URL(url,'https://test').searchParams.get('startAt');
-  return {ok:!fail,status:403,json:async()=>url.endsWith('field')?[]:url.includes('backlog')?{issues:data.slice(0,1),total:1}:{issues:data.slice(start,start+2),total:data.length}};
+  return {ok:!fail,status:403,json:async()=>url.endsWith('field')?[{id:'customfield_42',name:'Story Points'}]:url.includes('backlog')?{issues:data.slice(0,1),total:1}:{issues:data.slice(start,start+2),total:data.length}};
 }
-const dom={},el=k=>dom[k]??={style:{},focus(){},setAttribute(){},close(){}};
+const dom={},el=k=>dom[k]??={dataset:{},style:{},focus(){},setAttribute(){},close(){}};
 const host={querySelector:el};
 const tab=eval('('+js+')')();
 function click(dataset){return host.onclick({target:{closest:s=>s.startsWith('button')?{dataset}:null}})}
@@ -26,7 +26,7 @@ function click(dataset){return host.onclick({target:{closest:s=>s.startsWith('bu
  assert.match(el('tbody').innerHTML,/Бэклог/);
  click({depth:'2'});
  assert.match(el('tbody').innerHTML,/&lt;unsafe&gt;/);
- await click({view:'1'});
+ host.onchange({target:{dataset:{preset:''},value:'1'}});assert.equal(calls.length,5);
  await new Promise(r=>setTimeout(r,80));
  click({depth:'2'});
  assert.match(el('tbody').innerHTML,/Цикл/);

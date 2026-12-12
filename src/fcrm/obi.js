@@ -1,0 +1,144 @@
+// Adapted from ozon-sed-dashboard, preview-widget-ui.js (InputSelect 400).
+function installFcrmObi(){
+  const selectSelector='#ozon-structure-root select';
+  let active,sequence=0;
+  const enhanced = new WeakSet();
+  function enhanceSelect(select) {
+    if (enhanced.has(select)) return;
+    enhanced.add(select);
+    const label = select.closest('label');
+    const labelText = select.getAttribute('aria-label') || (label ? Array.from(label.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent).join(' ').trim() : '') || 'Выбор';
+    const priority=select.hasAttribute('data-priority-select');
+    function decorate(el,name){
+      el.querySelector('.ozon-priority-icon')?.remove();
+      el.insertAdjacentHTML('afterbegin',jiraPriorityService.icon(name));
+    }
+    const wrap = document.createElement('span');
+    wrap.className = 'obi-compact-select';
+    const trigger = document.createElement('button');
+    trigger.type = 'button'; trigger.className = 'obi-compact-select-trigger';
+    trigger.setAttribute('aria-label', labelText); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
+    const value = document.createElement('span'); value.className = 'obi-compact-select-value';
+    const arrow = document.createElement('span'); arrow.className = 'obi-compact-select-chevron'; arrow.setAttribute('aria-hidden', 'true');
+    trigger.append(value, arrow);
+    const list = document.createElement('span'); list.className = 'obi-compact-select-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', labelText); list.hidden = true;
+    list.id='fc-options-'+(++sequence);
+    list.setAttribute('popover','manual');
+    trigger.setAttribute('aria-controls',list.id);
+    wrap.append(trigger, list); select.insertAdjacentElement('afterend', wrap);
+    select.classList.add('obi-select-source'); select.tabIndex = -1; select.hidden=true; select.setAttribute('aria-hidden', 'true');
+    function close(focus) {
+      if(active?.list===list)active=null;
+      if(list.matches(':popover-open'))list.hidePopover();
+      wrap.classList.remove('open'); list.hidden = true; trigger.setAttribute('aria-expanded', 'false');
+      if (focus && trigger.isConnected && !trigger.disabled) trigger.focus();
+    }
+    function sync() {
+      const option = select.options[select.selectedIndex];
+      value.textContent = option ? option.textContent : 'Выберите значение';
+      trigger.setAttribute('aria-label', labelText + ': ' + value.textContent);
+      if(priority&&option)decorate(value,option.textContent);
+      trigger.disabled = select.disabled;
+      if (trigger.disabled) close(false);
+      else if (document.activeElement === select) trigger.focus();
+      if (!wrap.classList.contains('open')) return;
+      list.replaceChildren();
+      Array.from(select.options).forEach(item => {
+        const choice = document.createElement('button'); choice.type = 'button'; choice.className = 'obi-compact-select-option';
+        choice.setAttribute('role', 'option'); choice.setAttribute('aria-selected', String(item.selected)); choice.disabled = item.disabled;
+        choice.tabIndex = -1; choice.textContent = item.textContent;
+        choice.dataset.value=item.value;
+        if(priority)decorate(choice,item.textContent);
+        choice.addEventListener('click', event => {
+          event.preventDefault();
+          select.value = item.value; close(true); select.dispatchEvent(new Event('change', { bubbles: true }));
+          if (trigger.isConnected && !trigger.disabled && (document.activeElement === choice || document.activeElement === document.body)) trigger.focus();
+        });
+        list.append(choice);
+      });
+    }
+    function open(focusOption) {
+      document.querySelectorAll('.obi-compact-select.open').forEach(other => { if (other !== wrap) other.querySelector('.obi-compact-select-trigger')?.click(); });
+      if (trigger.disabled) return;
+      wrap.classList.add('open'); list.hidden = false; trigger.setAttribute('aria-expanded', 'true'); sync();
+      active={list,close,position};
+      const searchable=select.options.length>7||select.hasAttribute('data-filter');
+      let input;
+      if(searchable){
+        input=document.createElement('input');
+        input.type='search';input.placeholder='Поиск';input.className='obi-find';
+        input.setAttribute('aria-label','Поиск · '+labelText);
+        const empty=document.createElement('span');empty.className='obi-empty';empty.textContent='Ничего не найдено';empty.hidden=true;
+        list.prepend(input);list.append(empty);
+        input.oninput=e=>{
+          e.stopPropagation();
+          const query=input.value.toLocaleLowerCase().trim();
+          for(const row of list.querySelectorAll('button'))row.hidden=!row.textContent.toLocaleLowerCase().includes(query);
+          empty.hidden=!!list.querySelector('button:not([hidden])');
+        };
+        input.onkeydown=e=>{
+          if(e.key==='Enter'){e.preventDefault();list.querySelector('button:not([hidden]):not(:disabled)')?.click()}
+          if(['Home','End'].includes(e.key))e.stopPropagation();
+        };
+      }
+      function position(){
+      const box=trigger.getBoundingClientRect();
+      const width=Math.min(innerWidth-16,Math.max(box.width,select.options.length>7?264:208));
+      const below=innerHeight-box.bottom-12,up=below<230&&box.top>below;
+      Object.assign(list.style,{width:width+'px',left:Math.max(8,Math.min(box.left,innerWidth-width-8))+'px',
+        maxHeight:Math.max(80,Math.min(300,up?box.top-12:below))+'px',top:up?'auto':(box.bottom+4)+'px',bottom:up?(innerHeight-box.top+4)+'px':'auto'});
+      }
+      position();
+      list.showPopover();
+      const until=performance.now()+350;
+      function settle(){
+        if(!trigger.isConnected||!list.matches(':popover-open'))return;
+        position();
+        if(performance.now()<until)requestAnimationFrame(settle);
+      }
+      requestAnimationFrame(settle);
+      if(input&&!focusOption)input.focus({preventScroll:true});
+      if (focusOption) (list.querySelector('[aria-selected="true"]:not(:disabled)') || list.querySelector('button:not(:disabled)'))?.focus();
+    }
+    trigger.addEventListener('click', event => { event.preventDefault(); wrap.classList.contains('open') ? close(false) : open(false); });
+    // A wrapping label must never invoke the hidden native select's popup.
+    select.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); if (!trigger.disabled) open(false); });
+    trigger.addEventListener('keydown', event => {
+      if (!wrap.classList.contains('open')&&(event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); event.stopPropagation(); open(true); }
+    });
+    wrap.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && wrap.classList.contains('open')) { event.preventDefault(); event.stopPropagation(); close(true); return; }
+      if (!wrap.classList.contains('open') || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const choices = Array.from(list.querySelectorAll('button:not([hidden]):not(:disabled)')); if (!choices.length) return;
+      event.preventDefault(); event.stopPropagation();
+      const index = choices.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : event.key === 'ArrowDown' ? Math.min(choices.length - 1, index + 1) : Math.max(0, index < 0 ? choices.length - 1 : index - 1);
+      choices[next].focus();
+    });
+    wrap.addEventListener('focusout',()=>setTimeout(()=>{
+      if(wrap.isConnected&&!wrap.contains(document.activeElement)&&active?.list===list)close(false);
+    }));
+    wrap.addEventListener('keydown',e=>{if(e.key==='Tab')close(true)});
+    select.addEventListener('focus', () => { if (!trigger.disabled) trigger.focus(); });
+    select.addEventListener('change', sync);
+    new MutationObserver(sync).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'selected', 'label'] });
+    sync();
+    if (document.activeElement === select && !trigger.disabled) trigger.focus();
+  }
+  function scan(node) {
+    if (node.nodeType !== 1) return;
+    if (node.matches(selectSelector)) enhanceSelect(node);
+    node.querySelectorAll(selectSelector).forEach(enhanceSelect);
+  }
+  document.addEventListener('close',()=>active?.close(false),true);
+  scan(document.body);
+  new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', event => {
+    document.querySelectorAll('.obi-compact-select.open').forEach(wrap => {
+      if (!wrap.contains(event.target)) wrap.querySelector('.obi-compact-select-trigger')?.click();
+    });
+
+  });
+  document.addEventListener('scroll',e=>{if(active&&!active.list.contains(e.target))active.position()},true);
+  window.addEventListener('resize',()=>active?.close(false));
+}

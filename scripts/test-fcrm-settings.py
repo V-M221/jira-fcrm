@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.293.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.294.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -13,6 +13,10 @@ with sync_playwright() as pw:
  items=[]
  for i in range(1,21):
   f=dict(summary=['Обновить форму обращения','Статусы переводов','Правила отправки','Проверить срок ответа'][i%4],components=[dict(name=projects[i%4])],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),assignee=dict(displayName='Анна Соколова'),issuetype=dict(name='Задача'),customfield_10004=[dict(name='Спринт '+str(45+i%3),state='active')])
+  f['customfield_42']={2:3,3:0,4:2.5,1:8}.get(i)
+  if i==5:f['customfield_10004']=['Sprint[id=46,state=FUTURE,name=Спринт 46]']
+  if i==6:f['customfield_10004']=[dict(name='Спринт 44',state='CLOSED')]
+  if i==7:f['customfield_10004']=[]
   if i==1:f['issuetype']['name']='Эпик'
   if i>1:f['customfield_10006']='FCRM-1' if i<=12 else 'FCRM-13'
   if i==13:f['issuetype']['name']='Эпик';del f['customfield_10006']
@@ -21,24 +25,28 @@ with sync_playwright() as pw:
   items.append(dict(key='FCRM-'+str(i),fields=f))
  dev=[]
  for key,status in [('FTD-1','done'),('OB-2','indeterminate'),('OB-3','done'),('OBFRONT-4','Отменено')]:
-  dev.append(dict(key=key,fields=dict(summary='Разработка '+key,status=dict(name=status,statusCategory=dict(key=status)),assignee=dict(displayName='Иван Петров'))))
+  dev.append(dict(key=key,fields=dict(customfield_42=2,summary='Разработка '+key,status=dict(name=status,statusCategory=dict(key=status)),assignee=dict(displayName='Иван Петров'))))
  items[1]['fields']['issuelinks']=[dict(type=dict(outward='В проекте'),outwardIssue=d) for d in dev]+[dict(type=dict(inward='In project'),inwardIssue=dev[0])]
  items[1]['fields']['description']='Описание заявки'
+ items[2]['fields']['issuelinks']=items[1]['fields']['issuelinks']
+ jira=[]
  def route(r):
   url=r.request.url
+  if '/rest/' in url:jira.append(url)
   if 'mock.test/' in url:
    file=url.split('/')[-1].split('#')[0]
    return r.fulfill(body=archive.read(file),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[file])
+  if '/editmeta' in url:return r.fulfill(json={'fields':{'priority':{'allowedValues':[{'id':'1','name':'High'},{'id':'2','name':'Low'}]}}})
   if '/issue/FCRM-2?' in url:return r.fulfill(json=items[1])
   if 'OB-2' in url:return r.fulfill(json={'issues':dev,'total':4})
   if 'FACS-4762' in url:return r.fulfill(json={'issues':[dict(key='FACS-4762',fields=dict(items[0]['fields'],summary='Внешний эпик'))]})
   if r.request.resource_type=='document':return r.fulfill(body='<html><body></body></html>',content_type='text/html')
-  if '/field' in url:return r.fulfill(json=[])
+  if '/field' in url:return r.fulfill(json=[dict(id='customfield_42',name='Story Points')])
   if '/search?' in url:return r.fulfill(json={'issues':items,'total':20})
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.293'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.294'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -49,6 +57,10 @@ with sync_playwright() as pw:
  h=page.locator('.fc-work')
  h.locator('[data-toggle]').first.wait_for()
  def click(sel): h.locator(sel).first.click()
+ def choose(sel,val):
+  wrap=page.locator(sel+' + .obi-compact-select')
+  wrap.locator('.obi-compact-select-trigger').click()
+  wrap.locator('[role=option][data-value="'+val+'"]').click()
  def panel():
   click('[data-settings]');page.wait_for_timeout(240)
  def close(sel):
@@ -57,6 +69,23 @@ with sync_playwright() as pw:
   x=h.locator('[data-grip='+a+']').bounding_box();y=h.locator('[data-grip='+b+']').bounding_box()
   page.mouse.move(x['x']+8,x['y']+12);page.mouse.down();page.mouse.move(x['x']+8,y['y']+15,steps=10);page.mouse.up();page.wait_for_timeout(250)
   assert h.locator('[data-grip]').first.get_attribute('data-grip')==b
+ for state in ['active','future','closed','backlog']:
+  assert h.locator('[data-sprint-state='+state+']').count()
+ assert page.locator('select:visible').count()==0
+ click('[data-filter=component] + span button')
+ h.locator('.obi-find:visible').fill('дисп')
+ assert h.locator('[role=option]:visible').count()==1
+ click('[role=option]:visible')
+ assert h.locator('[data-count]').inner_text()=='5'
+ before=len(jira)
+ for preset in ['1','2','3','0']:
+  choose('[data-preset]',preset)
+  assert h.locator('[data-count]').inner_text()=='5'
+ assert len(jira)==before
+ click('[data-clear]')
+ click('[data-scope] + span button')
+ page.keyboard.press('Escape')
+ assert not page.locator(':popover-open').count()
  panel()
  drag('sprint','component')
  click('[data-tab=fields]');page.wait_for_timeout(200)
@@ -70,7 +99,7 @@ with sync_playwright() as pw:
  h.locator('[data-find]').fill('заказ')
  assert h.locator('[data-field-row]:visible').count()==1
  click('input[value=customer]')
- click('[data-tab=sort]');h.locator('[data-dir]').select_option('asc')
+ click('[data-tab=sort]');choose('[data-dir]','asc')
  close('[data-apply]')
  assert h.locator('table').evaluate('el=>el.style.width').endswith('px')
  handle=h.locator('[data-resize=status]')
@@ -82,29 +111,37 @@ with sync_playwright() as pw:
  assert h.locator('input[value=customer]').is_checked()
  page.keyboard.press('Escape');page.wait_for_timeout(300)
  assert h.locator('[data-settings]').evaluate('el=>el===document.activeElement')
- page.evaluate("document.documentElement.setAttribute('data-ozon-fcrm-theme','dark')")
+ choose('[data-ozon-theme-setting]','dark')
+ assert page.locator('html').get_attribute('data-ozon-fcrm-theme')=='dark'
  page.set_viewport_size({'width':375,'height':640})
  panel()
  click('[data-default]');close('[data-apply]')
  assert h.locator('table').evaluate('el=>el.style.width')=='100%'
  panel()
- h.locator('[data-add]').select_option('status')
+ choose('[data-add]','status')
  click('[data-key=status][data-move="-1"]')
  close('[data-apply]')
  assert 'Статус' in h.locator('[data-depth]').nth(1).inner_text()
  page.set_viewport_size({'width':1450,'height':800})
- click('[data-view="2"]')
+ choose('[data-preset]','2')
  h.locator('a[href$="/FACS-4762"]').wait_for()
  assert h.locator('[data-count]').inner_text()=='20'
  assert 'Внешний эпик' in h.locator('tbody').inner_text()
  assert h.locator('tbody a[href$="/FCRM-1"]').count()==1
  row=h.locator('tbody tr:has(a[href$="/FCRM-1"])')
  assert 'Анализ' in row.inner_text() and 'Анна Соколова' in row.inner_text()
+ assert row.locator('.fc-sum').inner_text()=='Σ 5,5'
+ assert row.locator('.fc-points').inner_text().startswith('8')
+ panel()
+ click('[data-tab=fields]');click('[data-badge=showType]');click('[data-badge=showPriority]');choose('[data-source]','dev')
+ close('[data-apply]')
+ assert row.locator('.fc-sum').inner_text()=='Σ 6'
  row.locator('[data-toggle]').click()
  page.wait_for_timeout(300)
  assert h.locator('tbody a[href$="/FCRM-1"]').count()==1
  assert 'data:image/svg' in row.locator('[data-toggle]').evaluate("e=>getComputedStyle(e,'::before').backgroundImage")
  task=h.locator('tbody tr:has(a[href$="/FCRM-2"])')
+ assert task.locator('.fc-task-icon svg').count()==2
  assert task.locator('.done[data-dev]').inner_text()=='1/1'
  assert task.locator('.active[data-dev]').inner_text()=='1/2'
  assert task.locator('.absent[data-dev]').count()==1
@@ -116,13 +153,34 @@ with sync_playwright() as pw:
  row.locator('[data-toggle]').click()
  assert h.locator('tbody a[href$="/OB-2"]').count()==0
  click('[data-development]')
- assert h.locator('tbody a[href$="/OB-2"]').count()==1
+ assert h.locator('tbody a[href$="/OB-2"]').count()==2
  task.locator('[data-details]').click()
  h.locator('.fc-description').wait_for()
+ assert h.locator('.fc-details [data-sprint-state=active]').count()
  assert 'Описание заявки' in h.locator('.fc-description').inner_text()
  assert 'OB-2' in h.locator('.fc-details').inner_text()
  page.keyboard.press('Escape')
  h.locator('[data-depth]').last.click()
  assert h.locator('tbody a[href$="/OB-2"]').count()==0
+ click('[data-priority]')
+ trigger=h.locator('.fc-priority .obi-compact-select-trigger')
+ trigger.wait_for()
+ assert trigger.locator('.ozon-priority-icon svg').count()==1
+ trigger.press('ArrowDown')
+ assert h.locator('.fc-priority [role=option] .ozon-priority-icon svg').count()==2
+ page.wait_for_timeout(450)
+ assert abs(trigger.bounding_box()['x']-h.locator('dialog [role=listbox]').bounding_box()['x'])<1
+ page.keyboard.press('End')
+ page.keyboard.press('Enter')
+ assert trigger.locator('.ozon-priority-low').count()==1
+ assert h.locator('dialog .obi-compact-select-value').inner_text()=='Low'
+ click('dialog [data-close]')
+ choose('[data-ozon-theme-setting]','light')
+ click('[data-priority]')
+ trigger.click()
+ assert h.locator('dialog [role=option] svg').count()==2
+ page.keyboard.press('Escape')
+ assert h.locator('dialog').is_visible()
+ page.keyboard.press('Escape')
  assert not errors, errors
  print('PANEL OK')
