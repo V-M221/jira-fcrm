@@ -8,6 +8,7 @@ const data=[1,2,3,4,5].map(i=>({key:'FCRM-'+i,fields:{summary:i===3?'<unsafe>':'
 let calls=[];
 async function fetch(url){
   calls.push(url);
+  if(url.includes('startAt=2'))assert.match(el('.fc-message').innerHTML,/2 из 5 · 40%/);
   const start=+new URL(url,'https://test').searchParams.get('startAt');
   return {ok:!fail,status:403,json:async()=>url.endsWith('field')?[]:url.includes('backlog')?{issues:data.slice(0,1),total:1}:{issues:data.slice(start,start+2),total:data.length}};
 }
@@ -18,6 +19,7 @@ function click(dataset){return host.onclick({target:{closest:s=>s.startsWith('bu
 (async()=>{
  tab.mount(host);
  assert.match(el('tbody').innerHTML,/fc-skeleton/);
+ assert.match(el('.fc-message').innerHTML,/Этап 1 из 6/);
  await new Promise(r=>setTimeout(r,80));
  assert.equal(el('[data-count]').textContent,5);
  assert.equal(calls.length,5);

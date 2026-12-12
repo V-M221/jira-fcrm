@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.292.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.293.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -19,11 +19,18 @@ with sync_playwright() as pw:
   if i==19:f.pop('customfield_10006')
   if i==20:f['customfield_10006']='FACS-4762'
   items.append(dict(key='FCRM-'+str(i),fields=f))
+ dev=[]
+ for key,status in [('FTD-1','done'),('OB-2','indeterminate'),('OB-3','done'),('OBFRONT-4','Отменено')]:
+  dev.append(dict(key=key,fields=dict(summary='Разработка '+key,status=dict(name=status,statusCategory=dict(key=status)),assignee=dict(displayName='Иван Петров'))))
+ items[1]['fields']['issuelinks']=[dict(type=dict(outward='В проекте'),outwardIssue=d) for d in dev]+[dict(type=dict(inward='In project'),inwardIssue=dev[0])]
+ items[1]['fields']['description']='Описание заявки'
  def route(r):
   url=r.request.url
   if 'mock.test/' in url:
    file=url.split('/')[-1].split('#')[0]
    return r.fulfill(body=archive.read(file),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[file])
+  if '/issue/FCRM-2?' in url:return r.fulfill(json=items[1])
+  if 'OB-2' in url:return r.fulfill(json={'issues':dev,'total':4})
   if 'FACS-4762' in url:return r.fulfill(json={'issues':[dict(key='FACS-4762',fields=dict(items[0]['fields'],summary='Внешний эпик'))]})
   if r.request.resource_type=='document':return r.fulfill(body='<html><body></body></html>',content_type='text/html')
   if '/field' in url:return r.fulfill(json=[])
@@ -31,7 +38,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.292'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.293'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -97,5 +104,25 @@ with sync_playwright() as pw:
  page.wait_for_timeout(300)
  assert h.locator('tbody a[href$="/FCRM-1"]').count()==1
  assert 'data:image/svg' in row.locator('[data-toggle]').evaluate("e=>getComputedStyle(e,'::before').backgroundImage")
+ task=h.locator('tbody tr:has(a[href$="/FCRM-2"])')
+ assert task.locator('.done[data-dev]').inner_text()=='1/1'
+ assert task.locator('.active[data-dev]').inner_text()=='1/2'
+ assert task.locator('.absent[data-dev]').count()==1
+ task.locator('[data-toggle]').click()
+ assert 'Разработка OB-2' in h.locator('tbody').inner_text()
+ assert h.locator('tbody a[href$="/FTD-1"]').count()==1
+ assert h.locator('tbody a[href$="/OBFRONT-4"]').count()==0
+ row.locator('[data-toggle]').click()
+ row.locator('[data-toggle]').click()
+ assert h.locator('tbody a[href$="/OB-2"]').count()==0
+ click('[data-development]')
+ assert h.locator('tbody a[href$="/OB-2"]').count()==1
+ task.locator('[data-details]').click()
+ h.locator('.fc-description').wait_for()
+ assert 'Описание заявки' in h.locator('.fc-description').inner_text()
+ assert 'OB-2' in h.locator('.fc-details').inner_text()
+ page.keyboard.press('Escape')
+ h.locator('[data-depth]').last.click()
+ assert h.locator('tbody a[href$="/OB-2"]').count()==0
  assert not errors, errors
  print('PANEL OK')
