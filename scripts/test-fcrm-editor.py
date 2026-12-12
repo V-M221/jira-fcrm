@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.302.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.303.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -71,14 +71,36 @@ with sync_playwright() as pw:
   if side:d.locator('.fc-title').wait_for()
   else:d.wait_for(state='detached')
  h.locator('tbody [data-toggle]').first.wait_for()
+ h.locator('[data-settings]').click()
+ h.locator('[data-tab=fields]').click()
+ group=h.locator('[data-field-row=epic]')
+ assert group.locator('[data-epic-part=key]').is_checked()
+ for part in ['title','link','status']:group.locator('[data-epic-part='+part+']').check()
+ h.locator('[data-apply]').click()
  h.locator('[data-development]').click()
+ partcell=h.locator('[data-cell=epic][data-issue=FCRM-2]')
+ assert partcell.locator('.fc-epic-key').inner_text()=='FCRM-1'
+ assert partcell.locator('.fc-epic-name').inner_text()=='Обращения'
+ assert partcell.locator('em').inner_text()=='Анализ'
+ assert h.locator('tr:has([data-issue=FCRM-2]) .fc-epic-link').get_attribute('href').endswith('/FCRM-1')
  cell('status');select('12');save()
  assert writes[-1][1]=={'transition':{'id':'12'}}
- cell('epic');d.locator('input[type=search]').fill('Чат');d.locator('.fc-results label').nth(1).click();save()
+ cell('epic')
+ assert 'FCRM-1' in d.locator('.fc-current-epic').inner_text()
+ assert d.locator('.fc-results label').count()>=2
+ d.locator('input[type=search]').fill('https://jit.o3.ru/browse/FCRM-3')
+ assert d.locator('.fc-results label').count()==1
+ d.locator('input[type=search]').fill('Чат');d.locator('.fc-results label').first.click();save()
  assert f['customfield_10006']=='FCRM-3'
+ assert partcell.locator('.fc-epic-name').inner_text()=='Чат'
+ cell('epic');d.get_by_text('Снять назначение').click();save()
+ assert f['customfield_10006'] is None
+ cell('epic');d.locator('input[type=search]').fill('FCRM-3');d.locator('.fc-results label').first.click();save()
  h.locator('[data-details=FCRM-2]').first.click()
  d.locator('.fc-title').wait_for()
  assert h.locator('tr.fc-current').count()
+ assert d.locator('summary').all_text_contents()[:3]==['Основное','Планирование','Участники']
+ assert d.locator('summary').all_text_contents()[-3:]==['Задача проекта · 0','В проекте · 1','Другие связи · 0']
  d.locator('.fc-resizer').press('ArrowLeft')
  assert d.evaluate('e=>e.offsetWidth')==544
  field('task');d.locator('[data-value-input]').fill('Ошибка');op('save')

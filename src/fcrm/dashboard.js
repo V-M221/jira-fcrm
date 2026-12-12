@@ -1,5 +1,6 @@
 function createFcrmTab() {
   const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Дерево подчинённых задач'};
+  const epicParts={key:'Ключ',title:'Название',link:'Epic Link',status:'Статус'};
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
   const defaults=i=>({groups:[['sprint','component'],['theme','tree'],['epic'],[]][i],
     fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'dev',sort:'priority',direction:'desc',mode:'fit',widths:{}});
@@ -9,18 +10,14 @@ function createFcrmTab() {
   // 3.5.293 kept filters and scope per view. Migrate from the last visible one.
   prefs.scope??=prefs.items[prefs.i].scope||'current';
   prefs.filters??=prefs.items[prefs.i].filters||{};
-  for(const [index,item] of prefs.items.entries()){
+  for(const item of prefs.items){
     delete item.scope;delete item.filters;
-    // Old releases stored the default even when the user never opened the form.
-    // Keep saved sources for customized layouts and migrate stock layouts once.
-    const factory=defaults(index);
-    if(!prefs.spVersion&&Object.keys(factory).every(k=>k==='pointSource'||JSON.stringify(item[k])===JSON.stringify(factory[k]))&&
-       !item.showAvatar&&!item.showType&&!item.showPriority)item.pointSource='dev';
-    item.pointSource??='dev';
+    // Earlier builds persisted FCRM even for users who never chose a source.
+    if(prefs.spVersion!==2||!['dev','fcrm'].includes(item.pointSource))item.pointSource='dev';
     if(item.sumPoints===undefined){item.fields.push('points');item.sumPoints=true;item.pointSource='dev'}
   }
   if(prefs.items[1].groups.join(',')==='tree'&&!prefs.themeVersion)prefs.items[1].groups.unshift('theme');
-  prefs.themeVersion=1;prefs.spVersion=1;
+  prefs.themeVersion=1;prefs.spVersion=2;
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}};
   const cfg=()=>prefs.items[prefs.i];
   const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -180,7 +177,7 @@ function createFcrmTab() {
       if(/задача проекта|project task/i.test(l.inwardIssue?l.type?.inward:l.type?.outward))parents.add(target?.key);
     }
     const directParents=[...parents];
-    const e=val(f[epic]||f.epic);
+    const e=val(Object.hasOwn(f,epic)?f[epic]:f.epic);
     if(e)parents.add(e);
     const themeRefs=(f.issuelinks||[]).filter(l=>/^(задача проекта|project task)$/i.test(l.inwardIssue?l.type?.inward:l.type?.outward))
       .map(l=>({key:(l.inwardIssue||l.outwardIssue)?.key,id:String(l.id||'')}));
@@ -444,6 +441,16 @@ function createFcrmTab() {
           const own=r?.points!=null?'<span title="Оценка задачи">'+formatPoints(r.points)+'</span>':'';
           return '<td class="fc-points">'+(own||summary?own+summary:'—')+'</td>';
         }
+        if(k==='epic'&&r?.task&&r.epic){
+          const e=all.get(r.epic)||epics.get(r.epic),parts=c.epicParts||['key'];
+          const title=esc([r.epic,e?.task,e?.status].filter(Boolean).join(' · '));
+          let text=parts.includes('key')?'<span class="fc-epic-key">'+esc(r.epic)+'</span>':'';
+          if(parts.includes('title'))text+='<span class="fc-epic-name">'+esc(e?.task||'Название недоступно')+'</span>';
+          if(parts.includes('status'))text+='<em class="'+(e?statusTone(e):'new')+'">'+esc(e?.status||'Статус недоступен')+'</em>';
+          const link=parts.includes('link')?'<a class="fc-epic-link" target="_blank" rel="noopener" aria-label="Открыть эпик '+esc(r.epic)+'" href="https://jit.o3.ru/browse/'+encodeURIComponent(r.epic)+'"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5v14h14v-5"/></svg></a>':'';
+          const edit=/^(эпик|epic)$/i.test(r.type)?text:'<button class="fc-cell" data-cell="epic" data-issue="'+esc(r.key)+'" aria-label="Изменить эпик · '+esc(r.key)+'">'+(text||'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4"/></svg>')+'</button>';
+          return '<td title="'+title+'"><div class="fc-epic-parts">'+link+edit+'</div></td>';
+        }
         const v=esc(r?.[k]);
         let content=!r||!r.task?'':k==='sprint'?sprintCell(r):k==='status'?'<em class="'+statusTone(r)+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—';
         if(r?.task&&['status','owner','customer','lead','component','sprint','labels','theme','epic'].includes(k)&&
@@ -622,10 +629,10 @@ function bindSettingsDrag(host, getOrder, render) {
 }
   let activeTab='groups',fieldSearch='',conflict=null;
   const motion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const title=k=>({task:'Задача',key:'Ключ'})[k]||names[k];
+  const title=k=>({task:'Задача',key:'Ключ',points:'SP · Стори-пойнты'})[k]||names[k];
   function filterFields(){
     for(const row of host.querySelectorAll('[data-field-row]'))
-      row.hidden=!(row.dataset.fieldRow==='task'?row.textContent:row.dataset.fieldRow==='points'?'SP '+row.textContent:title(row.dataset.fieldRow)).toLowerCase().includes(fieldSearch.trim().toLowerCase());
+      row.hidden=!(['task','epic'].includes(row.dataset.fieldRow)?row.textContent:row.dataset.fieldRow==='points'?'SP '+row.textContent:title(row.dataset.fieldRow)).toLowerCase().includes(fieldSearch.trim().toLowerCase());
   }
   function settings(tab=activeTab,dragRender=false){
     const dlg=$('dialog'),first=!dlg.open,change=tab!==activeTab;
@@ -642,11 +649,16 @@ function bindSettingsDrag(host, getOrder, render) {
         const controls=[['showType','Иконка типа задачи'],['showPriority','Иконка приоритета'],['showAvatar','Аватар исполнителя']];
         text='<fieldset class="fc-task-settings" aria-label="Задача">'+text+controls.map(([id,label])=>'<label><input type="checkbox" data-badge="'+id+'" '+(draft[id]?'checked':'')+'> '+label+'</label>').join('')+'</fieldset>';
       }
+      if(!groups&&k==='epic'&&enabled){
+        const selected=draft.epicParts||['key'];
+        text='<fieldset class="fc-task-settings" aria-label="Эпик">'+text+Object.entries(epicParts).map(([id,label])=>
+          '<label><input type="checkbox" data-epic-part="'+id+'" '+(selected.includes(id)?'checked':'')+'> '+label+'</label>').join('')+'</fieldset>';
+      }
       if(!groups&&k==='points'&&enabled){
-        const source='<label>Источник суммы<select data-source>'+options([['dev','Задачи разработки'],['fcrm','Задачи FCRM']],draft.pointSource)+'</select></label>';
+        const source='<label>Источник суммы<select data-source title="Каждая задача учитывается один раз. Без оценки — прочерк.">'+options([['dev','Задачи разработки'],['fcrm','Задачи FCRM']],draft.pointSource)+'</select></label>';
         text='<fieldset class="fc-sp-settings" aria-label="Стори-пойнты">'+text+
-          '<div class="fc-aggregation"><label><input type="checkbox" data-sum '+(draft.sumPoints?'checked':'')+'> Суммировать SP в группах</label>'+
-          (draft.sumPoints?source+'<p>Каждый ключ учитывается один раз. Без оценки — прочерк.</p>':'')+'</div></fieldset>';
+          '<label><input type="checkbox" data-sum '+(draft.sumPoints?'checked':'')+'> Суммировать в группах</label>'+
+          (draft.sumPoints?source:'')+'</fieldset>';
       }
       return '<div class="fc-row" '+(groups?'':'data-field-row="'+k+'"')+'>'+settingsGrip(k,enabled)+text+arrows+(groups?'<button data-remove="'+k+'" aria-label="Удалить '+title(k)+'">×</button>':'')+'</div>';
     }
@@ -698,7 +710,7 @@ function bindSettingsDrag(host, getOrder, render) {
     const scroller=$('.fc-scroll'),top=scroller.scrollTop,left=scroller.scrollLeft;
     shell();$('.fc-scroll').scrollTop=top;$('.fc-scroll').scrollLeft=left;$('[data-settings]').focus({preventScroll:true});
   }
-  function size(k){return cfg().widths[k]||(k==='task'?490:k==='points'?138:k==='sprint'?200:150)}
+  function size(k){return cfg().widths[k]||(k==='task'?490:k==='points'?138:k==='sprint'?200:k==='epic'?Math.max(120,(cfg().epicParts||['key']).reduce((n,id)=>n+({key:102,title:200,status:130,link:24}[id]||0),26)):150)}
   function widths(){
     const cols=fields(),sum=cols.reduce((a,k)=>a+size(k),0),fit=cfg().mode!=='scroll';
     $('table').style.width=fit?'100%':sum+'px';
@@ -814,6 +826,11 @@ function bindSettingsDrag(host, getOrder, render) {
       if('sort'in a)draft.sort=t.value;
       if('dir'in a)draft.direction=t.value;
       if('mode'in a)draft.mode=t.value;
+      if(a.epicPart){
+        const selected=[...host.querySelectorAll('[data-epic-part]:checked')].map(x=>x.dataset.epicPart);
+        if(!selected.length){t.checked=true;return}
+        draft.epicParts=selected;
+      }
       if(a.badge)draft[a.badge]=t.checked;
       if('sum'in a){draft.sumPoints=t.checked;settings('fields');$('[data-sum]').focus({preventScroll:true})}
       if('source'in a)draft.pointSource=t.value;
