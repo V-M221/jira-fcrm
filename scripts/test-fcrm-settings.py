@@ -1,0 +1,101 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import json,os,zipfile,tempfile
+root=Path(__file__).resolve().parents[1]
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.292.zip')
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
+ page=b.new_page(viewport={'width':1450,'height':800})
+ page.set_default_timeout(3000)
+ errors=[]
+ page.on('pageerror',lambda e: errors.append(str(e)))
+ projects=['Обработка обращений','Платежи и переводы','Уведомления','Диспуты']
+ items=[]
+ for i in range(1,21):
+  f=dict(summary=['Обновить форму обращения','Статусы переводов','Правила отправки','Проверить срок ответа'][i%4],components=[dict(name=projects[i%4])],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),assignee=dict(displayName='Анна Соколова'),issuetype=dict(name='Задача'),customfield_10004=[dict(name='Спринт '+str(45+i%3),state='active')])
+  if i==1:f['issuetype']['name']='Эпик'
+  if i>1:f['customfield_10006']='FCRM-1' if i<=12 else 'FCRM-13'
+  if i==13:f['issuetype']['name']='Эпик';del f['customfield_10006']
+  if i==19:f.pop('customfield_10006')
+  if i==20:f['customfield_10006']='FACS-4762'
+  items.append(dict(key='FCRM-'+str(i),fields=f))
+ def route(r):
+  url=r.request.url
+  if 'mock.test/' in url:
+   file=url.split('/')[-1].split('#')[0]
+   return r.fulfill(body=archive.read(file),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[file])
+  if 'FACS-4762' in url:return r.fulfill(json={'issues':[dict(key='FACS-4762',fields=dict(items[0]['fields'],summary='Внешний эпик'))]})
+  if r.request.resource_type=='document':return r.fulfill(body='<html><body></body></html>',content_type='text/html')
+  if '/field' in url:return r.fulfill(json=[])
+  if '/search?' in url:return r.fulfill(json={'issues':items,'total':20})
+  r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
+ page.route('**/*',route)
+ page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.292'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.add_style_tag(content=archive.read('styles.css').decode())
+ page.add_script_tag(content=archive.read('content.js').decode())
+ page.wait_for_timeout(350)
+ page.click('[data-dashboard-view=fcrm]')
+ assert page.evaluate('lastMessage.type')=='fcrm:open-dashboard'
+ assert not page.locator('.fc-work').count()
+ page.goto('https://mock.test/popup.html#fcrm')
+ h=page.locator('.fc-work')
+ h.locator('[data-toggle]').first.wait_for()
+ def click(sel): h.locator(sel).first.click()
+ def panel():
+  click('[data-settings]');page.wait_for_timeout(240)
+ def close(sel):
+  click(sel);page.wait_for_timeout(250)
+ def drag(a,b):
+  x=h.locator('[data-grip='+a+']').bounding_box();y=h.locator('[data-grip='+b+']').bounding_box()
+  page.mouse.move(x['x']+8,x['y']+12);page.mouse.down();page.mouse.move(x['x']+8,y['y']+15,steps=10);page.mouse.up();page.wait_for_timeout(250)
+  assert h.locator('[data-grip]').first.get_attribute('data-grip')==b
+ panel()
+ drag('sprint','component')
+ click('[data-tab=fields]');page.wait_for_timeout(200)
+ drag('status','priority')
+ click('input[value=scroll]')
+ close('[data-close]')
+ assert h.locator('table').evaluate('el=>el.style.width')=='100%'
+ panel()
+ assert h.locator('[data-grip]').first.get_attribute('data-grip')=='sprint'
+ click('[data-tab=fields]');click('input[value=scroll]')
+ h.locator('[data-find]').fill('заказ')
+ assert h.locator('[data-field-row]:visible').count()==1
+ click('input[value=customer]')
+ click('[data-tab=sort]');h.locator('[data-dir]').select_option('asc')
+ close('[data-apply]')
+ assert h.locator('table').evaluate('el=>el.style.width').endswith('px')
+ handle=h.locator('[data-resize=status]')
+ handle.press('ArrowRight');assert handle.get_attribute('aria-valuenow')=='158'
+ handle.press('Home');assert handle.get_attribute('aria-valuenow')=='150'
+ panel()
+ click('[data-tab=fields]')
+ assert h.locator('input[value=scroll]').is_checked()
+ assert h.locator('input[value=customer]').is_checked()
+ page.keyboard.press('Escape');page.wait_for_timeout(300)
+ assert h.locator('[data-settings]').evaluate('el=>el===document.activeElement')
+ page.evaluate("document.documentElement.setAttribute('data-ozon-fcrm-theme','dark')")
+ page.set_viewport_size({'width':375,'height':640})
+ panel()
+ click('[data-default]');close('[data-apply]')
+ assert h.locator('table').evaluate('el=>el.style.width')=='100%'
+ panel()
+ h.locator('[data-add]').select_option('status')
+ click('[data-key=status][data-move="-1"]')
+ close('[data-apply]')
+ assert 'Статус' in h.locator('[data-depth]').nth(1).inner_text()
+ page.set_viewport_size({'width':1450,'height':800})
+ click('[data-view="2"]')
+ h.locator('a[href$="/FACS-4762"]').wait_for()
+ assert h.locator('[data-count]').inner_text()=='20'
+ assert 'Внешний эпик' in h.locator('tbody').inner_text()
+ assert h.locator('tbody a[href$="/FCRM-1"]').count()==1
+ row=h.locator('tbody tr:has(a[href$="/FCRM-1"])')
+ assert 'Анализ' in row.inner_text() and 'Анна Соколова' in row.inner_text()
+ row.locator('[data-toggle]').click()
+ page.wait_for_timeout(300)
+ assert h.locator('tbody a[href$="/FCRM-1"]').count()==1
+ assert 'data:image/svg' in row.locator('[data-toggle]').evaluate("e=>getComputedStyle(e,'::before').backgroundImage")
+ assert not errors, errors
+ print('PANEL OK')

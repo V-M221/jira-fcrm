@@ -52,3 +52,65 @@
 }
 @media(prefers-reduced-motion:no-preference){#ozon-structure-root .fc-skeleton{animation:fc-pulse 1.1s ease-in-out infinite alternate}}
 @keyframes fc-pulse{to{opacity:.4}}
+#ozon-structure-root .fc-work{
+ & table{min-width:0}
+ & th{padding-right:14px}
+ & th [data-resize]{width:12px;border:0;display:grid;place-items:center}
+ & th [data-resize]::after{content:"";height:55%;width:1px;background:var(--line)}
+ & th [data-resize]:is(:hover,:focus-visible,:active)::after{width:3px;background:var(--blue)}
+ & dialog.fc-panel[open]{margin:0 0 0 auto;inset:0;width:min(440px,100%);height:100dvh;max-height:100dvh;max-width:100%;border-radius:0;box-shadow:-8px 0 25px #0003;padding:0;gap:0;overflow:hidden;font:inherit}
+ & .fc-panel>.fc-bar{padding:18px 20px 14px}
+ & .fc-panel>.fc-seg{margin:0 20px 14px;flex-wrap:nowrap}
+ & .fc-panel>.fc-seg button{flex:1;padding:0 4px}
+ & .fc-panel .fc-list{flex:1;min-height:0;max-height:none;overflow:auto;padding:0 20px 16px;overscroll-behavior:contain}
+ & .fc-panel p{color:var(--muted);margin:10px 0 14px;font-size:13px;line-height:18px}
+ & .fc-panel fieldset{margin:0;padding:0;border:0;min-width:0}
+ & .fc-panel legend{padding:0;font-weight:500;margin-bottom:6px}
+ & .fc-panel label{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:400}
+ & .fc-panel fieldset label{min-height:32px}
+ & .fc-list>label{margin:16px 0 0;display:grid;gap:6px;font-weight:500}
+ & .fc-list :is(select,input[type=search]){width:100%;max-width:100%;font-weight:400;border:1px solid var(--line);background:var(--bg);color:inherit}
+ & .fc-panel :is(input[type=checkbox],input[type=radio]){appearance:none;display:grid;place-content:center;border:1px solid var(--muted);border-radius:5px;width:18px;height:18px;margin:0;cursor:pointer}
+ & .fc-panel input[type=radio]{border-radius:50%}
+ & .fc-panel input:checked{background:#005bff;border-color:#005bff}
+ & .fc-panel input:checked::after{content:'';width:8px;height:8px;border-radius:50%;background:white}
+ & .fc-panel input[type=checkbox]:checked::after{width:8px;height:4px;background:none;border:solid white;border-width:0 0 2px 2px;border-radius:0;transform:translateY(-1px) rotate(-45deg)}
+ & .fc-panel input:disabled{opacity:.55}
+ & .fc-row:not([hidden]){display:flex;align-items:center;gap:4px;min-height:42px;border-bottom:1px solid var(--line)}
+ & .fc-row>:nth-child(2){flex:1;min-width:0}
+ & .fc-row button{width:30px;background:transparent;color:var(--blue);font-size:17px;padding:0}
+ & .settings-grip{flex:0 0 22px;text-align:center;font:18px/32px system-ui;color:var(--muted);user-select:none}
+ & [data-grip]{cursor:grab;touch-action:none}
+ & .settings-dragging{position:relative;z-index:2;background:var(--bg);box-shadow:0 3px 10px #001c4826;border-radius:6px}
+ & .settings-dragging [data-grip],& [data-grip]:hover{color:var(--blue);cursor:grabbing}
+ & .fc-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:14px 16px;border-top:1px solid var(--line)}
+ & .fc-foot button{padding:0 9px}
+ & .fc-foot [data-default]{background:transparent;color:var(--blue);margin-left:auto}
+ & .fc-foot .fc-primary:hover{background:#0049cf}
+}
+@media(prefers-reduced-motion:no-preference){#ozon-structure-root .fc-row:not(.settings-dragging){transition:transform 150ms ease-out}}
+/* Disclosure assets from ozon-sed-dashboard 3.1.31 */
+#ozon-structure-root .fc-work button[data-toggle]::before {
+  content: ''; display: block; flex: 0 0 16px; width: 16px; height: 16px;
+  background: url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY19zX2Rpc2Nsb3N1cmVfZmlsbGVkIj4KPHBhdGggaWQ9IlVuaW9uIiBkPSJNNS4wMDM5OCAxLjczMjczQzUuNDczNzQgMS4yMjY4NCA2LjI2NDcgMS4xOTc1NSA2Ljc3MDU5IDEuNjY3M0wxMi42MDM2IDcuMDg0MjlDMTIuODU4MyA3LjMyMDggMTMuMDAzIDcuNjUyNzIgMTMuMDAzIDguMDAwMzFDMTMuMDAyOSA4LjM0Nzc3IDEyLjg1ODIgOC42Nzk4OCAxMi42MDM2IDguOTE2MzJMNi43NzA1OSAxNC4zMzIzQzYuMjY0NyAxNC44MDIxIDUuNDczNzQgMTQuNzcyOCA1LjAwMzk4IDE0LjI2NjlDNC41MzQ0MSAxMy43NjEgNC41NjM1OSAxMi45NyA1LjA2OTQxIDEyLjUwMDNMOS45MTYwOSA4LjAwMDMxTDUuMDY5NDEgMy40OTkzM0M0LjU2MzUzIDMuMDI5NTcgNC41MzQyMyAyLjIzODYxIDUuMDAzOTggMS43MzI3M1oiIGZpbGw9IiMwMDFBMzQiIGZpbGwtb3BhY2l0eT0iMC40Ii8+CjwvZz4KPC9zdmc+Cg==") center no-repeat, url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY19zX2Rpc2Nsb3N1cmVfZmlsbGVkIj4KPHBhdGggaWQ9IlVuaW9uIiBkPSJNNS4wMDM5OCAxLjczMjczQzUuNDczNzQgMS4yMjY4NCA2LjI2NDcgMS4xOTc1NSA2Ljc3MDU5IDEuNjY3M0wxMi42MDM2IDcuMDg0MjlDMTIuODU4MyA3LjMyMDggMTMuMDAzIDcuNjUyNzIgMTMuMDAzIDguMDAwMzFDMTMuMDAyOSA4LjM0Nzc3IDEyLjg1ODIgOC42Nzk4OCAxMi42MDM2IDguOTE2MzJMNi43NzA1OSAxNC4zMzIzQzYuMjY0NyAxNC44MDIxIDUuNDczNzQgMTQuNzcyOCA1LjAwMzk4IDE0LjI2NjlDNC41MzQ0MSAxMy43NjEgNC41NjM1OSAxMi45NyA1LjA2OTQxIDEyLjUwMDNMOS45MTYwOSA4LjAwMDMxTDUuMDY5NDEgMy40OTkzM0M0LjU2MzUzIDMuMDI5NTcgNC41MzQyMyAyLjIzODYxIDUuMDAzOTggMS43MzI3M1oiIGZpbGw9IiMwMDFBMzQiIGZpbGwtb3BhY2l0eT0iMC40Ii8+CjwvZz4KPC9zdmc+Cg==") center no-repeat;
+  filter: brightness(0);
+}
+#ozon-structure-root .fc-work button[data-toggle][aria-expanded="true"]::before {
+  background-image: url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY19zX2Rpc2Nsb3N1cmVfZG93bl9maWxsZWQiPgo8cGF0aCBpZD0iVW5pb24iIGQ9Ik0xMi41MDAzIDUuMDY5NDNDMTIuOTcgNC41NjM2IDEzLjc2MSA0LjUzNDQyIDE0LjI2NjkgNS4wMDRDMTQuNzcyOCA1LjQ3Mzc1IDE0LjgwMiA2LjI2NDcxIDE0LjMzMjMgNi43NzA2TDguOTE2MjggMTIuNjAzNkM4LjY3OTgzIDEyLjg1ODIgOC4zNDc3MyAxMy4wMDI5IDguMDAwMjYgMTMuMDAzQzcuNjUyNjggMTMuMDAzIDcuMzIwNzYgMTIuODU4MyA3LjA4NDI1IDEyLjYwMzZMMS42NjcyNSA2Ljc3MDZDMS4xOTc1MSA2LjI2NDcxIDEuMjI2OCA1LjQ3Mzc1IDEuNzMyNjggNS4wMDRDMi4yMzg1NyA0LjUzNDI1IDMuMDI5NTMgNC41NjM1NSAzLjQ5OTI4IDUuMDY5NDNMOC4wMDAyNiA5LjkxNjExTDEyLjUwMDMgNS4wNjk0M1oiIGZpbGw9IiMwMDFBMzQiIGZpbGwtb3BhY2l0eT0iMC40Ii8+CjwvZz4KPC9zdmc+Cg=="), url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY19zX2Rpc2Nsb3N1cmVfZG93bl9maWxsZWQiPgo8cGF0aCBpZD0iVW5pb24iIGQ9Ik0xMi41MDAzIDUuMDY5NDNDMTIuOTcgNC41NjM2IDEzLjc2MSA0LjUzNDQyIDE0LjI2NjkgNS4wMDRDMTQuNzcyOCA1LjQ3Mzc1IDE0LjgwMiA2LjI2NDcxIDE0LjMzMjMgNi43NzA2TDguOTE2MjggMTIuNjAzNkM4LjY3OTgzIDEyLjg1ODIgOC4zNDc3MyAxMy4wMDI5IDguMDAwMjYgMTMuMDAzQzcuNjUyNjggMTMuMDAzIDcuMzIwNzYgMTIuODU4MyA3LjA4NDI1IDEyLjYwMzZMMS42NjcyNSA2Ljc3MDZDMS4xOTc1MSA2LjI2NDcxIDEuMjI2OCA1LjQ3Mzc1IDEuNzMyNjggNS4wMDRDMi4yMzg1NyA0LjUzNDI1IDMuMDI5NTMgNC41NjM1NSAzLjQ5OTI4IDUuMDY5NDNMOC4wMDAyNiA5LjkxNjExTDEyLjUwMDMgNS4wNjk0M1oiIGZpbGw9IiMwMDFBMzQiIGZpbGwtb3BhY2l0eT0iMC40Ii8+CjwvZz4KPC9zdmc+Cg==");
+}
+html[data-ozon-fcrm-theme="dark"] :is(#ozon-structure-root .fc-work button[data-toggle])::before { filter: brightness(0) invert(1); }
+
+#ozon-structure-root .fc-work td button[data-toggle]{display:inline-flex;align-items:center;justify-content:center;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:6px;outline:none}
+#ozon-structure-root .fc-work td button[data-toggle]:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#ozon-structure-root .fc-work td div>a{flex:none}
+#ozon-structure-root .fc-work td small{flex:none}
+#ozon-structure-root .fc-work td{height:36px}
+#ozon-structure-root .fc-work td div{gap:4px}
+#ozon-structure-root .fc-work td div>span{padding-left:2px}
+#ozon-structure-root .fc-work tbody tr.fc-epic{font-weight:500}
+html.fc-page body{margin:0;width:100%;padding:0}
+html.fc-page #ozon-structure-root{top:0!important}
+html.fc-page .fc-top{display:flex;gap:14px;align-items:center;padding:12px 20px;background:var(--ozon-fcrm-surface,#fff);border-bottom:1px solid var(--ozon-fcrm-border,#dde3ee);font-size:14px}
+.fc-top strong{font-size:18px}
+.fc-top a{color:var(--ozon-fcrm-link,#005bff);margin-left:auto;text-decoration:none}
+@media(forced-colors:active){#ozon-structure-root .fc-work button[data-toggle]::before{background:none;content:'›'}#ozon-structure-root .fc-work button[data-toggle][aria-expanded=true]::before{content:'⌄'}}

@@ -2,7 +2,7 @@ function createFcrmTab() {
   const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',tree:'Иерархия связей'};
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
   const defaults=i=>({groups:[['sprint','component'],['tree'],['epic'],[]][i],
-    fields:['status','priority',i===0?'epic':'sprint','owner'],sort:'priority',scope:i===0?'current':'all',filters:{},widths:{}});
+    fields:['status','priority',i===0?'epic':'sprint','owner'],sort:'priority',direction:'desc',mode:'fit',scope:i===0?'current':'all',filters:{},widths:{}});
   const key='fcrm.views.preview.1';
   let prefs={i:0,items:views.map((_,i)=>defaults(i))};
   try {const saved=JSON.parse(localStorage.getItem(key));if(saved?.items?.length===4&&views[saved.i])prefs=saved} catch {}
@@ -10,6 +10,7 @@ function createFcrmTab() {
   const cfg=()=>prefs.items[prefs.i];
   const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
   const cmp=new Intl.Collator('ru',{numeric:true}).compare;
+  let epics=new Map();
   let host,controller,rows=[],matches=[],open=new Map(),depth=0,stage=-1,error='',progress='',timer,paths=[],levels=[],draft;
   const $=s=>host.querySelector(s);
   const fields=()=>['task',...cfg().fields];
@@ -64,11 +65,29 @@ function createFcrmTab() {
       if(current&&!signal.aborted)await pages('/rest/agile/1.0/board/'+CONFIG.rapidViewId+'/backlog','project = FCRM ORDER BY key ASC');
       if(signal.aborted)return;
       stage=2;paint();
+      const nextEpics=new Map();
+      const missing=new Set();
+      for(const issue of map.values()){
+        const f=issue.fields;
+        const id=f[epic]?.key||f[epic]?.value||f[epic]||f.epic?.key;
+        if(typeof id==='string'&&/^[A-Z][A-Z0-9_]*-\d+$/.test(id)&&!map.has(id))missing.add(id);
+      }
+      const keys=[...missing];
+      for(let i=0;i<keys.length;i+=40){
+        const batch=keys.slice(i,i+40);
+        try{
+          const data=await get('/rest/api/2/search?'+new URLSearchParams({jql:'key in ('+batch.join(',')+')',fields:list,maxResults:40}));
+          for(const issue of data.issues||[])if(batch.includes(issue.key))nextEpics.set(issue.key,normalize(issue,sprint,epic));
+        }catch(e){if(signal.aborted)return}
+      }
+      if(signal.aborted)return;
+      epics=nextEpics;
       await new Promise(resolve=>setTimeout(resolve,30));
       if(signal.aborted)return;
       rows=Array.from(map.values(),x=>normalize(x,sprint,epic));
+      for(const r of rows)if(/^(эпик|epic)$/i.test(r.type))epics.set(r.key,r);
     }catch(e){if(signal.aborted)return;error=e.message||'Нет подключения к Jira'}
-    stage=-1;shell();
+    stage=-1;if(draft)paint();else shell();
   }
   function reset(){open.clear();depth=0}
   const options=(pairs,v)=>pairs.map(([k,n])=>'<option value="'+esc(k)+'" '+(k===v?'selected':'')+'>'+esc(n)+'</option>').join('');
@@ -86,13 +105,13 @@ function createFcrmTab() {
   function paint(){
     const c=cfg(),cols=fields(),busy=stage>=0;
     $('.fc-scroll').setAttribute('aria-busy',busy);
-    const header=cols.map(k=>'<th>'+esc(names[k]||'Задача')+'<span data-resize="'+k+'"></span></th>').join('');
+    const header=cols.map(k=>'<th>'+esc(names[k]||'Задача')+'<span tabindex="0" role="separator" aria-orientation="vertical" aria-valuemin="64" aria-valuemax="2400" aria-label="Ширина · '+title(k)+'" data-resize="'+k+'"></span></th>').join('');
     $('thead').innerHTML='<tr>'+header+'</tr>';
-    $('table').style.width=Object.keys(c.widths).length?cols.reduce((sum,k)=>sum+(c.widths[k]||(k==='task'?440:150)),0)+'px':'100%';
-    $('colgroup').innerHTML=cols.map(k=>'<col style="width:'+(Object.keys(c.widths).length?(c.widths[k]||(k==='task'?440:150))+'px':(k==='task'?3:1)*100/(cols.length+2)+'%')+'">').join('');
+    widths();
     const q=(c.filters.q||'').toLowerCase().trim();
-    matches=rows.filter(r=>(r.key+' '+r.task+' '+r.labels).toLowerCase().includes(q)&&['component','status','type'].every(k=>!c.filters[k]||r[k]===c.filters[k]));
-    const sort=(a,b)=>(c.sort==='priority'?getPrioritySortWeight(b.priority)-getPrioritySortWeight(a.priority):c.sort==='created'?cmp(b.created,a.created):cmp(a[c.sort],b[c.sort]))||cmp(a.key,b.key);
+    matches=rows.filter(r=>(r.key+' '+r.task+' '+r.labels+' '+r.epic+' '+(epics.get(r.epic)?.task||'')).toLowerCase().includes(q)&&['component','status','type'].every(k=>!c.filters[k]||r[k]===c.filters[k]));
+    const sign=(c.direction||(['priority','created'].includes(c.sort)?'desc':'asc'))==='desc'?-1:1;
+    const sort=(a,b)=>sign*(c.sort==='priority'?getPrioritySortWeight(a.priority)-getPrioritySortWeight(b.priority):cmp(a[c.sort],b[c.sort]))||cmp(a.key,b.key);
     matches.sort(sort);
     $('[data-count]').textContent=busy?'':matches.length;
     $('[data-csv]').disabled=!matches.length;
@@ -107,11 +126,11 @@ function createFcrmTab() {
     };
     function line(r,title,n,d,path,context=false){
       const on=n&&expanded(path,d),idx=paths.push(path)-1;
-      const toggle=n?'<button data-toggle="'+idx+'" aria-label="'+esc(title)+'" aria-expanded="'+!!on+'">'+(on?'⌄':'›')+'</button>':'<i></i>';
-      const label=r?'<a target="_blank" rel="noopener" href="/browse/'+r.key+'">'+r.key+'</a> ':'';
-      out.push('<tr class="'+(r?context?'fc-context':'':'fc-group')+'" '+(n?'data-path="'+idx+'"':'')+'><td><div style="padding-left:'+d*16+'px">'+toggle+label+'<span title="'+esc(title)+'">'+esc(title)+'</span>'+(n?'<small>'+n+'</small>':'')+'</div></td>'+cols.slice(1).map(k=>{
+      const toggle=n?'<button data-toggle="'+idx+'" aria-label="'+esc(title)+'" aria-expanded="'+!!on+'"></button>':'<i></i>';
+      const label=r?'<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+encodeURIComponent(r.key)+'">'+esc(r.key)+'</a> ':'';
+      out.push('<tr class="'+(r?context?'fc-context':n?'fc-epic':'':'fc-group')+'" '+(n?'data-path="'+idx+'"':'')+'><td><div style="padding-left:'+d*24+'px">'+toggle+label+'<span title="'+esc(title)+'">'+esc(title)+'</span>'+(n?'<small>'+n+'</small>':'')+'</div></td>'+cols.slice(1).map(k=>{
         const v=esc(r?.[k]);
-        return '<td title="'+v+'">'+(!r?'':k==='status'?'<em class="'+(r.category==='done'?'done':r.category==='indeterminate'?'doing':'')+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—')+'</td>';
+        return '<td title="'+v+'">'+(!r||!r.task?'':k==='status'?'<em class="'+(r.category==='done'?'done':r.category==='indeterminate'?'doing':'')+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—')+'</td>';
       }).join('')+'</tr>');
       return on;
     }
@@ -158,13 +177,23 @@ function createFcrmTab() {
       }
       const k=groups[d],buckets=new Map();
       for(const r of items){
-        const value=r[k]||'Не указано';
+        const value=k==='epic'?(/^эпик$|^epic$/i.test(r.type)?r.key:r.epic||'Без эпика'):r[k]||'Не указано';
         if(!buckets.has(value))buckets.set(value,[]);
         buckets.get(value).push(r);
       }
-      for(const v of [...buckets.keys()].sort(cmp)){
+      const compareGroups=(a,b)=>{
+        if(k!=='epic')return cmp(a,b);
+        if(a==='Без эпика'||b==='Без эпика')return Number(a==='Без эпика')-Number(b==='Без эпика');
+        const x=all.get(a)||epics.get(a),y=all.get(b)||epics.get(b);
+        return x&&y?sort(x,y):Number(!!y)-Number(!!x)||cmp(a,b);
+      };
+      for(const v of [...buckets.keys()].sort(compareGroups)){
         const p=path+'/'+encodeURIComponent(v),list=buckets.get(v);
-        if(line(null,v,list.length,d,p))collect(list,d+1,p);
+        if(k==='epic'&&v!=='Без эпика'){
+          const epic=all.get(v)||epics.get(v);
+          const children=list.filter(r=>r.key!==v);
+          if(line(epic||{key:v},epic?.task||'Данные эпика недоступны',children.length,d,p))collect(children,d+1,p);
+        }else if(line(null,v,list.length,d,p))collect(list,d+1,p);
       }
     }
     if(matches.length)collect(matches,0,'');
@@ -174,20 +203,163 @@ function createFcrmTab() {
     $('.fc-levels').innerHTML=levels.map((x,i)=>'<button data-depth="'+i+'" '+(!matches.length?'disabled':'')+' aria-pressed="'+(depth===(i===levels.length-1?Infinity:i)&&!open.size)+'">'+x+'</button>').join('<span>›</span>')||'Без группировки';
     $('tbody').innerHTML=busy?('<tr>'+cols.map((_,i)=>'<td><div class="fc-skeleton" style="width:'+(i?63:80)+'%"></div></td>').join('')+'</tr>').repeat(12):out.join('');
   }
-  function settings(tab='groups'){
-    const dlg=$('dialog');
-    const order=draft[tab];
-    dlg.innerHTML='<div class="fc-bar"><strong>'+views[prefs.i]+'</strong><button data-close aria-label="Закрыть">✕</button></div><div class="fc-seg">'+Object.entries({groups:'Группировка',fields:'Поля',sort:'Сортировка'}).map(([k,v])=>'<button aria-pressed="'+(k===tab)+'" data-tab="'+k+'">'+v+'</button>').join('')+'</div><div class="fc-list">'+
-      (tab==='sort'?'<select aria-label="Сортировка" data-sort>'+options(['priority','created','key','task','status','owner'].map(k=>[k,({key:'Ключ',task:'Название',priority:'Сначала важные',created:'Сначала новые'})[k]||names[k]]),draft.sort)+'</select>':
-      [...new Set([...order,...Object.keys(names)])].filter(k=>tab==='groups'||k!=='tree').map(k=>{
-        const i=order.indexOf(k);
-        return '<div class="fc-bar"><label><input type="checkbox" data-list="'+tab+'" value="'+k+'" '+(i>=0?'checked':'')+'> '+names[k]+'</label>'+(i>=0&&k!=='tree'?[-1,1].map(n=>'<button data-move="'+n+'" data-kind="'+tab+'" data-index="'+i+'" aria-label="'+names[k]+(n<0?' выше':' ниже')+'" '+(!order[i+n]||order[i+n]==='tree'?'disabled':'')+'>'+(n<0?'↑':'↓')+'</button>').join(''):'')+'</div>';
-      }).join(''))+'</div><div class="fc-bar"><button data-default>По умолчанию</button><button data-close>Отмена</button><button class="fc-primary" data-apply>Применить</button></div>';
-    if(!dlg.open)dlg.showModal();
+function settingsGrip(key, enabled = true) {
+  return '<span aria-hidden="true" class="settings-grip"' +
+    (enabled ? ' data-grip="' + key + '" title="Перетащить для изменения порядка">⠿' : '>') + '</span>';
+}
+function rowPositions(host) {
+  return new Map([...host.querySelectorAll('[data-grip]')].map(grip =>
+    [grip.dataset.grip, grip.parentElement.getBoundingClientRect().top]));
+}
+function animateSettingsRows(host, before) {
+  if (!before || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const grip of host.querySelectorAll('[data-grip]')) {
+    const row = grip.parentElement;
+    const dy = before.get(grip.dataset.grip) - row.getBoundingClientRect().top;
+    if (dy) row.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], {duration:180, easing:'ease-out'});
+  }
+}
+function bindSettingsDrag(host, getOrder, render) {
+  host.addEventListener('pointerdown', event => {
+    const grip = event.target.closest('[data-grip]');
+    if (!grip || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const row = grip.parentElement;
+    const rows = [...row.parentElement.querySelectorAll('.fc-row:not([hidden]) [data-grip]')].map(g => g.parentElement);
+    const start = rows.indexOf(row);
+    const scroller = row.closest('.fc-list');
+    const initialScroll = scroller.scrollTop;
+    const boxes = rows.map(r => r.getBoundingClientRect());
+    let target = start, y = event.clientY, frame;
+    grip.setPointerCapture(event.pointerId);
+    row.classList.add('settings-dragging');
+    function update() {
+      if (!grip.isConnected) return;
+      const area = scroller.getBoundingClientRect();
+      const last = scroller.scrollTop;
+      scroller.scrollTop += y < area.top + 24 ? -7 : y > area.bottom - 24 ? 7 : 0;
+      const delta = y - event.clientY + scroller.scrollTop - initialScroll;
+      const top = Math.max(boxes[0].top, Math.min(boxes.at(-1).top, boxes[start].top + delta));
+      target = boxes.reduce((best, box, i) => Math.abs(top-box.top) < Math.abs(top-boxes[best].top) ? i : best, 0);
+      rows.forEach((r, i) => {
+        const shift = i === start ? top-boxes[start].top :
+          i > start && i <= target ? -boxes[start].height :
+          i < start && i >= target ? boxes[start].height : 0;
+        r.style.transform = 'translateY(' + shift + 'px)';
+      });
+      if (last !== scroller.scrollTop) frame = requestAnimationFrame(update);
+    }
+    function move(e) {
+      if (e.pointerId !== event.pointerId) return;
+      y = e.clientY;
+      cancelAnimationFrame(frame);
+      update();
+    }
+    function finish(e) {
+      if (e.pointerId !== event.pointerId) return;
+      cancelAnimationFrame(frame);
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', finish);
+      grip.removeEventListener('lostpointercapture', finish);
+      const before = rowPositions(host);
+      rows.forEach(r => r.style.removeProperty('transform'));
+      row.classList.remove('settings-dragging');
+      if (e.type !== 'pointerup' || start === target || !grip.isConnected) return;
+      const order = getOrder();
+      const from = order.indexOf(grip.dataset.grip);
+      const to = order.indexOf(rows[target].querySelector('[data-grip]').dataset.grip);
+      if (from < 0 || to < 0) return;
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      render();
+      animateSettingsRows(host, before);
+    }
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', finish);
+    grip.addEventListener('lostpointercapture', finish);
+  });
+}
+  let activeTab='groups',fieldSearch='',conflict=null;
+  const motion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const title=k=>({task:'Задача',key:'Ключ'})[k]||names[k];
+  function filterFields(){
+    for(const row of host.querySelectorAll('[data-field-row]'))
+      row.hidden=!title(row.dataset.fieldRow).toLowerCase().includes(fieldSearch.trim().toLowerCase());
+  }
+  function settings(tab=activeTab,dragRender=false){
+    const dlg=$('dialog'),first=!dlg.open,change=tab!==activeTab;
+    const top=change?0:$('.fc-list')?.scrollTop||0;
+    const before=first||change?null:rowPositions(dlg);
+    activeTab=tab;
+    const groups=tab==='groups',order=draft[tab];
+    function row(k){
+      const i=order.indexOf(k),fixed=k==='tree'||k==='task',enabled=i>=0&&!fixed;
+      const arrows=enabled?[-1,1].map(n=>'<button data-move="'+n+'" data-key="'+k+'" aria-label="'+title(k)+(n<0?' выше':' ниже')+'" '+(!order[i+n]||order[i+n]==='tree'?'disabled':'')+'>'+(n<0?'↑':'↓')+'</button>').join(''):'';
+      const text=groups?'<span>'+(i+1)+'. '+title(k)+(fixed?' · последний уровень':'')+'</span>':
+        '<label><input type="checkbox" data-list="fields" value="'+k+'" '+(i>=0||fixed?'checked ':'')+(fixed?'disabled':'')+'> '+title(k)+'</label>';
+      return '<div class="fc-row" '+(groups?'':'data-field-row="'+k+'"')+'>'+settingsGrip(k,enabled)+text+arrows+(groups?'<button data-remove="'+k+'" aria-label="Удалить '+title(k)+'">×</button>':'')+'</div>';
+    }
+    let body;
+    if(groups){
+      body='<p>Порядок определяет вложенность групп. Сортировка действует внутри последней группы.</p>'+
+        (order.map(row).join('')||'<p>Группировка не выбрана.</p>')+
+        '<label>Добавить группировку<select data-add>'+options([['','Выберите поле'],...Object.entries(names).filter(([k])=>!order.includes(k))],'')+'</select></label>';
+    }else if(tab==='fields'){
+      body='<fieldset><legend>Ширина таблицы</legend>'+[['fit','Вместить в экран'],['scroll','Горизонтальная прокрутка']].map(([k,v])=>'<label><input type="radio" name="fc-mode" data-mode value="'+k+'" '+((draft.mode||'fit')===k?'checked':'')+'> '+v+'</label>').join('')+'</fieldset>'+
+        '<label>Поиск поля<input data-find type="search" value="'+esc(fieldSearch)+'" placeholder="Название поля"></label><p>Задача всегда в первом столбце. Отмеченные поля показаны в указанном порядке.</p>'+
+        [...new Set(['task',...order,...Object.keys(names)])].filter(k=>k!=='tree').map(row).join('');
+    }else{
+      body='<label>Поле сортировки<select data-sort>'+options(['priority','created','key','task','status','owner','type','sprint','component','epic','customer','author','labels','ob'].map(k=>[k,title(k)]),draft.sort)+'</select></label>'+
+        '<label>Направление<select data-dir>'+options([['asc','По возрастанию'],['desc','По убыванию']],draft.direction)+'</select></label>';
+    }
+    dlg.className='fc-panel';
+    dlg.innerHTML='<div class="fc-bar"><strong>Настройки таблицы</strong><button data-close aria-label="Закрыть">×</button></div><div class="fc-seg">'+Object.entries({fields:'Поля',groups:'Группировка',sort:'Сортировка'}).map(([k,v])=>'<button aria-pressed="'+(k===tab)+'" data-tab="'+k+'">'+v+'</button>').join('')+'</div><div class="fc-list">'+
+      (conflict?'<p role="status">Настройки изменились в другом окне. <button data-reload>Загрузить сохранённые</button> или применить свой вариант.</p>':'')+body+'</div>'+
+      '<div class="fc-foot"><button class="fc-primary" data-apply>Применить</button><button data-close>Отмена</button><button data-default>Вернуть по умолчанию</button></div>';
+    if(first){
+      dlg.showModal();
+      if(!dlg.dataset.bound){dlg.dataset.bound='1';bindSettingsDrag(dlg,()=>draft[activeTab],()=>settings(activeTab,true))}
+      dlg.oncancel=e=>{e.preventDefault();closePanel(false)};
+      if(motion())dlg.animate([{translate:'100% 0'},{translate:'0 0'}],{duration:200,easing:'ease-out'});
+    }
+    if(tab==='fields')filterFields();
+    $('.fc-list').scrollTop=top;
+    if(change&&!first&&motion())$('.fc-list').animate([{opacity:.3,translate:'0 5px'},{opacity:1,translate:'0 0'}],{duration:160});
+    if(before&&!dragRender)animateSettingsRows(dlg,before);
+    if(change)$('[data-tab="'+tab+'"]').focus({preventScroll:true});
+  }
+  function beginDraft(){
+    draft=structuredClone(cfg());draft.direction??=['priority','created'].includes(draft.sort)?'desc':'asc';
+    fieldSearch='';conflict=null;
+  }
+  async function closePanel(apply){
+    const dlg=$('dialog');if(dlg.inert)return;
+    dlg.inert=true;
+    if(motion())await dlg.animate([{translate:'0 0'},{translate:'100% 0'}],{duration:150,easing:'ease-in'}).finished.catch(()=>{});
+    if(!dlg.isConnected)return;
+    dlg.close();dlg.inert=false;
+    if(apply){
+      if(draft.groups.join()!==cfg().groups.join())reset();
+      prefs.items[prefs.i]=draft;save();
+    }
+    draft=null;conflict=null;
+    const scroller=$('.fc-scroll'),top=scroller.scrollTop,left=scroller.scrollLeft;
+    shell();$('.fc-scroll').scrollTop=top;$('.fc-scroll').scrollLeft=left;$('[data-settings]').focus({preventScroll:true});
+  }
+  function size(k){return cfg().widths[k]||(k==='task'?440:150)}
+  function widths(){
+    const cols=fields(),sum=cols.reduce((a,k)=>a+size(k),0),fit=cfg().mode!=='scroll';
+    $('table').style.width=fit?'100%':sum+'px';
+    $('colgroup').innerHTML=cols.map(k=>'<col style="width:'+(fit?size(k)*100/sum+'%':size(k)+'px')+'">').join('');
+    for(const k of cols)$('[data-resize="'+k+'"]').setAttribute('aria-valuenow',Math.round(size(k)));
+  }
+  function resize(k,w,delta){
+    const total=fields().reduce((s,id)=>s+size(id),0)-size(k);
+    const next=cfg().mode==='scroll'||!total?w+delta:(w+total)*total/Math.max(1,total-delta)-total;
+    cfg().widths[k]=Math.max(64,Math.min(2400,Math.round(next)));widths();
   }
   async function edit(k){
-    const dlg=$('dialog'),r=rows.find(x=>x.key===k);
-    dlg.innerHTML='Загрузка приоритетов…';dlg.showModal();
+    const dlg=$('dialog'),r=rows.find(x=>x.key===k)||epics.get(k);
+    dlg.className='';dlg.oncancel=null;dlg.innerHTML='Загрузка приоритетов…';dlg.showModal();
     try{
       const opts=await jiraPriorityService.options(k);
       if(!dlg.open)return;
@@ -216,15 +388,18 @@ function createFcrmTab() {
     if('view'in a){if(prefs.i!==+a.view){prefs.i=+a.view;save();load()}return}
     if('load'in a)return load();
     if('clear'in a){clearTimeout(timer);c.filters={};reset();save();shell();return}
-    if('settings'in a){draft=structuredClone(c);return settings()}
-    if('close'in a)return $('dialog').close();
+    if('settings'in a){beginDraft();return settings('groups')}
+    if('close'in a)return draft?closePanel(false):$('dialog').close();
     if('tab'in a)return settings(a.tab);
-    if('default'in a){draft=defaults(prefs.i);draft.filters=c.filters;draft.scope=c.scope;return settings()}
+    if('reload'in a){beginDraft();return settings()}
+    if('default'in a){draft=defaults(prefs.i);draft.filters=c.filters;draft.scope=c.scope;fieldSearch='';return settings()}
+    if('remove'in a){draft.groups=draft.groups.filter(k=>k!==a.remove);return settings()}
     if('move'in a){
-      const arr=draft[a.kind],i=+a.index,j=i+Number(a.move);
-      [arr[i],arr[j]]=[arr[j],arr[i]];return settings(a.kind);
+      const arr=draft[activeTab],i=arr.indexOf(a.key),j=i+Number(a.move);
+      [arr[i],arr[j]]=[arr[j],arr[i]];settings();
+      $('[data-key="'+a.key+'"]:not(:disabled)')?.focus({preventScroll:true});return;
     }
-    if('apply'in a){$('dialog').close();if(draft.groups.join()!==c.groups.join())reset();prefs.items[prefs.i]=draft;save();shell();return}
+    if('apply'in a)return closePanel(true);
     if('csv'in a)return csv();
     if('priority'in a)return edit(a.priority);
     if('depth'in a){open.clear();depth=+a.depth===levels.length-1?Infinity:+a.depth;paint();$('[data-depth="'+a.depth+'"]')?.focus({preventScroll:true});return}
@@ -236,7 +411,7 @@ function createFcrmTab() {
       const scroll=$('.fc-scroll'),top=scroll.scrollTop;
       const before=new Map([...$('tbody').rows].map((row,j)=>[paths[j],row.offsetTop]));
       paint();scroll.scrollTop=top;
-      $('[data-toggle="'+i+'"]')?.focus({preventScroll:true});
+      if(!e.detail)$('[data-toggle="'+i+'"]')?.focus({preventScroll:true});
       if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
         [...$('tbody').rows].forEach((row,j)=>{
           const dy=before.get(paths[j])-row.offsetTop;
@@ -247,6 +422,7 @@ function createFcrmTab() {
   function mount(el){
     host=el;host.onclick=click;
     host.oninput=e=>{
+      if(e.target.dataset?.find!==undefined){fieldSearch=e.target.value;filterFields();return}
       if(e.target.type!=='search')return;
       cfg().filters.q=e.target.value;save();reset();clearTimeout(timer);
       timer=setTimeout(()=>{if(treeSearch())depth=Infinity;paint()},150);
@@ -257,6 +433,12 @@ function createFcrmTab() {
       if('scope'in a){cfg().scope=t.value;save();load()}
       if(a.filter){cfg().filters[a.filter]=t.value;save();reset();if(treeSearch())depth=Infinity;paint()}
       if('sort'in a)draft.sort=t.value;
+      if('dir'in a)draft.direction=t.value;
+      if('mode'in a)draft.mode=t.value;
+      if('add'in a&&t.value){
+        const arr=draft.groups;
+        arr.splice(arr.includes('tree')?arr.length-1:arr.length,0,t.value);settings();$('[data-add]').focus();
+      }
       if(a.list){
         const arr=draft[a.list],k=t.value;
         if(t.checked)arr.splice(arr.includes('tree')?arr.length-1:arr.length,0,k);
@@ -266,17 +448,28 @@ function createFcrmTab() {
       }
     };
     host.onpointerdown=e=>{
-      const k=e.target.dataset.resize;if(!k)return;
-      const grip=e.target,x=e.clientX,w=grip.parentElement.offsetWidth,col=$('colgroup').children[fields().indexOf(k)];
-      const table=$('table');
-      const initial=table.offsetWidth;
-      fields().forEach((id,i)=>cfg().widths[id]=$('thead').rows[0].cells[i].offsetWidth);
-      fields().forEach((id,i)=>$('colgroup').children[i].style.width=cfg().widths[id]+'px');
+      const grip=e.target,k=grip.dataset.resize;if(!k||e.button!==0)return;
+      const x=e.clientX,w=size(k),scale=cfg().mode==='scroll'?1:fields().reduce((s,id)=>s+size(id),0)/$('table').offsetWidth;
       grip.setPointerCapture(e.pointerId);
-      grip.onpointermove=ev=>{col.style.width=(cfg().widths[k]=Math.max(100,w+ev.clientX-x))+'px';table.style.width=(initial+cfg().widths[k]-w)+'px'};
+      grip.onpointermove=ev=>resize(k,w,(ev.clientX-x)*scale);
       grip.onlostpointercapture=()=>{grip.onpointermove=null;save()};
+    };
+    host.onkeydown=host.ondblclick=e=>{
+      const k=e.target.dataset.resize;if(!k)return;
+      if(e.type==='dblclick'||e.key==='Home'){delete cfg().widths[k];widths()}
+      else if(['ArrowRight','ArrowLeft'].includes(e.key))resize(k,size(k),e.key==='ArrowRight'?8:-8);
+      else return;
+      e.preventDefault();e.stopPropagation();save();
     };
     load();
   }
-  return {mount,leave(){clearTimeout(timer);controller?.abort();$('dialog')?.close()}};
+  if(typeof window!=='undefined')window.addEventListener('storage',e=>{
+    if(e.key!==key||!e.newValue||!host?.isConnected)return;
+    const next=JSON.parse(e.newValue);if(next?.items?.length!==4)return;
+    const old=cfg();prefs.items=next.items;
+    if(draft){conflict=true;settings()}
+    else if(old.scope!==cfg().scope)load();
+    else shell();
+  });
+  return {mount,leave(){draft=null;clearTimeout(timer);controller?.abort();$('dialog')?.close()}};
 }
