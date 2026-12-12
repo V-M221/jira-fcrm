@@ -48,6 +48,12 @@ function createFcrmTab() {
   let related=new Map(),showDev=false,extra=new Map(),steps=[],partial=0,detailRequest;
   const cancelled=s=>/cancel|отмен|отклон|rejected/i.test(s||'');
   const done=r=>r.category==='done'||/^(done|closed|resolved|готово|выполнено|закрыт[ао]?|завершено)$/i.test(r.status);
+  function statusTone({status,category}){
+    const value=String(status||'').trim().toLowerCase().replace(/[\s/‐‑–—_-]+/g,' ');
+    if(cancelled(value))return 'cancelled';
+    if(['product design review','user testing','продуктовое дизайн ревью','пользовательское тестирование'].includes(value))return 'review';
+    return done({status:value,category})?'done':category==='indeterminate'?'doing':'new';
+  }
   function connections(f){
     const unique=new Map();
     for(const l of f.issuelinks||[]){
@@ -107,7 +113,7 @@ function createFcrmTab() {
   function details(k,field='',anchor){
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(k))return;
     return openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
-      sprintCell,updateIssue,notice,epics,rows,resolveThemes});
+      sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
   }
   function getJiraIssueTypeIconSvg(issueTypeName) {
     const t = String(issueTypeName || 'Задача').trim();
@@ -145,7 +151,7 @@ function createFcrmTab() {
   function sprintStateIcon(state) {
     const key = String(state || '').toLowerCase();
     const icons = {
-      active: ['Активный спринт', '<path d="M9 6.5 16 12l-7 5.5z" fill="currentColor" stroke="none"/>'],
+      active: ['Активный спринт', '<path d="M4 3.4Q4 1.4 5.8 2.4L21 11Q22.7 12 21 13L5.8 21.6Q4 22.6 4 20.6Z" fill="currentColor" stroke="none"/>'],
       future: ['Будущий спринт', '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3.2 2"/>'],
       closed: ['Завершённый спринт', '<circle cx="12" cy="12" r="8"/><path d="m8.3 12 2.5 2.5 4.9-5"/>'],
       backlog: ['Бэклог', '<path d="M5 6.5h14v11H5zM5 13h4l1.5 2h3l1.5-2h4"/>']
@@ -364,7 +370,7 @@ function createFcrmTab() {
         const choices=[['',names[k]+' · Все']];
         if(k==='status')choices.push(['__open__','Не закрытые']);
         const categories=new Map(rows.map(r=>[r.status,r.category]));
-        return options(choices,f[k])+values.map(v=>'<option value="'+esc(v)+'" '+(v===f[k]?'selected ':'')+(k==='status'?'data-tone="'+(categories.get(v)==='done'?'done':categories.get(v)==='indeterminate'?'doing':'new')+'"':'')+'>'+esc(v)+'</option>').join('');
+        return options(choices,f[k])+values.map(v=>'<option value="'+esc(v)+'" '+(v===f[k]?'selected ':'')+(k==='status'?'data-tone="'+statusTone({status:v,category:categories.get(v)})+'"':'')+'>'+esc(v)+'</option>').join('');
   }
   function shell(){
     const c=cfg(),f=prefs.filters;
@@ -418,7 +424,7 @@ function createFcrmTab() {
       const actions=r?'<section class="fc-actions">'+quickActions(r)+(structural?'<small>'+structural+'</small>':'')+(!child&&r.key.startsWith('FCRM-')?indicators(links,idx,linked):'')+'<button data-details="'+esc(r.key)+'" aria-label="Детали '+esc(r.key)+'" aria-haspopup="dialog">Детали</button></section>':n?'<small>'+n+'</small>':'';
       const toggle=n?'<button data-toggle="'+idx+'" aria-label="'+esc(title)+'" aria-expanded="'+!!on+'"></button>':'<i></i>';
       const label=r?taskIcons(r,c)+'<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+encodeURIComponent(r.key)+'">'+esc(r.key)+'</a> ':'';
-      out.push('<tr class="'+(r?context?'fc-context':n?'fc-epic':'':'fc-group')+'" '+(n?'data-path="'+idx+'"':'')+'><td><div style="padding-left:'+d*24+'px">'+toggle+label+(sprintGroup?sprintCell(sprintGroup):'<span title="'+esc(title)+'">'+esc(title)+'</span>')+actions+'</div></td>'+cols.slice(1).map(k=>{
+      out.push('<tr data-state="'+(r?statusTone(r):'')+'" class="'+(r?context?'fc-context':n?'fc-epic':'':'fc-group')+'" '+(n?'data-path="'+idx+'"':'')+'><td><div style="padding-left:'+d*24+'px">'+toggle+label+(sprintGroup?sprintCell(sprintGroup):'<span title="'+esc(title)+'">'+esc(title)+'</span>')+actions+'</div></td>'+cols.slice(1).map(k=>{
         if(k==='points'){
           const members=groupItems||(c.pointSource==='dev'&&links.length?[r]:null);
           const stats=sumEnabled&&members?aggregate(members,c.pointSource):null;
@@ -427,7 +433,7 @@ function createFcrmTab() {
           return '<td class="fc-points">'+(own||summary?own+summary:'—')+'</td>';
         }
         const v=esc(r?.[k]);
-        let content=!r||!r.task?'':k==='sprint'?sprintCell(r):k==='status'?'<em class="'+(r.category==='done'?'done':r.category==='indeterminate'?'doing':'')+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—';
+        let content=!r||!r.task?'':k==='sprint'?sprintCell(r):k==='status'?'<em class="'+statusTone(r)+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—';
         if(r?.task&&['status','owner','customer','lead','component','sprint','labels','theme','epic'].includes(k)&&
            !(k==='theme'&&!r.key.startsWith('FCRM-'))&& !(['epic','sprint'].includes(k)&&/^(эпик|epic)$/i.test(r.type))){
           content='<button class="fc-cell" data-cell="' + k + '" data-issue="'+esc(r.key)+'" aria-label="Изменить · '+esc(names[k])+' · '+esc(r.key)+'">'+content+'</button>';

@@ -1,5 +1,5 @@
 // The same field forms serve the table and the issue drawer.
-function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,updateIssue,notice,epics,rows,resolveThemes}){
+function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){
   const dlg=document.createElement('dialog'),inline=!!field,side=!inline||field==='theme';
   const labels={...names,task:'Название',description:'Описание'};
   const api='/rest/api/2/',agile='/rest/agile/1.0/',issue=api+'issue/'+k;
@@ -65,7 +65,7 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
     if(a==='refresh')return leave(()=>load(field,true));
     if(a==='field')return load(id);
     if(a==='reload')return load('',true,id);
-    if(a==='linked')return leave(()=>{dlg.addEventListener('close',()=>openFcrmEditor({host,k:id,field:'',planning,issueFields,names,esc,options,normalize,sprintCell,updateIssue,notice,epics,rows,resolveThemes}),{once:true});dlg.close()});
+    if(a==='linked')return leave(()=>{dlg.addEventListener('close',()=>openFcrmEditor({host,k:id,field:'',planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}),{once:true});dlg.close()});
     if(a==='save')return commit();
   };
   async function request(url,method='GET',body){
@@ -142,12 +142,12 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
     main().innerHTML='<div class="fc-title">'+btn('field',r.task,controls('task'))+refresh('task')+'</div>'+
       section('Атрибуты',attrs.map(id=>{
         let text=id==='sprint'?sprintCell(r):esc(r[id]??'');
-      if(text&&id==='status')text='<em class="'+(r.category==='done'?'done':r.category==='indeterminate'?'doing':'')+'">'+text+'</em>';
+      if(text&&id==='status')text='<em class="'+statusTone(r)+'">'+text+'</em>';
       if(text&&id==='priority')text=jiraPriorityService.icon(r.priority)+text;
         return '<div class="fc-attr"><span>'+esc(labels[id])+'</span>'+(editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>')+(ids[id]?refresh(id):'')+'</div>';
       }).join(''))+
       section('Описание','<div class="fc-description">'+preview(data.fields.description)+'</div>'+btn('field','Изменить описание',controls('description'))+refresh('description'))+
-      section('Связи · '+r.links.length,r.links.map(l=>btn('linked',l.direction+' · '+l.key+' · '+l.task+' · '+l.status,'class="fc-link-row" data-id="'+esc(l.key)+'"')).join('')||'Нет связей');
+      section('Связи · '+r.links.length,r.links.map(l=>btn('linked',l.direction+' · '+l.key+' · '+l.task+' · '+l.status,'class="fc-link-row" data-state="'+statusTone(l)+'" data-id="'+esc(l.key)+'"')).join('')||'Нет связей');
     q('.fc-foot').innerHTML='<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+k+'">Открыть '+k+' в Jira ↗</a>';
   }
   load(field);
@@ -196,6 +196,7 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
     main().innerHTML='<select data-choice aria-label="'+esc(labels[id])+'" '+(id==='priority'?'data-priority-select':'')+'>'+options(pairs,'')+'</select>';
+    if(id==='status')for(const option of all('option'))if(option.value)option.dataset.tone=statusTone({status:option.textContent.split(' → ').pop()});
     write=()=>{
       const v=q('[data-choice]').value;
       if(!v||!items.some(([key])=>key===v))throw Error('Выберите значение');

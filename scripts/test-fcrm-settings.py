@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.299.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.300.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -14,6 +14,7 @@ with sync_playwright() as pw:
  for i in range(1,21):
   f=dict(summary=['Обновить форму обращения','Статусы переводов','Правила отправки','Проверить срок ответа'][i%4],components=[dict(name=projects[i%4])],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),assignee=dict(displayName='Анна Соколова'),issuetype=dict(name='Задача'),customfield_10004=[dict(name='Спринт '+str(45+i%3),state='active')])
   if i==3:f['assignee']['avatarUrls']={'24x24':'https://jit.o3.ru/avatars/sample'}
+  if 14<=i<=18:f['status']=dict(name=['Product/Design Review','User Testing','Cancelled','Done','Closed'][i-14],statusCategory=dict(key='done' if i>=16 else 'indeterminate'))
   if i==20:f['status']=dict(name='Готово',statusCategory=dict(key='done'))
   f['customfield_42']={2:3,3:0,4:2.5,1:8}.get(i)
   if i==5:f['customfield_10004']=['Sprint[id=46,state=FUTURE,name=Спринт 46]']
@@ -49,7 +50,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.299'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.300'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -95,10 +96,12 @@ with sync_playwright() as pw:
  assert 'FCRM-1 · Статусы переводов' in h.locator('tbody tr:has(a[href$="/FCRM-2"])').inner_text()
  choose('[data-preset]','0')
  click('[data-filter=status] + span button')
- assert h.locator('[role=option] em.done').inner_text()=='Готово'
+ assert h.locator('[role=option] em.done').count()==3
  assert h.locator('[role=option] em.doing').inner_text()=='Анализ'
+ assert h.locator('[role=option] em.review').count()==2
+ assert h.locator('[role=option] em.cancelled').count()==1
  click('[data-value=__open__]')
- assert h.locator('[data-count]').inner_text()=='19'
+ assert h.locator('[data-count]').inner_text()=='16'
  click('[data-clear]')
  click('[data-filter=component] + span button')
  h.locator('.obi-find:visible').fill('дисп')
@@ -143,6 +146,9 @@ with sync_playwright() as pw:
  assert h.locator('[data-settings]').evaluate('el=>el===document.activeElement')
  choose('[data-ozon-theme-setting]','dark')
  assert page.locator('html').get_attribute('data-ozon-fcrm-theme')=='dark'
+ assert h.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(28, 32, 35)'
+ assert h.locator('.fc-scroll').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(32, 36, 40)'
+ assert h.evaluate('e=>getComputedStyle(e).color')=='rgb(241, 243, 245)'
  page.set_viewport_size({'width':375,'height':640})
  panel()
  click('[data-default]');close('[data-apply]')
