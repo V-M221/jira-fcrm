@@ -1,0 +1,122 @@
+"""Run against the packaged popup. Intercept every request, including writes."""
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+from urllib.parse import urlparse,parse_qs
+import os,json,zipfile
+root=Path(__file__).resolve().parents[1]
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.299.zip')
+def make(i,name,component='CRM',epic=False):
+ return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
+items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
+dev=make(5,'Разработка');dev['key']='OB-5'
+links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
+f=items[1]['fields']
+f.update(customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
+items[2]['fields']['customfield_10006']='FCRM-1'
+db={x['key']:x for x in items+[dev]}
+writes=[];errors=[]
+def route(r):
+ u=urlparse(r.request.url)
+ path=u.path;params=parse_qs(u.query)
+ def send(data):return r.fulfill(json=data)
+ if u.hostname=='mock.test':
+  filename=path[1:]
+  return r.fulfill(body=archive.read(filename),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[filename])
+ if r.request.method in ('PUT','POST','DELETE'):
+  body=r.request.post_data_json or {}
+  writes.append((path,body))
+  if path.endswith('/FCRM-2'):
+   if body['fields'].get('summary')=='Ошибка':return r.fulfill(status=400,json={'errors':{'summary':'Недопустимое название'}})
+   f.update(body['fields'])
+   for c in f['components']:c.setdefault('name','CRM' if c['id']=='1' else 'Новый')
+  elif path.endswith('issueLink'):
+   target=body['inwardIssue']['key']
+   assert body['outwardIssue']['key']=='FCRM-2'
+   f['issuelinks'].append(dict(id=str(100+len(writes)),type=links,inwardIssue=dict(key=target)))
+  elif '/issueLink/' in path:f['issuelinks']=[x for x in f['issuelinks'] if x['id']!=path.split('/')[-1]]
+  return r.fulfill(status=204)
+ if path.endswith('/field'):return send([dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
+ if path.endswith('/issueLinkType'):return send(dict(issueLinkTypes=[links]))
+ if path.endswith('/transitions'):return send(dict(transitions=[dict(id='12',name='В работу')]))
+ if path.endswith('/editmeta'):return send(dict(fields=dict(components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
+ if '/issue/' in path:return send(db[path.split('/')[-1]])
+ if '/user/' in path:return send([dict(name='anna',displayName='Анна')])
+ if path.endswith('/board'):return send(dict(values=[dict(id=22,name='OB')],isLast=True))
+ if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
+ if path.endswith('/search'):
+  query=params['jql'][0]
+  values=[dev] if 'OB-5' in query else [items[0],items[2],items[3]] if 'labels = ' in query or 'issuetype = Epic' in query else items
+  return send(dict(issues=values,total=len(values)))
+ return send(dict(issues=[],total=0))
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
+ page=b.new_page(viewport={'width':1450,'height':800})
+ page.set_default_timeout(4000)
+ page.on('pageerror',lambda e: errors.append(str(e)))
+ page.route('**/*',route)
+ page.goto('https://mock.test/popup.html#fcrm')
+ h=page.locator('.fc-work')
+ d=h.locator('.fc-editor')
+ def op(a):d.locator('[data-op="'+a+'"]').first.click()
+ def field(id):d.locator('[data-op=field][data-id='+id+']').click()
+ def cell(id,key='FCRM-2'):
+  h.locator('[data-cell='+id+'][data-issue="'+key+'"]').first.click()
+ def select(val):
+  d.locator('.obi-compact-select-trigger').click()
+  d.locator('[role=option][data-value="'+val+'"]').click()
+ def save(side=False):
+  op('save')
+  if side:d.locator('.fc-title').wait_for()
+  else:d.wait_for(state='detached')
+ h.locator('tbody [data-toggle]').first.wait_for()
+ h.locator('[data-development]').click()
+ cell('status');select('12');save()
+ assert writes[-1][1]=={'transition':{'id':'12'}}
+ cell('epic');d.locator('input[type=search]').fill('Чат');d.locator('.fc-results label').nth(1).click();save()
+ assert f['customfield_10006']=='FCRM-3'
+ h.locator('[data-details=FCRM-2]').first.click()
+ d.locator('.fc-title').wait_for()
+ assert h.locator('tr.fc-current').count()
+ d.locator('.fc-resizer').press('ArrowLeft')
+ assert d.evaluate('e=>e.offsetWidth')==544
+ field('task');d.locator('[data-value-input]').fill('Ошибка');op('save')
+ d.get_by_text('Недопустимое название').wait_for()
+ page.keyboard.press('Escape');op('stay')
+ d.locator('[data-value-input]').fill('Новое имя');save(True)
+ assert f['summary']=='Новое имя'
+ field('description');select('Markdown')
+ d.locator('textarea').fill('## Пример\n**Жирный**')
+ assert d.locator('.fc-description b').inner_text()=='Жирный'
+ save(True);assert f['description']=='h2. Пример\n*Жирный*'
+ field('component');d.locator('[data-component]').last.check();save(True)
+ assert len(f['components'])==2
+ for id in ['owner','lead']:
+  field(id);d.locator('input[type=search]').fill('Анна')
+  d.locator('.fc-results label').first.click();save(True)
+  assert 'anna' in str(writes[-1])
+ field('labels');d.locator('[data-value-input]').fill('one, two');save(True)
+ assert f['labels']==['one','two']
+ for v in ['30','backlog']:
+  field('sprint');select(v);save(True)
+  assert writes[-1][1]==dict(issues=['FCRM-2'])
+ field('theme');d.locator('.fc-branches').wait_for()
+ assert not d.locator('[data-op=link][data-id=FCRM-4]').count()
+ d.locator('[data-scope-theme]').uncheck()
+ d.locator('[type=search]').fill('Диспуты')
+ d.locator('[data-op=link][data-id=FCRM-4]').click();save(True)
+ field('theme');d.locator('[data-op=unlink]').wait_for()
+ assert d.locator('[data-op=unlink]').is_disabled()
+ d.locator('[data-op=link][data-id=FCRM-1]').click();save(True)
+ field('theme');d.locator('[data-op=unlink]').first.click();save(True)
+ assert len(f['issuelinks'])==2
+ d.locator('[data-op=reload][data-id=labels]').click()
+ d.locator('.fc-title').wait_for();op('refresh');d.locator('.fc-title').wait_for()
+ field('task');d.locator('[data-value-input]').fill('Отмена');op('back');op('discard')
+ assert f['summary']=='Новое имя'
+ op('close');d.wait_for(state='detached')
+ h.locator('[data-preset] + span button').first.click();h.locator('[role=option][data-value="3"]').click()
+ h.locator('[data-development]').click()
+ cell('sprint','OB-5');select('30');save()
+ assert writes[-1][1]==dict(issues=['OB-5'])
+ assert not errors,errors
+ print('EDITOR OK',len(writes))
