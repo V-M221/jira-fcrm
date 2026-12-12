@@ -188,7 +188,9 @@ html.fc-page .fc-top{display:flex;gap:14px;align-items:center;padding:12px 20px;
  & .obi-compact-select .obi-compact-select-option{height:auto;flex:none;white-space:normal;overflow-wrap:anywhere;line-height:20px;gap:8px}
  & .obi-compact-select-option[aria-selected=true]{color:var(--o3-blue);background:var(--ozon-fcrm-accent-surface,#edf4ff)}
  & .obi-compact-select-option[aria-selected=true]::after{content:'';flex:0 0 10px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;padding:0;transform:rotate(-45deg) translateY(-2px);margin-right:3px}
- & .obi-compact-select-list .obi-find{width:100%;min-width:0;flex:none;position:sticky;top:0;z-index:1;margin-bottom:4px;background-color:var(--o3-surface-elevated)!important;box-shadow:0 -8px 0 var(--o3-surface-elevated)}
+ & .obi-compact-select-list:has(>.obi-options){overflow:clip}
+ & .obi-compact-select-list .obi-find{width:100%;min-width:0;flex:none;margin-bottom:4px}
+ & .obi-compact-select-list .obi-options{display:flex;flex-direction:column;gap:2px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
  & .obi-empty{padding:10px;color:var(--o3-text-sec)}
  & .obi-compact-select-trigger[aria-expanded=true]{border-color:var(--o3-blue)!important;box-shadow:none!important}
  & .obi-compact-select-trigger:hover{border-color:var(--o3-blue);background:var(--o3-surface)}

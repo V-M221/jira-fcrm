@@ -1,5 +1,5 @@
 function createFcrmTab() {
-  const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Иерархия связей'};
+  const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Дерево подчинённых задач'};
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
   const defaults=i=>({groups:[['sprint','component'],['theme','tree'],['epic'],[]][i],
     fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'fcrm',sort:'priority',direction:'desc',mode:'fit',widths:{}});

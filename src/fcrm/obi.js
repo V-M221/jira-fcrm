@@ -79,11 +79,15 @@ function installFcrmObi(){
         input.type='search';input.placeholder='Поиск';input.className='obi-find';
         input.setAttribute('aria-label','Поиск · '+labelText);
         const empty=document.createElement('span');empty.className='obi-empty';empty.textContent='Ничего не найдено';empty.hidden=true;
-        list.prepend(input);list.append(empty);
+        const options=document.createElement('span');
+        options.className='obi-options';
+        options.append(...list.children,empty);
+        list.append(input,options);
         input.oninput=e=>{
           e.stopPropagation();
           const query=input.value.toLocaleLowerCase().trim();
           for(const row of list.querySelectorAll('button'))row.hidden=!row.textContent.toLocaleLowerCase().includes(query);
+          options.scrollTop=0;
           empty.hidden=!!list.querySelector('button:not([hidden])');
         };
         input.onkeydown=e=>{

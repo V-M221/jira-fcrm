@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.297.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.298.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -49,7 +49,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.297'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.298'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -148,7 +148,18 @@ with sync_playwright() as pw:
  click('[data-default]');close('[data-apply]')
  assert h.locator('table').evaluate('el=>el.style.width')=='100%'
  panel()
- choose('[data-add]','status')
+ click('[data-add] + span button')
+ options=h.locator('.obi-options:visible')
+ assert options.evaluate('''box=>{
+   const input=box.previousElementSibling;
+   const top=input.getBoundingClientRect().top;
+   box.scrollTop=65;
+   return box.scrollTop>0 && input.getBoundingClientRect().top===top &&
+     input.getBoundingClientRect().bottom<=box.getBoundingClientRect().top &&
+     box.parentElement.scrollTop===0
+ }''')
+ h.locator('.obi-find:visible').fill('Статус')
+ click('[role=option][data-value=status]:visible')
  click('[data-key=status][data-move="-1"]')
  close('[data-apply]')
  assert 'Статус' in h.locator('[data-depth]').nth(1).inner_text()
