@@ -1,0 +1,282 @@
+function createFcrmTab() {
+  const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',tree:'Иерархия связей'};
+  const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
+  const defaults=i=>({groups:[['sprint','component'],['tree'],['epic'],[]][i],
+    fields:['status','priority',i===0?'epic':'sprint','owner'],sort:'priority',scope:i===0?'current':'all',filters:{},widths:{}});
+  const key='fcrm.views.preview.1';
+  let prefs={i:0,items:views.map((_,i)=>defaults(i))};
+  try {const saved=JSON.parse(localStorage.getItem(key));if(saved?.items?.length===4&&views[saved.i])prefs=saved} catch {}
+  const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}};
+  const cfg=()=>prefs.items[prefs.i];
+  const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+  const cmp=new Intl.Collator('ru',{numeric:true}).compare;
+  let host,controller,rows=[],matches=[],open=new Map(),depth=0,stage=-1,error='',progress='',timer,paths=[],levels=[],draft;
+  const $=s=>host.querySelector(s);
+  const fields=()=>['task',...cfg().fields];
+  function normalize({key,fields:f},sprint,epic){
+    const val=x=>Array.isArray(x)?x.map(val).join(', '):typeof x==='object'&&x?x.displayName||x.key||x.value||x.name||'':String(x||'');
+    const history=[f[sprint],f.sprint,f.closedSprints].flat().map(strategicDashboard.parseSprint).filter(x=>x?.name);
+    const rank=x=>({active:3,future:2,closed:1}[x.state]||0);
+    const sp=history.sort((a,b)=>rank(b)-rank(a)||Number(b.id)-Number(a.id))[0];
+    const parents=new Set();
+    for(const l of f.issuelinks||[]){
+      const target=l.inwardIssue||l.outwardIssue;
+      if(/задача проекта|project task/i.test(l.inwardIssue?l.type?.inward:l.type?.outward))parents.add(target?.key);
+    }
+    const e=val(f[epic]||f.epic);
+    if(e)parents.add(e);
+    return {key,task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
+      sprint:sp?.name||'Бэклог FCRM',status:val(f.status),category:f.status?.statusCategory?.key,
+      priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),author:val(f.reporter),
+      customer:val(f[CONFIG.customerFieldId]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)};
+  }
+  async function load(){
+    controller?.abort();
+    const {signal}=controller=new AbortController();
+    const current=cfg().scope==='current';
+    rows=[];matches=[];error='';stage=0;progress='';clearTimeout(timer);reset();shell();
+    async function get(url){
+      const r=await fetch(url,{signal,cache:'no-store',headers:{Accept:'application/json'}});
+      if(!r.ok)throw Error([401,403].includes(r.status)?'Проверьте вход в Jira и доступ к FCRM.':'Ошибка Jira · HTTP '+r.status);
+      return r.json();
+    }
+    try{
+      const meta=await get('/rest/api/2/field');
+      if(signal.aborted)return;
+      const field=(id,re,fallback)=>meta.find(x=>x.schema?.custom?.endsWith(':'+id))?.id||meta.find(x=>re.test(x.name))?.id||fallback;
+      const sprint=field('gh-sprint',/^(sprint|спринт)$/i,CONFIG.sprintFieldId);
+      const epic=field('gh-epic-link',/^(epic link|ссылка на эпик)$/i,CONFIG.epicFieldId);
+      const list=['summary','issuetype','status','priority','labels','components','issuelinks','assignee','reporter','created','customfield_20100',CONFIG.customerFieldId,'sprint','closedSprints','epic',sprint,epic].join(',');
+      const map=new Map();
+      async function pages(path,jql){
+        let start=0;
+        for(;;){
+          const data=await get(path+'?'+new URLSearchParams({jql,fields:list,maxResults:100,startAt:start}));
+          if(signal.aborted)return;
+          if(!Array.isArray(data.issues))throw Error('Jira не вернула список задач.');
+          for(const issue of data.issues)if(/^FCRM-\d+$/.test(issue.key))map.set(issue.key,issue);
+          start+=data.issues.length;progress=String(map.size);paint();
+          if(start>=data.total||data.isLast||!data.issues.length||data.total==null&&data.isLast==null)break;
+        }
+      }
+      stage=1;paint();
+      await pages('/rest/api/2/search','project = FCRM'+(current?' AND (sprint in openSprints() OR sprint in futureSprints() OR sprint is EMPTY)':'')+' ORDER BY key ASC');
+      if(current&&!signal.aborted)await pages('/rest/agile/1.0/board/'+CONFIG.rapidViewId+'/backlog','project = FCRM ORDER BY key ASC');
+      if(signal.aborted)return;
+      stage=2;paint();
+      await new Promise(resolve=>setTimeout(resolve,30));
+      if(signal.aborted)return;
+      rows=Array.from(map.values(),x=>normalize(x,sprint,epic));
+    }catch(e){if(signal.aborted)return;error=e.message||'Нет подключения к Jira'}
+    stage=-1;shell();
+  }
+  function reset(){open.clear();depth=0}
+  const options=(pairs,v)=>pairs.map(([k,n])=>'<option value="'+esc(k)+'" '+(k===v?'selected':'')+'>'+esc(n)+'</option>').join('');
+  function shell(){
+    const c=cfg(),f=c.filters;
+    host.innerHTML='<div class="fc-bar"><div class="fc-seg">'+views.map((v,i)=>'<button data-view="'+i+'" aria-pressed="'+(prefs.i===i)+'">'+v+'</button>').join('')+'</div><select aria-label="Область загрузки" data-scope>'+options([['current','Активные, будущие и бэклог'],['all','Весь проект']],c.scope)+'</select><button data-load>↻ Обновить</button></div>'+
+      '<div class="fc-bar"><input type="search" aria-label="Поиск задач" placeholder="Ключ, название или метка" value="'+esc(f.q)+'">'+['component','status','type'].map(k=>{
+        const values=[...new Set([...rows.map(r=>r[k]),f[k]].filter(Boolean))].sort(cmp);
+        return '<select aria-label="'+names[k]+'" data-filter="'+k+'">'+options([['',names[k]+' · Все'],...values.map(v=>[v,v])],f[k])+'</select>';
+      }).join('')+'<button data-clear>Сбросить</button></div>'+
+      '<div class="fc-bar fc-head"><strong>Задачи <span data-count></span></strong><span>Группировка</span><div class="fc-levels"></div><button data-settings>Настроить</button><button data-csv>Скачать CSV</button></div>'+
+      '<div class="fc-message" role="status"></div><div class="fc-scroll"><table><colgroup></colgroup><thead></thead><tbody></tbody></table></div><dialog aria-label="Настройки"></dialog>';
+    paint();
+  }
+  function paint(){
+    const c=cfg(),cols=fields(),busy=stage>=0;
+    $('.fc-scroll').setAttribute('aria-busy',busy);
+    const header=cols.map(k=>'<th>'+esc(names[k]||'Задача')+'<span data-resize="'+k+'"></span></th>').join('');
+    $('thead').innerHTML='<tr>'+header+'</tr>';
+    $('table').style.width=Object.keys(c.widths).length?cols.reduce((sum,k)=>sum+(c.widths[k]||(k==='task'?440:150)),0)+'px':'100%';
+    $('colgroup').innerHTML=cols.map(k=>'<col style="width:'+(Object.keys(c.widths).length?(c.widths[k]||(k==='task'?440:150))+'px':(k==='task'?3:1)*100/(cols.length+2)+'%')+'">').join('');
+    const q=(c.filters.q||'').toLowerCase().trim();
+    matches=rows.filter(r=>(r.key+' '+r.task+' '+r.labels).toLowerCase().includes(q)&&['component','status','type'].every(k=>!c.filters[k]||r[k]===c.filters[k]));
+    const sort=(a,b)=>(c.sort==='priority'?getPrioritySortWeight(b.priority)-getPrioritySortWeight(a.priority):c.sort==='created'?cmp(b.created,a.created):cmp(a[c.sort],b[c.sort]))||cmp(a.key,b.key);
+    matches.sort(sort);
+    $('[data-count]').textContent=busy?'':matches.length;
+    $('[data-csv]').disabled=!matches.length;
+    const message=$('.fc-message');
+    message.innerHTML=busy?['Поля Jira','Задачи'+(progress?' · '+progress:''),'Структура'].map((v,i)=>'<span class="'+(stage>=i?'fc-active':'')+'" '+(stage===i?'aria-current="step"':'')+'><b>'+(stage>i?'✓':i+1)+'</b>'+v+'</span>').join(''):error?esc(error)+' <button data-load>Повторить</button>':!matches.length?'Задач не найдено. Измените фильтры или область загрузки.':'';
+    paths=[];levels=[];
+    const out=[];
+    const expanded=(p,d)=>{
+      if(open.has(p))return open.get(p);
+      for(let i=p.lastIndexOf('/');i>0;i=p.lastIndexOf('/',i-1))if(open.has(p.slice(0,i)))return false;
+      return d<depth;
+    };
+    function line(r,title,n,d,path,context=false){
+      const on=n&&expanded(path,d),idx=paths.push(path)-1;
+      const toggle=n?'<button data-toggle="'+idx+'" aria-label="'+esc(title)+'" aria-expanded="'+!!on+'">'+(on?'⌄':'›')+'</button>':'<i></i>';
+      const label=r?'<a target="_blank" rel="noopener" href="/browse/'+r.key+'">'+r.key+'</a> ':'';
+      out.push('<tr class="'+(r?context?'fc-context':'':'fc-group')+'" '+(n?'data-path="'+idx+'"':'')+'><td><div style="padding-left:'+d*16+'px">'+toggle+label+'<span title="'+esc(title)+'">'+esc(title)+'</span>'+(n?'<small>'+n+'</small>':'')+'</div></td>'+cols.slice(1).map(k=>{
+        const v=esc(r?.[k]);
+        return '<td title="'+v+'">'+(!r?'':k==='status'?'<em class="'+(r.category==='done'?'done':r.category==='indeterminate'?'doing':'')+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—')+'</td>';
+      }).join('')+'</tr>');
+      return on;
+    }
+    const tree=c.groups.includes('tree'),groups=c.groups.filter(k=>k!=='tree');
+    const all=new Map(rows.map(r=>[r.key,r]));
+    let max=0;
+    function hierarchy(items,d,path){
+      const own=new Set(items.map(r=>r.key)),nodes=new Set(own),children=new Map(),roots=[];
+      for(const k of nodes){
+        let parent=false;
+        for(const p of all.get(k).parents)if(all.has(p)&&p!==k){
+          nodes.add(p);parent=true;
+          if(!children.has(p))children.set(p,[]);
+          children.get(p).push(k);
+        }
+        if(!parent)roots.push(k);
+      }
+      const order=(x,y)=>sort(all.get(x),all.get(y));
+      const seen=new Set(),queue=roots.sort(order).map(k=>[k,0]);
+      function scan(){
+        for(let i=0;i<queue.length;i++){
+          const [k,h]=queue[i];if(seen.has(k))continue;
+          seen.add(k);max=Math.max(max,h);
+          for(const child of children.get(k)||[])queue.push([child,h+1]);
+        }
+        queue.length=0;
+      }
+      scan();
+      for(const k of nodes)if(!seen.has(k)){roots.push(k);queue.push([k,0]);scan()}
+      function visit(k,h,p,anc){
+        if(out.length>=20000){message.textContent='Показаны первые 20 000 строк. Уточните фильтр.';return}
+        const r=all.get(k),loop=anc.has(k),next=loop||h>=80?[]:children.get(k)||[];
+        if(line(r,r.task+(loop?' · Цикл':h>=80?' · Ограничение глубины':''),next.length,h,p,!own.has(k))){
+          anc.add(k);for(const child of next.sort(order))visit(child,h+1,p+'/'+child,anc);anc.delete(k);
+        }
+      }
+      for(const k of roots)visit(k,d,path+'/'+k,new Set());
+    }
+    function collect(items,d,path){
+      if(d===groups.length){
+        if(tree)hierarchy(items,d,path);
+        else for(const r of items)line(r,r.task,0,d,path+'/'+r.key);
+        return;
+      }
+      const k=groups[d],buckets=new Map();
+      for(const r of items){
+        const value=r[k]||'Не указано';
+        if(!buckets.has(value))buckets.set(value,[]);
+        buckets.get(value).push(r);
+      }
+      for(const v of [...buckets.keys()].sort(cmp)){
+        const p=path+'/'+encodeURIComponent(v),list=buckets.get(v);
+        if(line(null,v,list.length,d,p))collect(list,d+1,p);
+      }
+    }
+    if(matches.length)collect(matches,0,'');
+    levels=groups.map(k=>names[k]);
+    if(tree)levels.push('Связи',...Array.from({length:Math.min(8,Math.max(0,max-1))},(_,i)=>'Уровень '+(i+2)));
+    if(levels.length)levels.push('Все задачи');
+    $('.fc-levels').innerHTML=levels.map((x,i)=>'<button data-depth="'+i+'" '+(!matches.length?'disabled':'')+' aria-pressed="'+(depth===(i===levels.length-1?Infinity:i)&&!open.size)+'">'+x+'</button>').join('<span>›</span>')||'Без группировки';
+    $('tbody').innerHTML=busy?('<tr>'+cols.map((_,i)=>'<td><div class="fc-skeleton" style="width:'+(i?63:80)+'%"></div></td>').join('')+'</tr>').repeat(12):out.join('');
+  }
+  function settings(tab='groups'){
+    const dlg=$('dialog');
+    const order=draft[tab];
+    dlg.innerHTML='<div class="fc-bar"><strong>'+views[prefs.i]+'</strong><button data-close aria-label="Закрыть">✕</button></div><div class="fc-seg">'+Object.entries({groups:'Группировка',fields:'Поля',sort:'Сортировка'}).map(([k,v])=>'<button aria-pressed="'+(k===tab)+'" data-tab="'+k+'">'+v+'</button>').join('')+'</div><div class="fc-list">'+
+      (tab==='sort'?'<select aria-label="Сортировка" data-sort>'+options(['priority','created','key','task','status','owner'].map(k=>[k,({key:'Ключ',task:'Название',priority:'Сначала важные',created:'Сначала новые'})[k]||names[k]]),draft.sort)+'</select>':
+      [...new Set([...order,...Object.keys(names)])].filter(k=>tab==='groups'||k!=='tree').map(k=>{
+        const i=order.indexOf(k);
+        return '<div class="fc-bar"><label><input type="checkbox" data-list="'+tab+'" value="'+k+'" '+(i>=0?'checked':'')+'> '+names[k]+'</label>'+(i>=0&&k!=='tree'?[-1,1].map(n=>'<button data-move="'+n+'" data-kind="'+tab+'" data-index="'+i+'" aria-label="'+names[k]+(n<0?' выше':' ниже')+'" '+(!order[i+n]||order[i+n]==='tree'?'disabled':'')+'>'+(n<0?'↑':'↓')+'</button>').join(''):'')+'</div>';
+      }).join(''))+'</div><div class="fc-bar"><button data-default>По умолчанию</button><button data-close>Отмена</button><button class="fc-primary" data-apply>Применить</button></div>';
+    if(!dlg.open)dlg.showModal();
+  }
+  async function edit(k){
+    const dlg=$('dialog'),r=rows.find(x=>x.key===k);
+    dlg.innerHTML='Загрузка приоритетов…';dlg.showModal();
+    try{
+      const opts=await jiraPriorityService.options(k);
+      if(!dlg.open)return;
+      if(!opts.length)throw Error('Нет доступных приоритетов');
+      dlg.innerHTML='<strong>Приоритет · '+k+'</strong><select aria-label="Приоритет">'+options(opts.map((x,i)=>[String(i),x.label]),String(opts.findIndex(x=>x.label===r.priority)))+'</select><div class="fc-bar"><button data-close>Отмена</button><button class="fc-primary" data-save>Сохранить</button></div>';
+      dlg.querySelector('[data-save]').onclick=async e=>{
+        e.target.disabled=true;
+        try{
+          const value=opts[dlg.querySelector('select').value].value;
+          r.priority=(await jiraPriorityService.save(k,value)).name;
+          dlg.close();if(host?.contains(dlg))paint();
+        }catch(e){dlg.innerHTML=esc(e.message)+' <button data-close>Закрыть</button>'}
+      };
+    }catch(e){dlg.innerHTML=esc(e.message)+' <button data-close>Закрыть</button>'}
+  }
+  function csv(){
+    const cell=x=>'"'+String(x??'').replace(/^(?=[=+@\-\t\r])/,"'").replaceAll('"','""')+'"';
+    const cols=['key',...fields()];
+    const body=[cols.map(k=>names[k]||(k==='task'?'Название':'Ключ')),...matches.map(r=>cols.map(k=>r[k]))].map(row=>row.map(cell).join(';')).join('\r\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',body],{type:'text/csv;charset=utf-8'}));a.download='FCRM.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  }
+  function click(e){
+    if(e.target.closest('a,select,input,label'))return;
+    const el=e.target.closest('button,tr[data-path]');if(!el)return;
+    const a=el.dataset,c=cfg();
+    if('view'in a){if(prefs.i!==+a.view){prefs.i=+a.view;save();load()}return}
+    if('load'in a)return load();
+    if('clear'in a){clearTimeout(timer);c.filters={};reset();save();shell();return}
+    if('settings'in a){draft=structuredClone(c);return settings()}
+    if('close'in a)return $('dialog').close();
+    if('tab'in a)return settings(a.tab);
+    if('default'in a){draft=defaults(prefs.i);draft.filters=c.filters;draft.scope=c.scope;return settings()}
+    if('move'in a){
+      const arr=draft[a.kind],i=+a.index,j=i+Number(a.move);
+      [arr[i],arr[j]]=[arr[j],arr[i]];return settings(a.kind);
+    }
+    if('apply'in a){$('dialog').close();if(draft.groups.join()!==c.groups.join())reset();prefs.items[prefs.i]=draft;save();shell();return}
+    if('csv'in a)return csv();
+    if('priority'in a)return edit(a.priority);
+    if('depth'in a){open.clear();depth=+a.depth===levels.length-1?Infinity:+a.depth;paint();$('[data-depth="'+a.depth+'"]')?.focus({preventScroll:true});return}
+    if('toggle'in a||'path'in a){
+      const i=a.toggle??a.path,p=paths[i],on=$('[data-toggle="'+i+'"]').getAttribute('aria-expanded')==='true';
+      for(const path of [...open.keys()])if(path.startsWith(p+'/'))open.delete(path);
+
+      open.set(p,!on);
+      const scroll=$('.fc-scroll'),top=scroll.scrollTop;
+      const before=new Map([...$('tbody').rows].map((row,j)=>[paths[j],row.offsetTop]));
+      paint();scroll.scrollTop=top;
+      $('[data-toggle="'+i+'"]')?.focus({preventScroll:true});
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        [...$('tbody').rows].forEach((row,j)=>{
+          const dy=before.get(paths[j])-row.offsetTop;
+          if(dy)row.animate([{translate:'0 '+dy+'px'},{translate:'0 0'}],{duration:160});
+        });
+    }
+  }
+  function mount(el){
+    host=el;host.onclick=click;
+    host.oninput=e=>{
+      if(e.target.type!=='search')return;
+      cfg().filters.q=e.target.value;save();reset();clearTimeout(timer);
+      timer=setTimeout(()=>{if(treeSearch())depth=Infinity;paint()},150);
+    };
+    function treeSearch(){return cfg().groups.includes('tree')&&cfg().filters.q?.trim()}
+    host.onchange=e=>{
+      const t=e.target,a=t.dataset;
+      if('scope'in a){cfg().scope=t.value;save();load()}
+      if(a.filter){cfg().filters[a.filter]=t.value;save();reset();if(treeSearch())depth=Infinity;paint()}
+      if('sort'in a)draft.sort=t.value;
+      if(a.list){
+        const arr=draft[a.list],k=t.value;
+        if(t.checked)arr.splice(arr.includes('tree')?arr.length-1:arr.length,0,k);
+        else arr.splice(arr.indexOf(k),1);
+        const y=$('.fc-list').scrollTop;settings(a.list);$('.fc-list').scrollTop=y;
+        $('input[value="'+k+'"]')?.focus({preventScroll:true});
+      }
+    };
+    host.onpointerdown=e=>{
+      const k=e.target.dataset.resize;if(!k)return;
+      const grip=e.target,x=e.clientX,w=grip.parentElement.offsetWidth,col=$('colgroup').children[fields().indexOf(k)];
+      const table=$('table');
+      const initial=table.offsetWidth;
+      fields().forEach((id,i)=>cfg().widths[id]=$('thead').rows[0].cells[i].offsetWidth);
+      fields().forEach((id,i)=>$('colgroup').children[i].style.width=cfg().widths[id]+'px');
+      grip.setPointerCapture(e.pointerId);
+      grip.onpointermove=ev=>{col.style.width=(cfg().widths[k]=Math.max(100,w+ev.clientX-x))+'px';table.style.width=(initial+cfg().widths[k]-w)+'px'};
+      grip.onlostpointercapture=()=>{grip.onpointermove=null;save()};
+    };
+    load();
+  }
+  return {mount,leave(){clearTimeout(timer);controller?.abort();$('dialog')?.close()}};
+}
