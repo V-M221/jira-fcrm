@@ -277,10 +277,15 @@ function openFcrmEditor({epicBadge,avatar,host,k,field,anchor,planning,issueFiel
       if(!catalog.has(scope)&&!(scope==='FCRM'&&planning.fullProject)){
         loading=true;draw();
         try{
-          const data=await pages(api+'search',{jql:'project = '+scope+' AND issuetype = Epic ORDER BY updated DESC',fields:issueFields},'issues');
+          const data=await pages(api+'search',{jql:'project = '+scope+' AND issuetype = Epic ORDER BY updated DESC',fields:planning.epicFields||issueFields},'issues');
           if(stale())return;
           const items=data.map(x=>normalize(x,planning.sprint,planning.epic));catalog.set(scope,items);
           items.forEach(include);
+          const resolved=available.get(r.epic);
+          if(resolved&&!current){
+            epics.set(resolved.key,resolved);
+            q('.fc-current-epic').innerHTML=esc('Сейчас · '+r.epic+' · '+resolved.task)+epicBadge(resolved);
+          }
         }catch(e){warning=' · Не удалось получить полный список. '+e.message}
         if(!stale()){loading=false;draw()}
       }

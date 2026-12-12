@@ -337,6 +337,23 @@ function createFcrmTab() {
       await Promise.all([worker(),worker(),worker()]);
       if(signal.aborted)return;
       partial=devKeys.length-related.size;
+      // Linked tasks arrive after the initial FCRM epic pass.
+      const parents=[...new Set([...related.values()].map(x=>x.epic).filter(k=>/^[A-Z][A-Z0-9_]*-\d+$/.test(k)&&!epics.has(k)))];
+      planning.epicFields=['summary','issuetype','status',epicName,epicColor].filter(Boolean).join(',');
+      let nextParent=0,loadedParents=0;
+      async function loadParents(){
+        while(nextParent<parents.length&&!signal.aborted){
+          const batch=parents.slice(nextParent,nextParent+40);nextParent+=40;
+          try{
+            const data=await get('/rest/api/2/search?'+new URLSearchParams({jql:'key in ('+batch.join(',')+')',fields:planning.epicFields,maxResults:40}));
+            if(signal.aborted)return;
+            for(const issue of data.issues||[])if(batch.includes(issue.key))nextEpics.set(issue.key,normalize(issue,sprint,epic));
+          }catch(e){if(signal.aborted)return}
+          loadedParents+=batch.length;report(stage,processed+loadedParents,devKeys.length+parents.length);
+        }
+      }
+      await Promise.all([loadParents(),loadParents(),loadParents()]);
+      if(signal.aborted)return;
       report(steps.length-1,rows.length,rows.length);
       await new Promise(resolve=>setTimeout(resolve,20));
       if(signal.aborted)return;

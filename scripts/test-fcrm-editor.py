@@ -4,19 +4,23 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.306.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.307.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
 items[0]['fields'].update(customfield_61='Клиенты',customfield_62='ghx-label-4')
 items[2]['fields'].update(customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
 dev=make(5,'Разработка');dev['key']='OB-5'
+dev['fields'].update(project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
+ob=make(60,'Платформа',epic=True);ob['key']='OBPROJECT-13060'
+ob['fields'].update(customfield_61='Метка OB',customfield_62='ghx-label-4')
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
 f=items[1]['fields']
 web=[]
 f.update(assignee=dict(displayName='Анна Р',avatarUrls={'24x24':'/photo'}),customfield_14201=[dict(displayName='Иван И')],reporter=dict(displayName='Ольга С',avatarUrls={'48x48':'/missing'}),customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
 items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
+db['FTD-31']=dict(key='FTD-31',fields=dict(project=dict(key='FTD'),summary='Макет',issuelinks=[],issuetype=dict(name='Task')))
 writes=[];errors=[];catalog=[];reject_delete=False
 def route(r):
  u=urlparse(r.request.url)
@@ -28,6 +32,7 @@ def route(r):
  if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
  if path=='/missing':return r.fulfill(status=404)
  if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM')])
+ if path.endswith('/issuetypes/2'):return send(dict(values=[dict(fieldId=x) for x in ('summary','description','components')]))
  if '/createmeta/' in path:return send(dict(values=[dict(id='2',name='Ошибка')]))
  if '/remotelink' in path:
   if r.request.method=='GET':return send(web)
@@ -39,6 +44,8 @@ def route(r):
   writes.append((path,body))
   if path=='/rest/api/2/issue':
    db['FCRM-99']=make(99,body['fields']['summary'])
+   db['FCRM-99']['fields'].update(body['fields'])
+   db['FCRM-99']['fields']['issuetype']['name']='Ошибка'
    return send(dict(key='FCRM-99'))
   if path.endswith('/FCRM-2'):
    if body['fields'].get('summary')=='Ошибка':return r.fulfill(status=400,json={'errors':{'summary':'Недопустимое название'}})
@@ -47,6 +54,11 @@ def route(r):
    for c in f['components']:c.setdefault('name','CRM' if c['id']=='1' else 'Новый')
   elif path.endswith('issueLink'):
    target=body['inwardIssue']['key']
+   if target=='FCRM-99':
+    other=body['outwardIssue']['key']
+    db[target]['fields']['issuelinks'].append(dict(type=links,id=str(len(writes)),outwardIssue=dict(key=other)))
+    db[other]['fields']['issuelinks'].append(dict(type=links,id=str(len(writes)),inwardIssue=dict(key=target)))
+    return r.fulfill(status=204)
    if target=='FCRM-2':
     f['issuelinks'].append(dict(id='88',type=links,outwardIssue=body['outwardIssue']))
     return r.fulfill(status=204)
@@ -66,6 +78,8 @@ def route(r):
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
+  if 'OBPROJECT-13060' in query or 'project = OBPROJECT' in query:return send(dict(issues=[ob],total=1))
+  if query.startswith('project = FCRM AND (') and 'ORDER BY' not in query and 'Sprint' not in query and 'sprint' not in query:return send(dict(issues=[],total=0))
   if 'labels = ' in query and 'ORDER BY key' in query:catalog.append(query)
   values=[dev] if 'OB-5' in query else [items[0],items[2],items[3]] if 'labels = ' in query or 'issuetype = Epic' in query else items
   return send(dict(issues=values,total=len(values)))
@@ -78,7 +92,8 @@ with sync_playwright() as pw:
  page.route('**/*',route)
  page.add_init_script("""window.calls=[];window.chrome=window.chrome||{};window.chrome.runtime={sendMessage(m,cb){
  calls.push(m.mode||m.operation||m.type);
- cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',items:[{title:'Ответ'}]})})
+ if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
+ cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
  }}""")
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
@@ -103,6 +118,10 @@ with sync_playwright() as pw:
  h.locator('[data-apply]').click()
  h.locator('[data-development]').click()
  partcell=h.locator('[data-cell=epic][data-issue=FCRM-2]')
+ assert h.locator('[data-cell=epic][data-issue=OB-5] .fc-epic-label').first.inner_text()=='Метка OB'
+ cell('epic','OB-5')
+ assert 'Метка OB' in d.locator('.fc-current-epic').inner_text()
+ op('close')
  assert partcell.locator('.fc-epic-key').inner_text()=='FCRM-1'
  assert partcell.locator('.fc-epic-name').inner_text()=='Обращения'
  assert partcell.locator('em').inner_text()=='Анализ'
@@ -257,18 +276,49 @@ with sync_playwright() as pw:
  assert len(writes)==before
  h.locator('[data-create]').click()
  do('auto')
- for attr,v in [('kind','2'),('part','1')]:
-  create.locator('[data-'+attr+'] + span button').first.click()
-  create.locator('[role=option][data-value="'+v+'"]').click()
- assert not create.locator('[data-summary]').is_visible()
- assert not create.locator('[data-do=create]').is_visible()
- create.locator('[data-sources]').fill('OB-5')
- for a in ('draft','use','create'):
-  create.locator('[data-do='+a+']').click()
-  if a=='draft':
-   create.locator('[data-do=use], [role=alert]:not(:empty)').first.wait_for()
-   assert not create.locator('[role=alert]').inner_text(),create.inner_text()
- create.locator('h3 a').wait_for()
- assert db['FCRM-99']['fields']['summary']=='Новая задача'
+ w=page.locator('#ozon-thread-sidebar')
+ w.locator('[name=sourceMode][value=jira]').check()
+ w.locator('[name=sourceIssue]').fill('OB-5')
+ def submit_sources():
+  for key in ('issueType','component'):
+   slot=w.locator('[data-thread-picker='+key+']')
+   slot.locator('.ozon-ext-search-select-trigger').click()
+   slot.locator('.ozon-ext-combo-list button').first.click()
+  w.locator('[data-thread-source] button[type=submit]').click()
+ submit_sources()
+ w.locator('[data-thread-related]').get_by_text('Макет',exact=False).first.wait_for()
+ w.locator('[data-thread-early-duplicates]').get_by_text('FCRM-2').first.wait_for()
+ assert 'OB-5' in w.locator('[data-thread-related]').inner_text()
+ w.locator('[data-thread-close]').click()
+ w.locator('dialog button').first.click()
+ assert w.locator('[name=draftSummary]').input_value()=='Новая задача'
+ w.locator('.ozon-thread-link-check').first.check()
+ w.locator('[data-thread-inspect]').click()
+ page.wait_for_function("calls.filter(x=>x==='thread').length===2")
+ w.locator('[data-thread-inspect]').click()
+ w.locator('[data-thread-confirm-duplicate]').wait_for()
+ assert 'duplicates' in page.evaluate('calls')
+ assert not any(path=='/rest/api/2/issue' for path,_ in writes)
+ w.locator('[data-thread-confirm-duplicate]').click()
+ w.locator('[data-thread-result]').get_by_text('В проекте · FTD-31',exact=False).wait_for()
+ assert {x['outwardIssue']['key'] for x in db['FCRM-99']['fields']['issuelinks']}=={'OB-5','FTD-31'}
+ assert 'Исходная задача Jira OB-5' in db['FCRM-99']['fields']['description']
+ assert sum(path=='/rest/api/2/issue' for path,_ in writes)==1
+ w.locator('[data-thread-new]').click()
+ w.locator('[name=sourceMode][value=jira]').check()
+ w.locator('[name=sourceIssue]').fill('OB-5')
+ submit_sources()
+ w.locator('[data-thread-preflight]').get_by_text('FCRM-99',exact=False).first.wait_for()
+ assert page.evaluate("calls.filter(x=>x==='thread').length")==2
+ w.locator('[data-thread-close]').click()
+ w.locator('dialog button').last.click()
+ w.wait_for(state='detached')
+ h.locator('[data-create]').click();h.locator('[data-do=auto]').click()
+ w.locator('[name=urls]').fill('https://chatzone.o3t.ru/ozon/pl/abcdefghijklmnopqrstuvwxyz')
+ submit_sources()
+ w.locator('[data-thread-preflight]').get_by_text('FCRM-2',exact=False).first.wait_for()
+ w.locator('[data-thread-preflight-continue]').click()
+ w.locator('[name=draftSummary]').wait_for()
+ assert sum(path=='/rest/api/2/issue' for path,_ in writes)==1
  assert not errors,errors
  print('EDITOR OK',len(writes))
