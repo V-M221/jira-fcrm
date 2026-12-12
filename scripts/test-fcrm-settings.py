@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.296.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.297.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -13,6 +13,7 @@ with sync_playwright() as pw:
  items=[]
  for i in range(1,21):
   f=dict(summary=['Обновить форму обращения','Статусы переводов','Правила отправки','Проверить срок ответа'][i%4],components=[dict(name=projects[i%4])],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),assignee=dict(displayName='Анна Соколова'),issuetype=dict(name='Задача'),customfield_10004=[dict(name='Спринт '+str(45+i%3),state='active')])
+  if i==3:f['assignee']['avatarUrls']={'24x24':'https://jit.o3.ru/avatars/sample'}
   if i==20:f['status']=dict(name='Готово',statusCategory=dict(key='done'))
   f['customfield_42']={2:3,3:0,4:2.5,1:8}.get(i)
   if i==5:f['customfield_10004']=['Sprint[id=46,state=FUTURE,name=Спринт 46]']
@@ -33,6 +34,7 @@ with sync_playwright() as pw:
  jira=[]
  def route(r):
   url=r.request.url
+  if url.endswith('/avatars/sample'):return r.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="12"/></svg>',content_type='image/svg+xml')
   if '/rest/' in url:jira.append(url)
   if 'mock.test/' in url:
    file=url.split('/')[-1].split('#')[0]
@@ -47,7 +49,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.296'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.297'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -161,7 +163,7 @@ with sync_playwright() as pw:
  assert row.locator('.fc-sum').inner_text()=='Σ 5,5'
  assert row.locator('.fc-points').inner_text().startswith('8')
  panel()
- click('[data-tab=fields]');click('[data-badge=showType]');click('[data-badge=showPriority]');choose('[data-source]','dev')
+ click('[data-tab=fields]');click('[data-badge=showType]');click('[data-badge=showPriority]');click('[data-field-row=task] [data-badge=showAvatar]');choose('[data-source]','dev')
  close('[data-apply]')
  assert row.locator('.fc-sum').inner_text()=='Σ 6'
  row.locator('[data-toggle]').click()
@@ -170,6 +172,10 @@ with sync_playwright() as pw:
  assert 'data:image/svg' in row.locator('[data-toggle]').evaluate("e=>getComputedStyle(e,'::before').backgroundImage")
  task=h.locator('tbody tr:has(a[href$="/FCRM-2"])')
  assert task.locator('.fc-task-icon svg').count()==2
+ assert task.locator('.fc-avatar').inner_text()=='АС'
+ avatar=h.locator('tbody tr:has(a[href$="/FCRM-3"]) .fc-avatar img')
+ avatar.scroll_into_view_if_needed()
+ assert avatar.evaluate('async e=>{await e.decode();return e.naturalWidth}')==24
  assert task.locator('.done[data-dev]').inner_text()=='1/1'
  assert task.locator('.active[data-dev]').inner_text()=='1/2'
  assert task.locator('.absent[data-dev]').count()==1
@@ -182,6 +188,20 @@ with sync_playwright() as pw:
  assert h.locator('tbody a[href$="/OB-2"]').count()==0
  click('[data-development]')
  assert h.locator('tbody a[href$="/OB-2"]').count()==2
+ task.hover()
+ page.context.grant_permissions(['clipboard-read','clipboard-write'])
+ task.locator('[data-quick=key]').click()
+ h.locator('.fc-notice').get_by_text('Ключ скопирован').wait_for()
+ assert page.evaluate('navigator.clipboard.readText()')=='FCRM-2'
+ task.locator('[data-quick=link]').click()
+ h.locator('.fc-notice').get_by_text('Ссылка и название скопированы').wait_for()
+ assert page.evaluate('navigator.clipboard.readText()')=='[FCRM-2](https://jit.o3.ru/browse/FCRM-2) Правила отправки'
+ assert 'href="https://jit.o3.ru/browse/FCRM-2"' in page.evaluate("async()=>await (await (await navigator.clipboard.read())[0].getType('text/html')).text()")
+ before=len(jira)
+ items[1]['fields']['summary']='Изменённая задача'
+ task.locator('[data-quick=refresh]').click()
+ task.get_by_text('Изменённая задача').wait_for()
+ assert len(jira)==before+1 and '/issue/FCRM-2?' in jira[-1]
  task.locator('[data-details]').click()
  h.locator('.fc-description').wait_for()
  assert h.locator('.fc-details [data-sprint-state=active]').count()
