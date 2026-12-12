@@ -1,5 +1,5 @@
 // The same field forms serve the table and the issue drawer.
-function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){
+function openFcrmEditor({epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){
   const dlg=document.createElement('dialog'),inline=!!field,side=!inline||field==='theme';
   const labels={...names,task:'Название',description:'Описание'};
   const api='/rest/api/2/',agile='/rest/agile/1.0/',issue=api+'issue/'+k;
@@ -65,7 +65,7 @@ function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,e
     if(a==='refresh')return leave(()=>load(field,true));
     if(a==='field')return leave(()=>load(id));
     if(a==='reload')return leave(()=>load('',true,id));
-    if(a==='linked')return leave(()=>{dlg.addEventListener('close',()=>openFcrmEditor({avatar,host,k:id,field:'',planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}),{once:true});dlg.close()});
+    if(a==='linked')return leave(()=>{dlg.addEventListener('close',()=>openFcrmEditor({epicBadge,avatar,host,k:id,field:'',planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}),{once:true});dlg.close()});
     if(a==='save')return commit();
   };
   async function request(url,method='GET',body){
@@ -152,6 +152,7 @@ function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,e
     main().innerHTML='<div class="fc-title">'+btn('field',r.task,controls('task'))+refresh('task')+'</div>'+
       groups.map(([name,attrs])=>section(name,attrs.map(id=>{
         let text=id==='sprint'?sprintCell(r):esc(r[id]??'');
+        if(id==='epic'&&r.epic)text+=epicBadge(epics.get(r.epic));
         if(['owner','customer','author','lead'].includes(id)){
           text=[data.fields[ids[id]]].flat().filter(Boolean).map(person=>{
             const owner=String(person.displayName||person.name||person.key||person.value||(typeof person==='string'?person:'')).trim();
@@ -247,7 +248,7 @@ function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,e
       }
       for(const t of [...epics.values(),...rows,...(catalog.get(scope)||[])])include(t);
       const current=epics.get(r.epic)||available.get(r.epic);
-      main().innerHTML='<p class="fc-current-epic">'+esc(r.epic?'Сейчас · '+r.epic+(current?' · '+current.task:''):'Эпик не назначен')+'</p>'+
+      main().innerHTML='<p class="fc-current-epic">'+esc(r.epic?'Сейчас · '+r.epic+(current?' · '+current.task:''):'Эпик не назначен')+epicBadge(current)+'</p>'+
         '<input type="search" placeholder="Ключ или название эпика" aria-label="Поиск эпика"><p role="status"></p><div class="fc-results"></div>'+
         (r.epic?'<label><input type="radio" name="choice" data-choice value=""> Снять назначение</label>':'');
       footer();
@@ -260,7 +261,7 @@ function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,e
         const shown=[...available.values()].filter(t=>t.key!==r.epic&&[t.key,t.task,t.epicName].join(' ').toLowerCase().includes(text));
         shown.sort((a,b)=>Number(b.key.toLowerCase()===text)-Number(a.key.toLowerCase()===text)||Number(b.category!=='done')-Number(a.category!=='done'));
         q('[role=status]').textContent=(shown.length?'Эпики '+scope+' · '+shown.length:loading?'Загружаем эпики…':'Нет совпадений')+warning;
-        q('.fc-results').innerHTML=shown.slice(0,100).map(t=>'<label><input type="radio" name="choice" data-choice value="'+esc(t.key)+'" '+(t.key===checked?'checked':'')+'><span>'+esc(t.key+' · '+t.task)+'</span></label>').join('')+(shown.length>100?'<p>Показаны первые 100. Уточните поиск.</p>':'');
+        q('.fc-results').innerHTML=shown.slice(0,100).map(t=>'<label><input type="radio" name="choice" data-choice value="'+esc(t.key)+'" '+(t.key===checked?'checked':'')+'><span>'+esc(t.key+' · '+t.task)+epicBadge(t)+'</span></label>').join('')+(shown.length>100?'<p>Показаны первые 100. Уточните поиск.</p>':'');
         save.disabled=!q('[data-choice]:checked');
       }
       main().onchange=()=>{save.disabled=!q('[data-choice]:checked')};

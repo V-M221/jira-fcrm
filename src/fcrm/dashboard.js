@@ -1,6 +1,31 @@
 function createFcrmTab() {
   const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Дерево подчинённых задач'};
-  const epicParts={key:'Ключ',title:'Название',link:'Epic Link',status:'Статус'};
+  const epicParts={key:'Ключ',title:'Название',label:'Метка эпика',status:'Статус'};
+  const epicColorPalette = {
+    'ghx-label-0':'#6b778c', 'ghx-label-1':'#8d542e', 'ghx-label-2':'#ff8b00',
+    'ghx-label-3':'#ffc400', 'ghx-label-4':'#0747a6', 'ghx-label-5':'#253858',
+    'ghx-label-6':'#57d9a3', 'ghx-label-7':'#b93d9e', 'ghx-label-8':'#5243aa',
+    'ghx-label-9':'#ff8f73', 'ghx-label-10':'#0065ff', 'ghx-label-11':'#008299',
+    'ghx-label-12':'#5e6c84', 'ghx-label-13':'#00875a', 'ghx-label-14':'#de350b'
+  };
+  function normalizeEpicColor(value) {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : value && typeof value === 'object' ? String(value.key || value.value || value.name || '').trim().toLowerCase() : '';
+    return Object.hasOwn(epicColorPalette,raw) || /^#[0-9a-f]{6}$/.test(raw) ? raw : '';
+  }
+  function readableEpicText(background) {
+    const hex = /^#([0-9a-f]{6})$/i.exec(background);
+    const rgb = hex ? [0,2,4].map(i => parseInt(hex[1].slice(i,i+2),16)) : (background.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i) || []).slice(1,4).map(Number);
+    if (rgb.length !== 3) return '#ffffff';
+    const lum = values => values.map(c => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }).reduce((a,c,i) => a + c * [0.2126,0.7152,0.0722][i],0);
+    const value = lum(rgb), dark = lum([23,43,77]);
+    return (value + .05) / (dark + .05) >= 1.05 / (value + .05) ? '#172b4d' : '#ffffff';
+  }
+  function epicBadge(e){
+    if(!e?.epicName)return '';
+    const color=normalizeEpicColor(e.epicColor),bg=epicColorPalette[color]||color;
+    const style=bg?' style="background-color:'+bg+';color:'+readableEpicText(bg)+'"':'';
+    return '<span class="fc-epic-label" title="'+esc(e.epicName)+'"'+style+'>'+esc(e.epicName)+'</span>';
+  }
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
   const defaults=i=>({groups:[['sprint','component'],['theme','tree'],['epic'],[]][i],
     fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'dev',sort:'priority',direction:'desc',mode:'fit',widths:{}});
@@ -11,6 +36,7 @@ function createFcrmTab() {
   prefs.scope??=prefs.items[prefs.i].scope||'current';
   prefs.filters??=prefs.items[prefs.i].filters||{};
   for(const item of prefs.items){
+    if(item.epicParts?.includes('link'))item.epicParts=item.epicParts.map(x=>x==='link'?'label':x);
     delete item.scope;delete item.filters;
     // Earlier builds persisted FCRM even for users who never chose a source.
     if(prefs.spVersion!==2||!['dev','fcrm'].includes(item.pointSource))item.pointSource='dev';
@@ -122,7 +148,7 @@ function createFcrmTab() {
   }
   function details(k,field='',anchor){
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(k))return;
-    return openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
+    return openFcrmEditor({epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
       sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
   }
   function getJiraIssueTypeIconSvg(issueTypeName) {
@@ -188,7 +214,7 @@ function createFcrmTab() {
     if(e)parents.add(e);
     const themeRefs=(f.issuelinks||[]).filter(l=>/^(задача проекта|project task)$/i.test(l.inwardIssue?l.type?.inward:l.type?.outward))
       .map(l=>({key:(l.inwardIssue||l.outwardIssue)?.key,id:String(l.id||'')}));
-    return {key,directParents,themeRefs,componentNames:(f.components||[]).map(x=>x.name),thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
+    return {key,epicName:val(f[planning.epicName]),epicColor:f[planning.epicColor],parentLabel:f.epic?.name,parentColor:f.epic?.color,directParents,themeRefs,componentNames:(f.components||[]).map(x=>x.name),thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
       sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
       priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),avatar:f.assignee?.avatarUrls?.['24x24']||f.assignee?.avatarUrls?.['48x48'],author:val(f.reporter),
       customer:val(f[planning.customer]),lead:val(f[planning.lead]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)};
@@ -211,6 +237,8 @@ function createFcrmTab() {
       const field=(id,re,fallback)=>meta.find(x=>x.schema?.custom?.endsWith(':'+id))?.id||meta.find(x=>re.test(x.name))?.id||fallback;
       const sprint=field('gh-sprint',/^(sprint|спринт)$/i,CONFIG.sprintFieldId);
       const epic=field('gh-epic-link',/^(epic link|ссылка на эпик)$/i,CONFIG.epicFieldId);
+      const epicName=field('gh-epic-label',/^(epic name|epic label|epic метка|эпик метка|метка эпика|название эпика|имя эпика)$/i);
+      const epicColor=field('gh-epic-color',/^(epic colou?r|epic цвет|цвет эпика|цвет эпик метки|цвет метки эпика)$/i);
       const pointsName=/^(story[ _-]?points?( estimate)?|стори[ -]?(пойнты|поинты)|sp)$/i;
       const candidates=meta.filter(x=>/^customfield_\d+$/.test(x.id)&&[x.name,x.untranslatedName].some(n=>pointsName.test(String(n||'').trim()))).map(x=>x.id);
       if(candidates.length!==1){
@@ -225,8 +253,8 @@ function createFcrmTab() {
       const customer=users.find(f=>/^(заказчик|customer)$/i.test(f.name))?.id||CONFIG.customerFieldId;
       const lead=users.find(f=>/^owner$/i.test(f.name))?.id||users.find(f=>/заказчик.*owner|owner.*заказчик/i.test(f.name))?.id||customer;
       if(lead!==customer)names.lead='Owner';else names.customer='Заказчик / Owner';
-      planning={fullProject:!current,sprint,epic,customer,lead,meta:users,points:[...new Set(candidates)]};
-      const list=['summary','issuetype','status','priority','labels','components','issuelinks','assignee','reporter','created','customfield_20100',customer,lead,'sprint','closedSprints','epic',sprint,epic,...planning.points].join(',');
+      planning={epicName,epicColor,fullProject:!current,sprint,epic,customer,lead,meta:users,points:[...new Set(candidates)]};
+      const list=['summary','issuetype','status','priority','labels','components','issuelinks','assignee','reporter','created','customfield_20100',customer,lead,'sprint','closedSprints','epic',sprint,epic,epicName,epicColor,...planning.points].filter(Boolean).join(',');
       issueFields=list;
       const map=new Map();
       async function pages(path,jql){
@@ -448,15 +476,17 @@ function createFcrmTab() {
           const own=r?.points!=null?'<span title="Оценка задачи">'+formatPoints(r.points)+'</span>':'';
           return '<td class="fc-points">'+(own||summary?own+summary:'—')+'</td>';
         }
+        if(k==='epic'&&r?.task&&!r.epic&&r.epicName&&c.epicParts?.includes('label'))return '<td><div class="fc-epic-parts">'+epicBadge(r)+'</div></td>';
         if(k==='epic'&&r?.task&&r.epic){
           const e=all.get(r.epic)||epics.get(r.epic),parts=c.epicParts||['key'];
-          const title=esc([r.epic,e?.task,e?.status].filter(Boolean).join(' · '));
+          const badge=epicBadge({epicName:e?.epicName||r.parentLabel,epicColor:e?.epicColor||r.parentColor});
+          const title=esc([r.epic,e?.task,e?.epicName||r.parentLabel,e?.status].filter(Boolean).join(' · '));
           let text=parts.includes('key')?'<span class="fc-epic-key">'+esc(r.epic)+'</span>':'';
           if(parts.includes('title'))text+='<span class="fc-epic-name">'+esc(e?.task||'Название недоступно')+'</span>';
           if(parts.includes('status'))text+='<em class="'+(e?statusTone(e):'new')+'">'+esc(e?.status||'Статус недоступен')+'</em>';
-          const link=parts.includes('link')?'<a class="fc-epic-link" target="_blank" rel="noopener" aria-label="Открыть эпик '+esc(r.epic)+'" href="https://jit.o3.ru/browse/'+encodeURIComponent(r.epic)+'"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6L10 14m0-9H5v14h14v-5"/></svg></a>':'';
+          if(parts.includes('label'))text+=badge||(!text?'—':'');
           const edit=/^(эпик|epic)$/i.test(r.type)?text:'<button class="fc-cell" data-cell="epic" data-issue="'+esc(r.key)+'" aria-label="Изменить эпик · '+esc(r.key)+'">'+(text||'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4"/></svg>')+'</button>';
-          return '<td title="'+title+'"><div class="fc-epic-parts">'+link+edit+'</div></td>';
+          return '<td title="'+title+'"><div class="fc-epic-parts">'+edit+'</div></td>';
         }
         const v=esc(r?.[k]);
         let content=!r||!r.task?'':k==='sprint'?sprintCell(r):k==='status'?'<em class="'+statusTone(r)+'">'+v+'</em>':k==='priority'?'<button data-priority="'+r.key+'">'+jiraPriorityService.icon(r.priority)+v+'</button>':v||'—';
@@ -717,7 +747,7 @@ function bindSettingsDrag(host, getOrder, render) {
     const scroller=$('.fc-scroll'),top=scroller.scrollTop,left=scroller.scrollLeft;
     shell();$('.fc-scroll').scrollTop=top;$('.fc-scroll').scrollLeft=left;$('[data-settings]').focus({preventScroll:true});
   }
-  function size(k){return cfg().widths[k]||(k==='task'?490:k==='points'?138:k==='sprint'?200:k==='epic'?Math.max(120,(cfg().epicParts||['key']).reduce((n,id)=>n+({key:102,title:200,status:130,link:24}[id]||0),26)):150)}
+  function size(k){return cfg().widths[k]||(k==='task'?490:k==='points'?138:k==='sprint'?200:k==='epic'?Math.max(120,(cfg().epicParts||['key']).reduce((n,id)=>n+({key:102,title:200,status:130,label:148}[id]||0),26)):150)}
   function widths(){
     const cols=fields(),sum=cols.reduce((a,k)=>a+size(k),0),fit=cfg().mode!=='scroll';
     $('table').style.width=fit?'100%':sum+'px';

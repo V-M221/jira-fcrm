@@ -4,10 +4,12 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.305.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.306.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
+items[0]['fields'].update(customfield_61='Клиенты',customfield_62='ghx-label-4')
+items[2]['fields'].update(customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
 dev=make(5,'Разработка');dev['key']='OB-5'
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
 f=items[1]['fields']
@@ -53,7 +55,7 @@ def route(r):
   elif '/issueLink/' in path and reject_delete:return r.fulfill(status=403,json={'errorMessages':['Отказ Jira']})
   elif '/issueLink/' in path:f['issuelinks']=[x for x in f['issuelinks'] if x['id']!=path.split('/')[-1]]
   return r.fulfill(status=204)
- if path.endswith('/field'):return send([dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
+ if path.endswith('/field'):return send([dict(id='customfield_61',schema=dict(custom='jira:gh-epic-label')),dict(id='customfield_62',name='Цвет эпика'),dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
  if path.endswith('/issueLinkType'):return send(dict(issueLinkTypes=[links]))
  if path.endswith('/transitions'):return send(dict(transitions=[dict(id='12',name='В работу')]))
  if path.endswith('/editmeta'):return send(dict(fields=dict(issuetype=dict(allowedValues=[dict(id="2",name="Ошибка")]),components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
@@ -97,14 +99,16 @@ with sync_playwright() as pw:
  h.locator('[data-tab=fields]').click()
  group=h.locator('[data-field-row=epic]')
  assert group.locator('[data-epic-part=key]').is_checked()
- for part in ['title','link','status']:group.locator('[data-epic-part='+part+']').check()
+ for part in ['title','label','status']:group.locator('[data-epic-part='+part+']').check()
  h.locator('[data-apply]').click()
  h.locator('[data-development]').click()
  partcell=h.locator('[data-cell=epic][data-issue=FCRM-2]')
  assert partcell.locator('.fc-epic-key').inner_text()=='FCRM-1'
  assert partcell.locator('.fc-epic-name').inner_text()=='Обращения'
  assert partcell.locator('em').inner_text()=='Анализ'
- assert h.locator('tr:has([data-issue=FCRM-2]) .fc-epic-link').get_attribute('href').endswith('/FCRM-1')
+ badge=partcell.locator('.fc-epic-label')
+ assert badge.inner_text()=='Клиенты'
+ assert badge.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(7, 71, 166)'
  cell('status');select('12');save()
  assert writes[-1][1]=={'transition':{'id':'12'}}
  cell('epic')
@@ -115,6 +119,8 @@ with sync_playwright() as pw:
  d.locator('input[type=search]').fill('Чат');d.locator('.fc-results label').first.click();save()
  assert f['customfield_10006']=='FCRM-3'
  assert partcell.locator('.fc-epic-name').inner_text()=='Чат'
+ assert badge.inner_text()=='Переписка'
+ assert badge.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(255, 196, 0)'
  cell('epic');d.get_by_text('Снять назначение').click();save()
  assert f['customfield_10006'] is None
  cell('epic');d.locator('input[type=search]').fill('FCRM-3');d.locator('.fc-results label').first.click();save()
