@@ -20,6 +20,7 @@ function installFcrmObi(){
     trigger.setAttribute('aria-label', labelText); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
     const value = document.createElement('span'); value.className = 'obi-compact-select-value';
     const arrow = document.createElement('span'); arrow.className = 'obi-compact-select-chevron'; arrow.setAttribute('aria-hidden', 'true');
+    if(select.getAttribute('aria-busy')==='true')trigger.setAttribute('aria-busy','true');
     trigger.append(value, arrow);
     const list = document.createElement('span'); list.className = 'obi-compact-select-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', labelText); list.hidden = true;
     list.id='fc-options-'+(++sequence);
@@ -33,10 +34,18 @@ function installFcrmObi(){
       wrap.classList.remove('open'); list.hidden = true; trigger.setAttribute('aria-expanded', 'false');
       if (focus && trigger.isConnected && !trigger.disabled) trigger.focus();
     }
+    function statusBadge(node,item){
+      if(!item?.dataset.tone)return;
+      const badge=document.createElement('em');
+      badge.className=item.dataset.tone;
+      badge.textContent=item.textContent;
+      node.replaceChildren(badge);
+    }
     function sync() {
       const option = select.options[select.selectedIndex];
       value.textContent = option ? option.textContent : 'Выберите значение';
       trigger.setAttribute('aria-label', labelText + ': ' + value.textContent);
+      statusBadge(value,option);
       if(priority&&option)decorate(value,option.textContent);
       trigger.disabled = select.disabled;
       if (trigger.disabled) close(false);
@@ -48,6 +57,7 @@ function installFcrmObi(){
         choice.setAttribute('role', 'option'); choice.setAttribute('aria-selected', String(item.selected)); choice.disabled = item.disabled;
         choice.tabIndex = -1; choice.textContent = item.textContent;
         choice.dataset.value=item.value;
+        statusBadge(choice,item);
         if(priority)decorate(choice,item.textContent);
         choice.addEventListener('click', event => {
           event.preventDefault();

@@ -2,7 +2,7 @@ from pathlib import Path
 import zipfile
 base=Path(__file__).resolve().parents[1]
 src=base/'src/fcrm'
-with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.294.zip') as archive:
+with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.295.zip') as archive:
     js=archive.read('content.js').decode()
 def extract(start,end):
     a=js.index(start)

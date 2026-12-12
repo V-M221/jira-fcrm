@@ -1,7 +1,7 @@
 function createFcrmTab() {
-  const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Иерархия связей'};
+  const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Иерархия связей'};
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
-  const defaults=i=>({groups:[['sprint','component'],['tree'],['epic'],[]][i],
+  const defaults=i=>({groups:[['sprint','component'],['theme','tree'],['epic'],[]][i],
     fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'fcrm',sort:'priority',direction:'desc',mode:'fit',widths:{}});
   const key='fcrm.views.preview.1';
   let prefs={i:0,items:views.map((_,i)=>defaults(i))};
@@ -13,6 +13,8 @@ function createFcrmTab() {
     delete item.scope;delete item.filters;
     if(item.sumPoints===undefined){item.fields.push('points');item.sumPoints=true;item.pointSource='fcrm'}
   }
+  if(prefs.items[1].groups.join(',')==='tree'&&!prefs.themeVersion)prefs.items[1].groups.unshift('theme');
+  prefs.themeVersion=1;
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}};
   const cfg=()=>prefs.items[prefs.i];
   const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -74,7 +76,7 @@ function createFcrmTab() {
     'Поля Jira':'Проверяем, в каких полях Jira хранит спринт, эпик и Story Points. Если поле оценки неоднозначно, сверяемся с настройками доски.',
     'Задачи FCRM':'Загружаем задачи из выбранной области вместе со статусами, исполнителями и связями. Jira отдаёт список частями, поэтому счётчик растёт по мере получения страниц.',
     'Бэклог доски':'Получаем задачи из бэклога доски FCRM. Объединяем их с уже загруженными задачами и убираем повторы по ключу.',
-    'Эпики':'Ищем эпики, на которые ссылаются задачи. Для эпиков вне выборки запрашиваем названия, статусы и другие поля для строк групп.',
+    'Эпики':'Загружаем эпики и родительские задачи за пределами выборки. По метке fcrm_umb_epic определяем тематики.',
     'Разработка':'Загружаем связанные задачи разработки. Их статусы и оценки нужны для индикаторов выполнения и подсчёта Story Points.',
     'Таблица':'Применяем поиск и фильтры к загруженным задачам. Строим группы и рассчитываем итоги для выбранного представления.'
   };
@@ -163,7 +165,7 @@ function createFcrmTab() {
     }
     const e=val(f[epic]||f.epic);
     if(e)parents.add(e);
-    return {key,points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
+    return {key,thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
       sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
       priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),author:val(f.reporter),
       customer:val(f[CONFIG.customerFieldId]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)};
@@ -238,6 +240,42 @@ function createFcrmTab() {
       if(signal.aborted)return;
       rows=Array.from(map.values(),x=>normalize(x,sprint,epic));
       for(const r of rows)if(/^(эпик|epic)$/i.test(r.type))epics.set(r.key,r);
+      // Fetch missing ancestors once per key, including parents outside the selected sprints.
+      const graph=new Map([...epics,...rows.map(r=>[r.key,r])]);
+      const seen=new Set([...graph.keys(),...keys]);
+      let frontier=[...graph.values()];
+      while(frontier.length){
+        const ids=[];
+        for(const r of frontier)for(const id of r.parents){
+          if(!seen.has(id)&&/^FCRM-\d+$/.test(id)){ids.push(id);seen.add(id)}
+        }
+        frontier=[];
+        for(let i=0;i<ids.length;i+=40){
+          const batch=ids.slice(i,i+40);
+          try{
+            const data=await get('/rest/api/2/search?'+new URLSearchParams({jql:'key in ('+batch.join(',')+')',fields:list,maxResults:40}));
+            if(signal.aborted)return;
+            for(const issue of data.issues||[])if(batch.includes(issue.key)){
+              const r=normalize(issue,sprint,epic);
+              graph.set(r.key,r);epics.set(r.key,r);frontier.push(r);
+            }
+          }catch(e){if(signal.aborted)return}
+        }
+      }
+      for(const r of graph.values()){
+        let level=[r];
+        const visited=new Set([r.key]);
+        while(level.length){
+          const found=level.filter(x=>x.thematic).sort((a,b)=>cmp(a.key,b.key));
+          if(found.length){r.themeKeys=found.map(x=>x.key);r.theme=found.map(x=>x.key+' · '+x.task).join(', ');break}
+          const next=[];
+          for(const node of level)for(const id of node.parents)if(graph.has(id)&&!visited.has(id)){
+            visited.add(id);next.push(graph.get(id));
+          }
+          level=next;
+        }
+        r.theme||='Без тематики';
+      }
       const devKeys=[...new Set([...rows,...nextEpics.values()].flatMap(r=>r.links.filter(l=>l.dev).map(l=>l.key)))];
       report(steps.length-2,0,devKeys.length);
       let cursor=0,processed=0;
@@ -268,11 +306,21 @@ function createFcrmTab() {
     const c=cfg(),f=prefs.filters;
     host.innerHTML='<div class="fc-bar fc-presets"><span>Представление</span><select data-preset aria-label="Представление">'+options(views.map((v,i)=>[String(i),v]),String(prefs.i))+'</select><span>Данные</span><select aria-label="Область загрузки" data-scope>'+options([['current','Активные, будущие и бэклог'],['all','Весь проект']],prefs.scope)+'</select><button data-load>Обновить</button></div>'+
       '<div class="fc-bar"><input type="search" aria-label="Поиск задач" placeholder="Ключ, название или метка" value="'+esc(f.q)+'">'+['component','status','type'].map(k=>{
-        const values=[...new Set([...rows.map(r=>r[k]),f[k]].filter(Boolean))].sort(cmp);
-        return '<select aria-label="'+names[k]+'" data-filter="'+k+'">'+options([['',names[k]+' · Все'],...values.map(v=>[v,v])],f[k])+'</select>';
+        const values=[...new Set([...rows.map(r=>r[k]),f[k]].filter(v=>v&&!(k==='status'&&v==='__open__')))].sort(cmp);
+        const choices=[['',names[k]+' · Все']];
+        if(k==='status')choices.push(['__open__','Не закрытые']);
+        const categories=new Map(rows.map(r=>[r.status,r.category]));
+        return '<select aria-label="'+names[k]+'" data-filter="'+k+'">'+options(choices,f[k])+values.map(v=>'<option value="'+esc(v)+'" '+(v===f[k]?'selected ':'')+(k==='status'?'data-tone="'+(categories.get(v)==='done'?'done':categories.get(v)==='indeterminate'?'doing':'new')+'"':'')+'>'+esc(v)+'</option>').join('')+'</select>';
       }).join('')+'<button data-clear>Сбросить</button></div>'+
       '<div class="fc-bar fc-head"><strong>Задачи <span data-count></span></strong><span>Группировка</span><div class="fc-levels"></div><button data-settings>Настроить</button><button data-csv>Скачать CSV</button></div>'+
       '<div class="fc-message" role="status"></div><div class="fc-scroll"><table><colgroup></colgroup><thead></thead><tbody></tbody></table></div><dialog aria-label="Настройки"></dialog>';
+    if(stage>=0){
+      for(const field of host.querySelectorAll('.fc-bar select')){
+        field.disabled=true;
+        field.setAttribute('aria-busy','true');
+      }
+      for(const control of host.querySelectorAll('.fc-bar input,[data-clear],[data-load],[data-settings]'))control.disabled=true;
+    }
     paint();
   }
   function paint(){
@@ -284,7 +332,7 @@ function createFcrmTab() {
     $('thead').innerHTML='<tr>'+header+'</tr>';
     widths();
     const q=(prefs.filters.q||'').toLowerCase().trim();
-    matches=rows.filter(r=>(r.key+' '+r.task+' '+r.labels+' '+r.epic+' '+(epics.get(r.epic)?.task||'')).toLowerCase().includes(q)&&['component','status','type'].every(k=>!prefs.filters[k]||r[k]===prefs.filters[k]));
+    matches=rows.filter(r=>(r.key+' '+r.task+' '+r.labels+' '+r.theme+' '+r.epic+' '+(epics.get(r.epic)?.task||'')).toLowerCase().includes(q)&&['component','status','type'].every(k=>!prefs.filters[k]||(k==='status'&&prefs.filters[k]==='__open__'?r.category!=='done':r[k]===prefs.filters[k])));
     const sign=(c.direction||(['priority','created'].includes(c.sort)?'desc':'asc'))==='desc'?-1:1;
     const sort=(a,b)=>sign*(c.sort==='priority'?getPrioritySortWeight(a.priority)-getPrioritySortWeight(b.priority):cmp(a[c.sort],b[c.sort]))||cmp(a.key,b.key);
     matches.sort(c.sort==='points'?(a,b)=>a.points==null||b.points==null?Number(a.points==null)-Number(b.points==null):sign*(a.points-b.points)||cmp(a.key,b.key):sort);
@@ -331,7 +379,7 @@ function createFcrmTab() {
       const own=new Set(items.map(r=>r.key)),nodes=new Set(own),children=new Map(),roots=[];
       for(const k of nodes){
         let parent=false;
-        for(const p of all.get(k).parents)if(all.has(p)&&p!==k){
+        for(const p of all.get(k).parents)if(all.has(p)&&p!==k&&(!groups.includes('theme')||own.has(p))){
           nodes.add(p);parent=true;
           if(!children.has(p))children.set(p,[]);
           children.get(p).push(k);
@@ -378,8 +426,10 @@ function createFcrmTab() {
       const k=groups[d],buckets=new Map();
       for(const r of items){
         const value=k==='sprint'?JSON.stringify([r.sprint,r.sprintState]):k==='epic'?(/^эпик$|^epic$/i.test(r.type)?r.key:r.epic||'Без эпика'):r[k]||'Не указано';
-        if(!buckets.has(value))buckets.set(value,[]);
-        buckets.get(value).push(r);
+        for(const group of k==='theme'&&r.themeKeys?r.themeKeys:[value]){
+          if(!buckets.has(group))buckets.set(group,[]);
+          buckets.get(group).push(r);
+        }
       }
       const compareGroups=(a,b)=>{
         if(k==='sprint'){
@@ -395,7 +445,7 @@ function createFcrmTab() {
       };
       for(const v of [...buckets.keys()].sort(compareGroups)){
         const p=path+'/'+encodeURIComponent(v),list=buckets.get(v);
-        if(k==='epic'&&v!=='Без эпика'){
+        if((k==='epic'&&v!=='Без эпика')||(k==='theme'&&v!=='Без тематики')){
           const epic=all.get(v)||epics.get(v);
           const children=list.filter(r=>r.key!==v);
           if(line(epic||{key:v},epic?.task||'Данные эпика недоступны',children.length,d,p,false,false,null,c.pointSource==='dev'?list:children))collect(children,d+1,p);

@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.294.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.295.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -13,11 +13,12 @@ with sync_playwright() as pw:
  items=[]
  for i in range(1,21):
   f=dict(summary=['Обновить форму обращения','Статусы переводов','Правила отправки','Проверить срок ответа'][i%4],components=[dict(name=projects[i%4])],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),assignee=dict(displayName='Анна Соколова'),issuetype=dict(name='Задача'),customfield_10004=[dict(name='Спринт '+str(45+i%3),state='active')])
+  if i==20:f['status']=dict(name='Готово',statusCategory=dict(key='done'))
   f['customfield_42']={2:3,3:0,4:2.5,1:8}.get(i)
   if i==5:f['customfield_10004']=['Sprint[id=46,state=FUTURE,name=Спринт 46]']
   if i==6:f['customfield_10004']=[dict(name='Спринт 44',state='CLOSED')]
   if i==7:f['customfield_10004']=[]
-  if i==1:f['issuetype']['name']='Эпик'
+  if i==1:f['labels']=['fcrm_umb_epic'];f['issuetype']['name']='Эпик'
   if i>1:f['customfield_10006']='FCRM-1' if i<=12 else 'FCRM-13'
   if i==13:f['issuetype']['name']='Эпик';del f['customfield_10006']
   if i==19:f.pop('customfield_10006')
@@ -46,15 +47,22 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.294'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.295'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
  page.click('[data-dashboard-view=fcrm]')
  assert page.evaluate('lastMessage.type')=='fcrm:open-dashboard'
  assert not page.locator('.fc-work').count()
+ page.add_init_script('''const origFetch=window.fetch;window.fetch=async(...args)=>{
+ if(String(args[0]).endsWith('/field')&&!window.ready)await new Promise(resolve=>window.releaseLoad=resolve);
+ return origFetch(...args)
+ }''')
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
+ page.wait_for_function('!!window.releaseLoad')
+ assert h.locator('.fc-bar button[aria-busy=true]:disabled').count()==5
+ page.evaluate('window.ready=true;window.releaseLoad()')
  h.locator('[data-toggle]').first.wait_for()
  def click(sel): h.locator(sel).first.click()
  def choose(sel,val):
@@ -72,6 +80,22 @@ with sync_playwright() as pw:
  for state in ['active','future','closed','backlog']:
   assert h.locator('[data-sprint-state='+state+']').count()
  assert page.locator('select:visible').count()==0
+ choose('[data-preset]','1')
+ assert 'Без тематики' in h.locator('tbody').inner_text()
+ panel()
+ click('[data-tab=fields]')
+ click('[data-list=fields][value=theme]')
+ close('[data-apply]')
+ assert 'Тематика' in h.locator('thead').inner_text()
+ click('[data-depth="1"]')
+ assert 'FCRM-1 · Статусы переводов' in h.locator('tbody tr:has(a[href$="/FCRM-2"])').inner_text()
+ choose('[data-preset]','0')
+ click('[data-filter=status] + span button')
+ assert h.locator('[role=option] em.done').inner_text()=='Готово'
+ assert h.locator('[role=option] em.doing').inner_text()=='Анализ'
+ click('[data-value=__open__]')
+ assert h.locator('[data-count]').inner_text()=='19'
+ click('[data-clear]')
  click('[data-filter=component] + span button')
  h.locator('.obi-find:visible').fill('дисп')
  assert h.locator('[role=option]:visible').count()==1
@@ -80,6 +104,7 @@ with sync_playwright() as pw:
  before=len(jira)
  for preset in ['1','2','3','0']:
   choose('[data-preset]',preset)
+  if preset=='1':assert 'Тематика' in h.locator('.fc-levels').inner_text()
   assert h.locator('[data-count]').inner_text()=='5'
  assert len(jira)==before
  click('[data-clear]')
@@ -89,6 +114,7 @@ with sync_playwright() as pw:
  panel()
  drag('sprint','component')
  click('[data-tab=fields]');page.wait_for_timeout(200)
+ assert h.locator('[data-field-row=theme]').count()==1
  drag('status','priority')
  click('input[value=scroll]')
  close('[data-close]')

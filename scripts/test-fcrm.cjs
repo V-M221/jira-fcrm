@@ -4,7 +4,7 @@ let stored,fail=false;
 const localStorage={getItem:()=>stored,setItem:(k,v)=>stored=v};
 const CONFIG={rapidViewId:9349,customerFieldId:'customer',sprintFieldId:'sprint',epicFieldId:'epic'};
 const strategicDashboard={parseSprint:x=>x},getPrioritySortWeight=()=>0,jiraPriorityService={icon:()=>''};
-const data=[1,2,3,4,5].map(i=>({key:'FCRM-'+i,fields:{summary:i===3?'<unsafe>':'item '+i,epic:i===1?null:'FCRM-'+[0,0,1,2,5,4][i],components:[{name:'CRM'}]}}));
+const data=[1,2,3,4,5].map(i=>({key:'FCRM-'+i,fields:{labels:i===1?['FCRM_UMB_EPIC']:[],summary:i===3?'<unsafe>':'item '+i,epic:i===1?null:'FCRM-'+[0,0,1,2,5,4][i],components:[{name:'CRM'}]}}));
 let calls=[];
 async function fetch(url){
   calls.push(url);
@@ -13,7 +13,7 @@ async function fetch(url){
   return {ok:!fail,status:403,json:async()=>url.endsWith('field')?[{id:'customfield_42',name:'Story Points'}]:url.includes('backlog')?{issues:data.slice(0,1),total:1}:{issues:data.slice(start,start+2),total:data.length}};
 }
 const dom={},el=k=>dom[k]??={dataset:{},style:{},focus(){},setAttribute(){},close(){}};
-const host={querySelector:el};
+const host={querySelector:el,querySelectorAll:()=>[]};
 const tab=eval('('+js+')')();
 function click(dataset){return host.onclick({target:{closest:s=>s.startsWith('button')?{dataset}:null}})}
 (async()=>{
@@ -24,16 +24,18 @@ function click(dataset){return host.onclick({target:{closest:s=>s.startsWith('bu
  assert.equal(el('[data-count]').textContent,5);
  assert.equal(calls.length,5);
  assert.match(el('tbody').innerHTML,/Бэклог/);
- click({depth:'2'});
+ click({depth:'3'});
  assert.match(el('tbody').innerHTML,/&lt;unsafe&gt;/);
  host.onchange({target:{dataset:{preset:''},value:'1'}});assert.equal(calls.length,5);
  await new Promise(r=>setTimeout(r,80));
- click({depth:'2'});
+ assert.match(el('tbody').innerHTML,/Без тематики/);
+ assert.match(el('tbody').innerHTML,/item 1/);
+ click({depth:'3'});
  assert.match(el('tbody').innerHTML,/Цикл/);
  host.oninput({target:{type:'search',value:'unsafe'}});
  await new Promise(r=>setTimeout(r,180));
  assert.equal(el('[data-count]').textContent,1);
- assert.equal(el('tbody').innerHTML.match(/<tr/g).length,3);
+ assert.equal(el('tbody').innerHTML.match(/<tr/g).length,2);
  click({clear:''});
  fail=true;await click({load:''});
  assert.match(el('.fc-message').innerHTML,/Проверьте вход/);

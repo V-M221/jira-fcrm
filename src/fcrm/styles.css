@@ -287,3 +287,6 @@ html[data-ozon-fcrm-theme=dark] .obi-compact-select-chevron{filter:brightness(0)
 }
 #ozon-structure-root .fc-work td div>span.fc-task-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;padding:0;height:16px}
 #ozon-structure-root .fc-work .fc-task-icon :is(svg,.ozon-priority-icon){display:block;width:16px;height:16px}
+@keyframes fc-select-spin{to{transform:rotate(360deg)}}
+#ozon-structure-root .fc-work .obi-compact-select-trigger[aria-busy=true] .obi-compact-select-chevron{box-sizing:border-box;background:none;filter:none;border:2px solid #9ab6dc66;border-top-color:var(--blue);border-radius:50%;animation:fc-select-spin .8s linear infinite}
+@media(prefers-reduced-motion:reduce){#ozon-structure-root .fc-work .obi-compact-select-trigger[aria-busy=true] .obi-compact-select-chevron{animation:none}}
