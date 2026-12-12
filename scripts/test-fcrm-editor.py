@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.304.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.305.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -233,10 +233,29 @@ with sync_playwright() as pw:
  assert writes[-1][1]==dict(issues=['OB-5'])
  h.locator('[data-create]').click()
  create=h.locator('.fc-create')
+ def do(a):create.locator('[data-do='+a+']').click()
+ before=len(writes)
+ do('manual')
+ create.locator('[data-summary]').fill('Мой черновик')
+ assert not create.locator('[data-sources]').is_visible()
+ create.locator('.fc-foot [data-do=close]').click()
+ assert not create.locator('.fc-foot').is_visible()
+ do('resume')
+ assert create.locator('[data-summary]').input_value()=='Мой черновик'
+ create.locator('.fc-bar [data-do=close]').click()
+ create.locator('[data-do=discard]').wait_for()
+ page.keyboard.press('Escape')
+ assert create.locator('[data-summary]').input_value()=='Мой черновик'
+ page.keyboard.press('Escape')
+ do('discard');create.wait_for(state='detached')
+ assert len(writes)==before
+ h.locator('[data-create]').click()
+ do('auto')
  for attr,v in [('kind','2'),('part','1')]:
   create.locator('[data-'+attr+'] + span button').first.click()
   create.locator('[role=option][data-value="'+v+'"]').click()
- create.get_by_text('Черновик с DeepSeek').click()
+ assert not create.locator('[data-summary]').is_visible()
+ assert not create.locator('[data-do=create]').is_visible()
  create.locator('[data-sources]').fill('OB-5')
  for a in ('draft','use','create'):
   create.locator('[data-do='+a+']').click()

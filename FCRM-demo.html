@@ -518,6 +518,17 @@ html.fc-page[data-ozon-fcrm-theme=dark] #ozon-structure-root .fc-work dialog:not
 }
 
 #ozon-structure-root .fc-work .fc-attr .fc-person{display:flex;align-items:center;gap:8px;white-space:normal;overflow-wrap:anywhere;min-height:26px}
+#ozon-structure-root .fc-work .fc-create {
+ & [hidden]{display:none!important}
+ & .fc-fields>label{display:grid;grid-template-columns:minmax(0,1fr);margin:14px 0 6px}
+ & button.fc-mode{display:grid;width:100%;height:auto;gap:6px;white-space:normal;text-align:left;justify-content:stretch;border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+ & .fc-mode span{color:var(--muted);font-size:14px;line-height:20px}
+ & button.fc-mode:hover,& button.fc-mode:focus-visible{border-color:var(--blue)}
+ & .fc-discard{flex:none;padding:18px}
+ & .fc-discard button{display:block;width:100%;margin:8px 0;white-space:normal;height:auto;min-height:36px}
+ & .fc-discard [data-do=discard]{background:#c31935;color:white}
+ & .fc-auto textarea{margin:6px 0}
+}
 </style>
 <div id="ozon-structure-root"><header><b>FCRM</b>Бэклог<span>Демо · Тестовые данные</span></header><section class="fc-work"></section></div>
 <script>
@@ -1190,15 +1201,34 @@ async function createFcrmIssue({host,esc,options,notice,onCreated}){
   function guard(e){if(dirty||locked){e.preventDefault();e.returnValue=''}}
   window.addEventListener('beforeunload',guard);
   dlg.onclose=()=>{window.removeEventListener('beforeunload',guard);dlg.remove()};
+  let mode='',confirming=false,previousFocus;
+  const list=q('.fc-list'),foot=q('.fc-foot'),title=q('.fc-bar strong');
+  list.innerHTML='<h3>Как создать задачу?</h3>'+
+    '<button class="fc-mode" data-do="manual"><strong>Вручную</strong><span>Самостоятельно заполнить поля задачи.</span></button>'+
+    '<button class="fc-mode" data-do="auto"><strong>Автоматически с DeepSeek</strong><span>Подготовить черновик по задачам Jira или обсуждениям chatZone. Перед созданием вы сможете проверить и изменить текст.</span></button>';
+  foot.innerHTML='<button data-do="close">Отмена</button>';
+  q('[data-do=manual]').focus();
+  dlg.insertAdjacentHTML('beforeend','<div class="fc-discard" role="group" aria-labelledby="fc-delete-title" hidden><strong id="fc-delete-title">Удалить черновик?</strong><p>Введённые данные будут потеряны.</p><button data-do="resume">Продолжить редактирование</button><button data-do="discard">Удалить черновик</button></div>');
+  function confirmDiscard(value){
+    confirming=value;
+    if(value)previousFocus=document.activeElement;
+    list.inert=value;foot.hidden=value;q('.fc-bar button').hidden=value;
+    q('[role=alert]').hidden=value;q('.fc-discard').hidden=!value;
+    if(value)q('[data-do=resume]').focus();
+    else previousFocus?.focus();
+  }
   function close(){
     if(locked)return;
-    if(!dirty)dlg.close();
-    else{
-      message('Закрыть без сохранения?');
-      if(!q('[data-do=discard]'))q('.fc-foot').insertAdjacentHTML('afterbegin','<button data-do="discard">Отбросить черновик</button>');
-    }
+    if(confirming)return confirmDiscard(false);
+    if(!dirty)return dlg.close();
+    confirmDiscard(true);
   }
   dlg.oncancel=e=>{e.preventDefault();close()};
+  function edit(){
+    title.textContent=mode==='manual'?'Новая задача · Вручную':'Проверка черновика DeepSeek';
+    q('.fc-auto').hidden=true;q('.fc-fields').hidden=false;
+    q('[data-do=create]').hidden=false;list.scrollTop=0;
+  }
   async function get(url){
     const res=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'}});
     if(!res.ok)throw Error('Jira · HTTP '+res.status);return res.json();
@@ -1211,7 +1241,16 @@ async function createFcrmIssue({host,esc,options,notice,onCreated}){
     const b=e.target.closest('[data-do]');if(!b||locked)return;
     const op=b.dataset.do;
     if(op==='close')return close();
-    if(op==='discard'){dirty=false;return dlg.close()}
+    if(confirming){
+      if(op==='discard'){dirty=false;return dlg.close()}
+      if(op==='resume')confirmDiscard(false);
+      return;
+    }
+    if(!mode&&(op==='manual'||op==='auto')){
+      mode=op;title.textContent=mode==='manual'?'Новая задача · Вручную':'Новая задача · DeepSeek';
+      list.innerHTML='<div class="fc-skeleton"></div>';
+      return loadForm();
+    }
     if(created)return;
     locked=true;message('');q('.fc-list').inert=true;q('.fc-foot').inert=true;
     const caption=b.textContent;b.textContent='Подождите…';
@@ -1241,7 +1280,7 @@ async function createFcrmIssue({host,esc,options,notice,onCreated}){
         if(lastDraft?.status!=='draft')throw Error('Обновите черновик');
         q('[data-summary]').value=lastDraft.summary;area().value=lastDraft.description;
         q('[data-format]').selectedIndex=0;q('[data-format]').dispatchEvent(new Event('change',{bubbles:true}));
-        dirty=true;render();q('.fc-proposal').replaceChildren();q('[data-summary]').scrollIntoView();
+        edit();dirty=true;render();q('.fc-proposal').replaceChildren();q('[data-summary]').scrollIntoView();
       }else if(op==='create'){
         if(attempted)throw Error('Сначала проверьте, появилась ли задача в Jira.');
         if(!summary||!type.value||!component.value)throw Error('Заполните название, тип и компонент');
@@ -1270,18 +1309,21 @@ async function createFcrmIssue({host,esc,options,notice,onCreated}){
     }catch(error){message((attempted&&!created?'Результат не подтверждён. Проверьте Jira перед повтором. ':'')+error.message)}
     finally{locked=false;q('.fc-list').inert=false;q('.fc-foot').inert=false;b.textContent=caption}
   };
+  async function loadForm(){
   try{
     const [types,list]=await Promise.all([get(api+'issue/createmeta/FCRM/issuetypes?maxResults=1000').catch(()=>get(api+'project/FCRM/statuses')),get(api+'project/FCRM/components')]);
     if(!dlg.open)return;
     const items=(Array.isArray(types)?types:types.values||types.issueTypes||[]).filter(x=>!x.subtask);
     const select=(key,label,items)=>'<label>'+label+'<select '+key+'>'+options([['','Выберите'],...items.map(x=>[String(x.id),x.name])],'')+'</select></label>';
     q('.fc-list').innerHTML=select('data-kind','Тип задачи',items)+select('data-part','Компонент',list.filter(x=>!x.archived))+
-      '<label>Название<input data-summary maxlength="255"></label><label>Описание<select data-format><option>Jira Wiki</option><option>Markdown</option></select></label><textarea rows="7" data-body aria-label="Описание"></textarea><details><summary>Предпросмотр</summary><div class="fc-description"></div></details>'+
-      '<details><summary>Проверить с DeepSeek</summary><div class="fc-tools"><button data-do="duplicates">Дубли FCRM</button><button data-do="component">Подобрать компонент</button><button data-do="theme">Подобрать тематику</button></div><div class="fc-review" role="status"></div></details>'+
-      '<details><summary>Черновик с DeepSeek</summary><p>До 10 задач OB, OBFRONT, FTD или ссылок на треды chatZone. Данные выбранных источников будут переданы DeepSeek.</p><textarea data-sources placeholder="Ключи Jira или ссылки на треды"></textarea><textarea data-context placeholder="Контекст и ответы на уточнения"></textarea><button data-do="draft">Подготовить черновик</button><div class="fc-draft-history"></div><div class="fc-proposal"></div></details>';
+      '<div class="fc-fields" hidden><label>Название<input data-summary maxlength="255"></label><label>Описание<select data-format><option>Jira Wiki</option><option>Markdown</option></select></label><textarea rows="7" data-body aria-label="Описание"></textarea><details><summary>Предпросмотр</summary><div class="fc-description"></div></details>'+
+      '<details><summary>Проверить с DeepSeek</summary><div class="fc-tools"><button data-do="duplicates">Дубли FCRM</button><button data-do="component">Подобрать компонент</button><button data-do="theme">Подобрать тематику</button></div><div class="fc-review" role="status"></div></details></div>'+
+      '<div class="fc-auto"><p>До 10 задач OB, OBFRONT, FTD или ссылок на треды chatZone. Данные выбранных источников будут переданы DeepSeek.</p><textarea data-sources placeholder="Ключи Jira или ссылки на треды"></textarea><textarea data-context placeholder="Контекст и ответы на уточнения"></textarea><button data-do="draft">Подготовить черновик</button><div class="fc-draft-history"></div><div class="fc-proposal"></div></div>';
     fcrmFormatting(area(),q('[data-format]'));render();
-    q('.fc-foot').innerHTML='<a href="https://jit.o3.ru/secure/CreateIssue!default.jspa" target="_blank" rel="noopener">Открыть Jira ↗</a><button data-do="close">Отмена</button><button class="fc-primary" data-do="create">Создать</button>';
+    q('.fc-foot').innerHTML='<a href="https://jit.o3.ru/secure/CreateIssue!default.jspa" target="_blank" rel="noopener">Открыть Jira ↗</a><button data-do="close">Отмена</button><button class="fc-primary" data-do="create" hidden>Создать</button>';
+    if(mode==='manual')edit();
   }catch(e){message(e.message);q('.fc-list').replaceChildren()}
+}
 }
 // The same field forms serve the table and the issue drawer.
 function openFcrmEditor({avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){

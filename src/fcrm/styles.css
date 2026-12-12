@@ -516,3 +516,14 @@ html.fc-page[data-ozon-fcrm-theme=dark] #ozon-structure-root .fc-work dialog:not
 }
 
 #ozon-structure-root .fc-work .fc-attr .fc-person{display:flex;align-items:center;gap:8px;white-space:normal;overflow-wrap:anywhere;min-height:26px}
+#ozon-structure-root .fc-work .fc-create {
+ & [hidden]{display:none!important}
+ & .fc-fields>label{display:grid;grid-template-columns:minmax(0,1fr);margin:14px 0 6px}
+ & button.fc-mode{display:grid;width:100%;height:auto;gap:6px;white-space:normal;text-align:left;justify-content:stretch;border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+ & .fc-mode span{color:var(--muted);font-size:14px;line-height:20px}
+ & button.fc-mode:hover,& button.fc-mode:focus-visible{border-color:var(--blue)}
+ & .fc-discard{flex:none;padding:18px}
+ & .fc-discard button{display:block;width:100%;margin:8px 0;white-space:normal;height:auto;min-height:36px}
+ & .fc-discard [data-do=discard]{background:#c31935;color:white}
+ & .fc-auto textarea{margin:6px 0}
+}
