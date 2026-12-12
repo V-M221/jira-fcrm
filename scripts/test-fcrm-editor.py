@@ -4,12 +4,12 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.307.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.308.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
 items[0]['fields'].update(customfield_61='Клиенты',customfield_62='ghx-label-4')
-items[2]['fields'].update(customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
+items[2]['fields'].update(customfield_20100='OBPROJECT-13060',customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
 dev=make(5,'Разработка');dev['key']='OB-5'
 dev['fields'].update(project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
 ob=make(60,'Платформа',epic=True);ob['key']='OBPROJECT-13060'
@@ -17,7 +17,7 @@ ob['fields'].update(customfield_61='Метка OB',customfield_62='ghx-label-4')
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
 f=items[1]['fields']
 web=[]
-f.update(assignee=dict(displayName='Анна Р',avatarUrls={'24x24':'/photo'}),customfield_14201=[dict(displayName='Иван И')],reporter=dict(displayName='Ольга С',avatarUrls={'48x48':'/missing'}),customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
+f.update(assignee=dict(name='anna',displayName='Анна Р',avatarUrls={'24x24':'/photo'}),customfield_14201=[dict(displayName='Иван И')],reporter=dict(displayName='Ольга С',avatarUrls={'48x48':'/missing'}),customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
 items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
 db['FTD-31']=dict(key='FTD-31',fields=dict(project=dict(key='FTD'),summary='Макет',issuelinks=[],issuetype=dict(name='Task')))
@@ -95,6 +95,7 @@ with sync_playwright() as pw:
  if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
  cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
  }}""")
+ page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}})")
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
  d=h.locator('.fc-editor')
@@ -153,6 +154,23 @@ with sync_playwright() as pw:
  d.locator('.fc-person img[src$="/missing"]').wait_for(state='detached')
  assert d.locator('.fc-person .fc-avatar').all_text_contents()==['АР','ИИ','ОС']
  assert d.locator('h4').first.inner_text()=='OB · 1'
+ assert 'Платформа' in d.locator('[data-ob-card]').inner_text()
+ op('expand');assert d.evaluate('e=>e.offsetWidth')==1450
+ op('expand')
+ d.locator('[data-login=anna]').click();assert page.evaluate('copied')=='anna'
+ d.locator('[data-quick=key]').click();assert page.evaluate('copied')=='FCRM-2'
+ d.locator('[data-quick=link]').click();assert 'Пример' in page.evaluate('copied')
+ op('project');assert not d.locator('.fc-rel').first.is_visible()
+ op('project')
+ d.locator('.fc-link-row[data-id=OB-5]').click()
+ child=h.locator('dialog[open]').last
+ child.locator('[aria-label="Назад к FCRM-2"]').click()
+ d.locator('.fc-rel [data-field=sprint]').click()
+ child.locator('[data-choice]').wait_for(state='attached')
+ child.locator('[data-op=close]').click()
+ op('transition');d.locator('.fc-title').wait_for()
+ page.wait_for_function("document.querySelector('.fc-editor .fc-list:not([inert])')")
+ assert writes[-1][1]==dict(transition=dict(id='12'))
  field('type');select('2');save(True)
  assert f['issuetype']['id']=='2'
  def action(a):d.locator('[data-action='+a+']').first.click()
@@ -282,15 +300,19 @@ with sync_playwright() as pw:
  def submit_sources():
   for key in ('issueType','component'):
    slot=w.locator('[data-thread-picker='+key+']')
-   slot.locator('.ozon-ext-search-select-trigger').click()
-   slot.locator('.ozon-ext-combo-list button').first.click()
+   slot.locator('.obi-compact-select-trigger').click()
+   slot.locator('[role=option]:not(:disabled)').first.click()
   w.locator('[data-thread-source] button[type=submit]').click()
  submit_sources()
  w.locator('[data-thread-related]').get_by_text('Макет',exact=False).first.wait_for()
  w.locator('[data-thread-early-duplicates]').get_by_text('FCRM-2').first.wait_for()
  assert 'OB-5' in w.locator('[data-thread-related]').inner_text()
+ w.locator('[data-thread-early-duplicates]').get_by_text('FCRM-2',exact=True).first.click()
+ h.locator('.fc-details .fc-title').wait_for()
+ h.locator('.fc-details [data-op=close]').first.click()
+ assert w.locator('[name=draftSummary]').input_value()=='Новая задача'
  w.locator('[data-thread-close]').click()
- w.locator('dialog button').first.click()
+ w.locator('.fc-wizard-confirm button').first.click()
  assert w.locator('[name=draftSummary]').input_value()=='Новая задача'
  w.locator('.ozon-thread-link-check').first.check()
  w.locator('[data-thread-inspect]').click()
@@ -311,7 +333,7 @@ with sync_playwright() as pw:
  w.locator('[data-thread-preflight]').get_by_text('FCRM-99',exact=False).first.wait_for()
  assert page.evaluate("calls.filter(x=>x==='thread').length")==2
  w.locator('[data-thread-close]').click()
- w.locator('dialog button').last.click()
+ w.locator('.fc-wizard-confirm button').last.click()
  w.wait_for(state='detached')
  h.locator('[data-create]').click();h.locator('[data-do=auto]').click()
  w.locator('[name=urls]').fill('https://chatzone.o3t.ru/ozon/pl/abcdefghijklmnopqrstuvwxyz')

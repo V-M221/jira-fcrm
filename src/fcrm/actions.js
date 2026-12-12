@@ -111,7 +111,7 @@ function fcrmAIResults(data,esc){
     return '<article>'+(url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':esc(label))+'<p>'+esc(x.reason||x.matchReason||'')+'</p></article>';
   }).join('')+(!items.length&&!note?'Совпадений нет':'');
 }
-function mountIssueActions({box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
+function mountIssueActions({lookup,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
   const k=issue.key,api='/rest/api/2/',path=api+'issue/'+k;
   const $=s=>box.querySelector(s),button=(op,label,attrs='')=>'<button data-action="'+op+'" '+attrs+'>'+esc(label)+'</button>';
   const safeId=x=>/^\d+$/.test(String(x||''));
@@ -128,9 +128,15 @@ function mountIssueActions({box,issue,r,esc,options,section,btn,statusTone,reque
   function groupRows(list){
     const projects=new Map();
     for(const l of list){const p=l.key.split('-')[0];if(!projects.has(p))projects.set(p,[]);projects.get(p).push(l)}
-    return [...projects].map(([p,items])=>'<h4>'+esc(p)+' · '+items.length+'</h4>'+items.map(l=>
-      '<div class="fc-rel">'+btn('linked',l.key+' · '+l.task+' · '+l.status,'class="fc-link-row" data-state="'+statusTone(l)+'" data-id="'+l.key+'"')+
-      '<small>'+esc(l.relation)+'</small>'+(safeId(l.id)?button('change','Изменить','data-ref="'+l.id+'"')+button('delete','Удалить','data-ref="'+l.id+'"'):'')+'</div>').join('')).join('')||'<p>Нет связей</p>';
+    return [...projects].map(([p,items])=>'<h4>'+btn('project',p+' · '+items.length,'aria-expanded="true"')+'</h4><div>'+items.map(l=>{
+      const t=lookup(l.key),status=t?.status||l.status;
+      const edit=(field,label,value)=>btn('linked',value||label,'class="fc-linked-edit" data-id="'+l.key+'" data-field="'+field+'" title="'+label+' · '+l.key+'"');
+      const dev=/^(в проекте|in project)$/i.test(l.relation);
+      const fields=dev?'<div class="fc-related-fields">'+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+edit('component','Компонент',t?.component)+edit('sprint','Спринт',t?.sprint)+'</div>':'';
+      return '<div class="fc-rel">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
+        (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+fields+
+        '<small>'+esc(l.relation)+'</small>'+(safeId(l.id)?button('change','Изменить','data-ref="'+l.id+'"')+button('delete','Удалить','data-ref="'+l.id+'"'):'')+'</div>';
+    }).join('')+'</div>').join('')||'<p>Нет связей</p>';
   }
   box.innerHTML='<div class="fc-tools">'+button('new','+ Связь')+button('web','+ Веб-ссылка')+button('generate','Генерировать связи')+'</div>'+
     '<div class="fc-operation"></div><div class="fc-feedback" role="status"></div>'+
@@ -310,7 +316,7 @@ function mountIssueActions({box,issue,r,esc,options,section,btn,statusTone,reque
     action(b.dataset.action,b.dataset.ref,b).catch(e=>{feedback.textContent=e.message;if(!submit)show(button('refresh','Обновить карточку'))});
   });
 }
-async function createFcrmIssue({host,esc,options,notice,onCreated}){
+async function createFcrmIssue({host,esc,options,notice,details,onCreated}){
   const dlg=document.createElement('dialog'),api='/rest/api/2/',q=s=>dlg.querySelector(s);
   dlg.className='fc-panel fc-editor fc-create';dlg.setAttribute('aria-label','Создать задачу FCRM');
   dlg.innerHTML='<div class="fc-bar"><strong>Новая задача FCRM</strong><button data-do="close" aria-label="Закрыть">×</button></div><div class="fc-list"><div class="fc-skeleton"></div></div><div role="alert"></div><div class="fc-foot"></div>';
@@ -363,7 +369,7 @@ async function createFcrmIssue({host,esc,options,notice,onCreated}){
     if(!mode&&op==='auto'){
       if(typeof openFcrmWizard!=='function')return message('Автоматическое создание доступно в расширении FCRM.');
       dlg.close();
-      return openFcrmWizard({host,esc,notice,onCreated}).catch(e=>notice(e.message));
+      return openFcrmWizard({host,esc,notice,details,onCreated}).catch(e=>notice(e.message));
     }
     if(!mode&&op==='manual'){
       mode=op;title.textContent='Новая задача · Вручную';

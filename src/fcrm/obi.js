@@ -82,7 +82,7 @@ function installFcrmObi(){
       if (trigger.disabled) return;
       wrap.classList.add('open'); list.hidden = false; trigger.setAttribute('aria-expanded', 'true'); sync();
       active={list,close,position};
-      const searchable=select.options.length>7||select.hasAttribute('data-filter');
+      const searchable=select.hasAttribute('data-searchable')||select.options.length>7||select.hasAttribute('data-filter');
       let input;
       if(searchable){
         input=document.createElement('input');
@@ -148,7 +148,9 @@ function installFcrmObi(){
     new MutationObserver(sync).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'selected', 'label'] });
     sync();
     if (document.activeElement === select && !trigger.disabled) trigger.focus();
+    return trigger;
   }
+  installFcrmObi.enhance=enhanceSelect;
   function scan(node) {
     if (node.nodeType !== 1) return;
     if (node.matches(selectSelector)) enhanceSelect(node);

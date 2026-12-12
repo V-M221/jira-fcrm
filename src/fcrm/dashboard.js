@@ -148,7 +148,7 @@ function createFcrmTab() {
   }
   function details(k,field='',anchor){
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(k))return;
-    return openFcrmEditor({epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
+    return openFcrmEditor({related,quickAction,epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
       sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
   }
   function getJiraIssueTypeIconSvg(issueTypeName) {
@@ -217,7 +217,7 @@ function createFcrmTab() {
     return {key,epicName:val(f[planning.epicName]),epicColor:f[planning.epicColor],parentLabel:f.epic?.name,parentColor:f.epic?.color,directParents,themeRefs,componentNames:(f.components||[]).map(x=>x.name),thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
       sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
       priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),avatar:f.assignee?.avatarUrls?.['24x24']||f.assignee?.avatarUrls?.['48x48'],author:val(f.reporter),
-      customer:val(f[planning.customer]),lead:val(f[planning.lead]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)};
+      customer:val(f[planning.customer]),lead:val(f[planning.lead]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)||f.customfield_20100?.url||f.customfield_20100?.[0]?.url||''};
   }
   async function load(){
     controller?.abort();
@@ -380,7 +380,7 @@ function createFcrmTab() {
     const {quick,issue:k}=el.dataset;
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(k))return;
     if(quick!=='refresh'){
-      const title=el.closest('td').querySelector('div>span[title]:last-of-type')?.title||'';
+      const title=el.dataset.summary||el.closest('td')?.querySelector('div>span[title]:last-of-type')?.title||'';
       const url='https://jit.o3.ru/browse/'+k;
       const text=quick==='key'?k:'['+k+']('+url+') '+title;
       try{
@@ -389,8 +389,10 @@ function createFcrmTab() {
           try{await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([text],{type:'text/plain'}),'text/html':new Blob([rich],{type:'text/html'})})])}
           catch{await navigator.clipboard.writeText(text)}
         }else await navigator.clipboard.writeText(text);
-        notice(quick==='key'?'Ключ скопирован':'Ссылка и название скопированы');
-      }catch{notice('Не удалось скопировать. Проверьте доступ к буферу обмена.')}
+        const message=quick==='key'?'Ключ скопирован':'Ссылка и название скопированы';
+        if(el.closest('dialog'))return message;
+        notice(message);
+      }catch{if(el.closest('dialog'))return 'Нет доступа к буферу обмена';notice('Не удалось скопировать. Проверьте доступ к буферу обмена.')}
       return;
     }
     if(pending.has(k))return;
@@ -810,7 +812,7 @@ function bindSettingsDrag(host, getOrder, render) {
     const a=el.dataset,c=cfg();
 
     if(a.cell)return details(a.issue,a.cell,el);
-    if('create'in a)return createFcrmIssue({host,esc,options,notice,onCreated:async key=>{
+    if('create'in a)return createFcrmIssue({host,esc,options,notice,details,onCreated:async key=>{
       const response=await fetch('/rest/api/2/issue/'+key+'?fields='+issueFields,{cache:'no-store'});
       if(!response.ok)throw Error('Не удалось обновить таблицу');
       const issue=await response.json();
