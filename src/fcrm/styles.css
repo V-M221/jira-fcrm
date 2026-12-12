@@ -1,0 +1,54 @@
+#ozon-structure-root .fc-work{
+ --bg:var(--ozon-fcrm-surface,#fff);--soft:var(--ozon-fcrm-raised,#f4f6fa);--line:var(--ozon-fcrm-border,#e1e6ee);--blue:var(--ozon-fcrm-link,#065de0);--muted:var(--ozon-fcrm-muted,#53647c);
+ flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;background:var(--bg);padding:16px 20px;font:400 14px/1.35 var(--ozon-font-sans,Arial);overflow:auto;
+ & *{box-sizing:border-box}
+ & .fc-bar,& .fc-seg,& .fc-levels,& .fc-message,& .fc-message span,& td div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ & .fc-bar strong,& label{margin-right:auto;font-weight:500}
+ & .fc-seg{background:var(--soft);border-radius:10px;padding:3px;gap:2px;margin-right:auto}
+ & button,& select,& input[type=search]{border:0;background:var(--soft);color:inherit;border-radius:8px;font:inherit;padding:0 12px;min-height:32px;cursor:pointer;max-width:100%}
+ & select{max-width:min(100%,290px)}
+ & input[type=search]{flex:1;min-width:190px;cursor:text}
+ & button:hover:not(:disabled),& tbody tr:hover{background:var(--ozon-fcrm-hover,#edf4ff)}
+ & button:disabled{opacity:.45;cursor:default}
+ & :focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+ & button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 4px #172b4d21;color:var(--blue)}
+ & .fc-head{padding-top:6px;border-top:1px solid var(--line);color:var(--muted);gap:6px}
+ & .fc-head strong{font-size:16px;color:var(--ozon-fcrm-text,#172033);margin-right:12px}
+ & [data-count]{color:var(--muted);font-size:14px}
+ & .fc-head button,& td button{background:transparent;color:var(--blue);padding:0 6px}
+ & .fc-levels{margin-right:auto;gap:3px}
+ & .fc-levels button[aria-pressed=true]{background:var(--ozon-fcrm-accent-surface,#e9f2ff);box-shadow:none}
+ & .fc-message{justify-content:center;gap:20px;color:var(--muted)}
+ & .fc-message:empty{display:none}
+ & .fc-message b{border-radius:50%;background:var(--soft);width:24px;text-align:center;line-height:24px;font-weight:500}
+ & .fc-active{color:var(--blue)}
+ & .fc-active b,& button.fc-primary{background:#005bff;color:white}
+ & .fc-scroll{overflow:auto;min-height:140px;flex:1;border:1px solid var(--line);border-radius:12px}
+ & table{min-width:680px;width:100%;table-layout:fixed;border-spacing:0;border-collapse:separate;color:inherit;font:inherit}
+ & td,& th{height:40px;padding:0 12px;border:0;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;vertical-align:middle}
+ & th{position:sticky;top:0;background:var(--soft);font-weight:500;color:var(--muted);z-index:1}
+ & th span{position:absolute;right:0;top:0;height:100%;width:7px;cursor:col-resize;touch-action:none;border-right:1px solid var(--line)}
+ & td div{flex-wrap:nowrap;gap:6px}
+ & td div>span{overflow:hidden;text-overflow:ellipsis}
+ & td a{color:var(--blue);text-decoration:none}
+ & td a:hover{text-decoration:underline}
+ & td small{margin-left:auto;padding:2px 8px;border-radius:10px;background:var(--soft);font-size:12px;color:var(--muted)}
+ & td i,& td button[data-toggle]{flex:0 0 24px;font-size:20px;color:inherit}
+ & td button[data-priority]{display:inline-flex;align-items:center;color:inherit;gap:6px}
+ & tr[data-path]{cursor:pointer}
+ & .fc-group{font-weight:500}
+ & .fc-context{color:var(--muted)}
+ & em{font-size:12px;line-height:22px;font-style:normal;padding:3px 8px;border-radius:6px;background:var(--soft)}
+ & em.doing{color:var(--blue);background:var(--ozon-fcrm-accent-surface,#ebf3ff)}
+ & em.done{color:var(--ozon-fcrm-success-text,#087449);background:var(--ozon-fcrm-success-surface,#e5f8ee)}
+ & dialog{background:var(--bg);color:inherit;border:0;border-radius:18px;padding:22px;width:min(460px,94vw);box-shadow:0 12px 50px #00153230}
+ & dialog[open]{display:flex;flex-direction:column;gap:16px}
+ & dialog::backdrop{background:#09193255}
+ & dialog strong{font-size:18px}
+ & .fc-list{max-height:48vh;overflow:auto}
+ & .fc-list .fc-bar{min-height:40px;border-bottom:1px solid var(--line)}
+ & .fc-list input{accent-color:#005bff}
+ & .fc-skeleton{border-radius:6px;height:14px;background:var(--line)}
+}
+@media(prefers-reduced-motion:no-preference){#ozon-structure-root .fc-skeleton{animation:fc-pulse 1.1s ease-in-out infinite alternate}}
+@keyframes fc-pulse{to{opacity:.4}}
