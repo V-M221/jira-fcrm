@@ -36,3 +36,6 @@ with zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.291.zip','w',zipfile.ZIP_DEF
 archive=f'releases/FCRM-Chrome-{version}.zip'
 digest=hashlib.sha256((root/archive).read_bytes()).hexdigest()
 (root/'extension-version.json').write_text(json.dumps(dict(version=version,archive=archive,sha256=digest),indent=2)+'\n')
+
+# Existing update.ps1 installations may use the compatibility URL.
+(root/'FCRM-Chrome-3.3.zip').write_bytes((root/archive).read_bytes())
