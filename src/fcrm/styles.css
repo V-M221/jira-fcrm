@@ -252,11 +252,6 @@ html[data-ozon-fcrm-theme=dark] .obi-compact-select-chevron{filter:brightness(0)
  & .fc-sprint>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
  & .fc-sprint .ozon-sprint-state-icon{display:inline-flex;align-items:center;width:16px;height:16px;flex:none;color:var(--muted)}
  & .fc-sprint svg{width:16px;height:16px}
- & .fc-sprint small{font-size:11px;line-height:18px;padding:0 6px;border-radius:6px;flex:none;margin:0;color:var(--muted);background:var(--soft)}
- & [data-sprint-state=active],& small[data-phase=active]{color:var(--ozon-fcrm-success-text,#087449)}
- & small[data-phase=active]{background:var(--ozon-fcrm-success-surface,#e5f8ee)}
- & [data-sprint-state=future],& small[data-phase=future]{color:var(--blue)}
- & small[data-phase=future]{background:var(--ozon-fcrm-accent-surface,#edf4ff)}
  & .fc-details dd{min-width:0}
  & .fc-priority :is(.obi-compact-select-value,.obi-compact-select-option){display:flex;align-items:center;gap:8px}
  & .fc-priority .ozon-priority-icon{display:inline-flex;flex:none;width:16px;height:16px;align-items:center;justify-content:center}

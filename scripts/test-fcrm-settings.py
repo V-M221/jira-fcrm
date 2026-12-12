@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.295.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.296.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -47,7 +47,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.295'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.296'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -78,7 +78,9 @@ with sync_playwright() as pw:
   page.mouse.move(x['x']+8,x['y']+12);page.mouse.down();page.mouse.move(x['x']+8,y['y']+15,steps=10);page.mouse.up();page.wait_for_timeout(250)
   assert h.locator('[data-grip]').first.get_attribute('data-grip')==b
  for state in ['active','future','closed','backlog']:
-  assert h.locator('[data-sprint-state='+state+']').count()
+  icon=h.locator('[data-sprint-state='+state+']').first
+  assert icon.get_attribute('title')==icon.get_attribute('aria-label') and icon.get_attribute('title')
+ assert not h.locator('.fc-sprint small').count()
  assert page.locator('select:visible').count()==0
  choose('[data-preset]','1')
  assert 'Без тематики' in h.locator('tbody').inner_text()
@@ -183,6 +185,7 @@ with sync_playwright() as pw:
  task.locator('[data-details]').click()
  h.locator('.fc-description').wait_for()
  assert h.locator('.fc-details [data-sprint-state=active]').count()
+ assert not h.locator('.fc-details .fc-sprint small').count()
  assert 'Описание заявки' in h.locator('.fc-description').inner_text()
  assert 'OB-2' in h.locator('.fc-details').inner_text()
  page.keyboard.press('Escape')

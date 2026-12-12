@@ -141,16 +141,14 @@ function createFcrmTab() {
     const icons = {
       active: ['Активный спринт', '<path d="M9 6.5 16 12l-7 5.5z" fill="currentColor" stroke="none"/>'],
       future: ['Будущий спринт', '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3.2 2"/>'],
-      closed: ['Прошедший спринт', '<circle cx="12" cy="12" r="8"/><path d="m8.3 12 2.5 2.5 4.9-5"/>'],
+      closed: ['Завершённый спринт', '<circle cx="12" cy="12" r="8"/><path d="m8.3 12 2.5 2.5 4.9-5"/>'],
       backlog: ['Бэклог', '<path d="M5 6.5h14v11H5zM5 13h4l1.5 2h3l1.5-2h4"/>']
     };
     const entry = Object.hasOwn(icons,key)?icons[key]:null;
     return entry ? '<span class="ozon-sprint-state-icon" data-sprint-state="' + key + '" role="img" title="' + entry[0] + '" aria-label="' + entry[0] + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + entry[1] + '</svg></span>' : '';
   }
   function sprintCell(r){
-    const labels={active:'Активный',future:'Будущий',closed:'Прошедший'};
-    const label=Object.hasOwn(labels,r.sprintState)?labels[r.sprintState]:'';
-    return '<span class="fc-sprint">'+sprintStateIcon(r.sprintState)+'<span>'+esc(r.sprint||'—')+'</span>'+(label?'<small data-phase="'+r.sprintState+'">'+label+'</small>':'')+'</span>';
+    return '<span class="fc-sprint">'+sprintStateIcon(r.sprintState)+'<span>'+esc(r.sprint||'—')+'</span></span>';
   }
   function normalize({key,fields:f},sprint,epic){
     const val=x=>Array.isArray(x)?x.map(val).join(', '):typeof x==='object'&&x?x.displayName||x.key||x.value||x.name||'':String(x||'');
