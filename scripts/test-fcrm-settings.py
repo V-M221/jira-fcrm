@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.300.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.301.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -50,7 +50,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.300'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.301'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -101,6 +101,7 @@ with sync_playwright() as pw:
  assert h.locator('[role=option] em.review').count()==2
  assert h.locator('[role=option] em.cancelled').count()==1
  click('[data-value=__open__]')
+ assert h.locator('[data-filter=status] + span .o3-field-label').inner_text()=='Статус'
  assert h.locator('[data-count]').inner_text()=='16'
  click('[data-clear]')
  click('[data-filter=component] + span button')
@@ -108,6 +109,7 @@ with sync_playwright() as pw:
  assert h.locator('[role=option]:visible').count()==1
  click('[role=option]:visible')
  assert h.locator('[data-count]').inner_text()=='5'
+ assert h.locator('[data-filter=component] + span .o3-field-label').inner_text()=='Компонент'
  before=len(jira)
  for preset in ['1','2','3','0']:
   choose('[data-preset]',preset)
@@ -177,6 +179,19 @@ with sync_playwright() as pw:
  assert h.locator('tbody a[href$="/FCRM-1"]').count()==1
  row=h.locator('tbody tr:has(a[href$="/FCRM-1"])')
  assert 'Анализ' in row.inner_text() and 'Анна Соколова' in row.inner_text()
+ assert row.locator('.fc-sum').inner_text()=='Σ 6'
+ panel()
+ click('[data-tab=fields]')
+ sp=h.locator('[data-field-row=points]')
+ assert sp.locator('[data-source]').input_value()=='dev'
+ assert sp.locator('[data-sum]').is_checked()
+ h.locator('[data-find]').fill('SP')
+ assert sp.is_visible()
+ click('[data-sum]')
+ assert not h.locator('[data-source]').count()
+ click('[data-sum]')
+ choose('[data-source]','fcrm')
+ close('[data-apply]')
  assert row.locator('.fc-sum').inner_text()=='Σ 5,5'
  assert row.locator('.fc-points').inner_text().startswith('8')
  panel()

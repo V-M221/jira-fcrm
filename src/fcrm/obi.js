@@ -21,6 +21,12 @@ function installFcrmObi(){
     const value = document.createElement('span'); value.className = 'obi-compact-select-value';
     const arrow = document.createElement('span'); arrow.className = 'obi-compact-select-chevron'; arrow.setAttribute('aria-hidden', 'true');
     if(select.getAttribute('aria-busy')==='true')trigger.setAttribute('aria-busy','true');
+    const caption=document.createElement('span');
+    if(select.hasAttribute('data-filter')){
+      caption.className='o3-field-label';
+      caption.textContent=labelText;
+      trigger.append(caption);
+    }
     trigger.append(value, arrow);
     const list = document.createElement('span'); list.className = 'obi-compact-select-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', labelText); list.hidden = true;
     list.id='fc-options-'+(++sequence);
@@ -44,7 +50,11 @@ function installFcrmObi(){
     function sync() {
       const option = select.options[select.selectedIndex];
       value.textContent = option ? option.textContent : 'Выберите значение';
-      trigger.setAttribute('aria-label', labelText + ': ' + value.textContent);
+      const selected=!!option?.value;
+      caption.hidden=!selected;
+      const title=selected?labelText + ': ' + value.textContent:value.textContent;
+      trigger.setAttribute('aria-label',title);
+      if(caption.isConnected)trigger.title=title;
       statusBadge(value,option);
       if(priority&&option)decorate(value,option.textContent);
       trigger.disabled = select.disabled;

@@ -2,19 +2,25 @@ function createFcrmTab() {
   const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Дерево подчинённых задач'};
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
   const defaults=i=>({groups:[['sprint','component'],['theme','tree'],['epic'],[]][i],
-    fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'fcrm',sort:'priority',direction:'desc',mode:'fit',widths:{}});
+    fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'dev',sort:'priority',direction:'desc',mode:'fit',widths:{}});
   const key='fcrm.views.preview.1';
   let prefs={i:0,items:views.map((_,i)=>defaults(i))};
   try {const saved=JSON.parse(localStorage.getItem(key));if(saved?.items?.length===4&&views[saved.i])prefs=saved} catch {}
   // 3.5.293 kept filters and scope per view. Migrate from the last visible one.
   prefs.scope??=prefs.items[prefs.i].scope||'current';
   prefs.filters??=prefs.items[prefs.i].filters||{};
-  for(const item of prefs.items){
+  for(const [index,item] of prefs.items.entries()){
     delete item.scope;delete item.filters;
-    if(item.sumPoints===undefined){item.fields.push('points');item.sumPoints=true;item.pointSource='fcrm'}
+    // Old releases stored the default even when the user never opened the form.
+    // Keep saved sources for customized layouts and migrate stock layouts once.
+    const factory=defaults(index);
+    if(!prefs.spVersion&&Object.keys(factory).every(k=>k==='pointSource'||JSON.stringify(item[k])===JSON.stringify(factory[k]))&&
+       !item.showAvatar&&!item.showType&&!item.showPriority)item.pointSource='dev';
+    item.pointSource??='dev';
+    if(item.sumPoints===undefined){item.fields.push('points');item.sumPoints=true;item.pointSource='dev'}
   }
   if(prefs.items[1].groups.join(',')==='tree'&&!prefs.themeVersion)prefs.items[1].groups.unshift('theme');
-  prefs.themeVersion=1;
+  prefs.themeVersion=1;prefs.spVersion=1;
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}};
   const cfg=()=>prefs.items[prefs.i];
   const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -613,7 +619,7 @@ function bindSettingsDrag(host, getOrder, render) {
   const title=k=>({task:'Задача',key:'Ключ'})[k]||names[k];
   function filterFields(){
     for(const row of host.querySelectorAll('[data-field-row]'))
-      row.hidden=!(row.dataset.fieldRow==='task'?row.textContent:title(row.dataset.fieldRow)).toLowerCase().includes(fieldSearch.trim().toLowerCase());
+      row.hidden=!(row.dataset.fieldRow==='task'?row.textContent:row.dataset.fieldRow==='points'?'SP '+row.textContent:title(row.dataset.fieldRow)).toLowerCase().includes(fieldSearch.trim().toLowerCase());
   }
   function settings(tab=activeTab,dragRender=false){
     const dlg=$('dialog'),first=!dlg.open,change=tab!==activeTab;
@@ -630,6 +636,12 @@ function bindSettingsDrag(host, getOrder, render) {
         const controls=[['showType','Иконка типа задачи'],['showPriority','Иконка приоритета'],['showAvatar','Аватар исполнителя']];
         text='<fieldset class="fc-task-settings" aria-label="Задача">'+text+controls.map(([id,label])=>'<label><input type="checkbox" data-badge="'+id+'" '+(draft[id]?'checked':'')+'> '+label+'</label>').join('')+'</fieldset>';
       }
+      if(!groups&&k==='points'&&enabled){
+        const source='<label>Источник суммы<select data-source>'+options([['dev','Задачи разработки'],['fcrm','Задачи FCRM']],draft.pointSource)+'</select></label>';
+        text='<fieldset class="fc-sp-settings" aria-label="Стори-пойнты">'+text+
+          '<div class="fc-aggregation"><label><input type="checkbox" data-sum '+(draft.sumPoints?'checked':'')+'> Суммировать SP в группах</label>'+
+          (draft.sumPoints?source+'<p>Каждый ключ учитывается один раз. Без оценки — прочерк.</p>':'')+'</div></fieldset>';
+      }
       return '<div class="fc-row" '+(groups?'':'data-field-row="'+k+'"')+'>'+settingsGrip(k,enabled)+text+arrows+(groups?'<button data-remove="'+k+'" aria-label="Удалить '+title(k)+'">×</button>':'')+'</div>';
     }
     let body;
@@ -640,7 +652,6 @@ function bindSettingsDrag(host, getOrder, render) {
     }else if(tab==='fields'){
       body='<fieldset><legend>Ширина таблицы</legend>'+[['fit','Вместить в экран'],['scroll','Горизонтальная прокрутка']].map(([k,v])=>'<label><input type="radio" name="fc-mode" data-mode value="'+k+'" '+((draft.mode||'fit')===k?'checked':'')+'> '+v+'</label>').join('')+'</fieldset>'+
 
-        (order.includes('points')?'<div class="fc-aggregation"><label><input type="checkbox" data-sum '+(draft.sumPoints?'checked':'')+'> Суммировать SP в группах</label>'+(draft.sumPoints?'<label>Источник суммы<select data-source>'+options([['fcrm','Задачи FCRM'],['dev','Задачи разработки']],draft.pointSource)+'</select></label><p>Каждый ключ учитывается один раз. Без оценки — прочерк.</p>':'')+'</div>':'')+
         '<label>Поиск поля<input data-find type="search" value="'+esc(fieldSearch)+'" placeholder="Название поля"></label><p>Задача всегда в первом столбце. Отмеченные поля показаны в указанном порядке.</p>'+
         [...new Set(['task',...order,...Object.keys(names)])].filter(k=>k!=='tree').map(row).join('');
     }else{

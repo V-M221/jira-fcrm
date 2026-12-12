@@ -80,7 +80,7 @@
  & .fc-panel input:disabled{opacity:.55}
  & .fc-row:not([hidden]){display:flex;align-items:center;gap:4px;min-height:42px;border-bottom:1px solid var(--line)}
  & .fc-row>:nth-child(2){flex:1;min-width:0}
- & .fc-row button{width:30px;background:transparent;color:var(--blue);font-size:17px;padding:0}
+ & .fc-row>button{width:30px;background:transparent;color:var(--blue);font-size:17px;padding:0}
  & .settings-grip{flex:0 0 22px;text-align:center;font:18px/32px system-ui;color:var(--muted);user-select:none}
  & [data-grip]{cursor:grab;touch-action:none}
  & .settings-dragging{position:relative;z-index:2;background:var(--bg);box-shadow:0 3px 10px #001c4826;border-radius:6px}
@@ -450,6 +450,27 @@ html.fc-page[data-ozon-fcrm-theme=dark] #ozon-structure-root {
  & tr:is([data-state=review],[data-state=cancelled],[data-state=done]) td em{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 18%,transparent)}
 }
 html.fc-page[data-ozon-fcrm-theme=dark] #ozon-structure-root .fc-work dialog:not(.fc-inline)::backdrop{background:rgba(0,0,0,.4)}
+#ozon-structure-root .fc-work {
+ & .fc-row[data-field-row=points]{align-items:flex-start;padding:5px 0}
+ & [data-field-row=points]>.settings-grip{margin-top:7px}
+ & .fc-sp-settings .fc-aggregation{margin:2px 0 6px 16px;padding:8px 10px}
+ & .fc-sp-settings .fc-aggregation label+label{margin-top:6px;min-width:0;grid-template-columns:minmax(0,1fr)}
+ & .fc-sp-settings .fc-aggregation p{font-size:12px;line-height:16px;margin-top:8px}
+ & .fc-sp-settings .obi-compact-select{width:100%;min-width:0}
+}
+/* SED filters keep the field name beside the selected value. */
+#ozon-structure-root .fc-work {
+ & .obi-compact-select-trigger .o3-field-label:not([hidden]){
+   flex:0 1 auto;max-width:42%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+   font-size:13px;font-weight:400;color:var(--o3-text-sec)
+ }
+ & .obi-compact-select-trigger .obi-compact-select-value em{display:block;max-width:100%;width:fit-content;overflow:hidden;text-overflow:ellipsis;line-height:18px}
+ & >.fc-bar>[data-filter]+.obi-compact-select{width:clamp(194px,16vw,256px)}
+ & >.fc-bar>[data-filter=component]+.obi-compact-select{width:clamp(220px,19vw,300px)}
+}
+@media(max-width:900px){
+ #ozon-structure-root .fc-work>.fc-bar>[data-filter]+.obi-compact-select{flex:1 1 208px;max-width:100%}
+}
 </style>
 <div id="ozon-structure-root"><header><b>FCRM</b>Бэклог<span>Демо · Тестовые данные</span></header><section class="fc-work"></section></div>
 <script>
@@ -634,6 +655,12 @@ function installFcrmObi(){
     const value = document.createElement('span'); value.className = 'obi-compact-select-value';
     const arrow = document.createElement('span'); arrow.className = 'obi-compact-select-chevron'; arrow.setAttribute('aria-hidden', 'true');
     if(select.getAttribute('aria-busy')==='true')trigger.setAttribute('aria-busy','true');
+    const caption=document.createElement('span');
+    if(select.hasAttribute('data-filter')){
+      caption.className='o3-field-label';
+      caption.textContent=labelText;
+      trigger.append(caption);
+    }
     trigger.append(value, arrow);
     const list = document.createElement('span'); list.className = 'obi-compact-select-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', labelText); list.hidden = true;
     list.id='fc-options-'+(++sequence);
@@ -657,7 +684,11 @@ function installFcrmObi(){
     function sync() {
       const option = select.options[select.selectedIndex];
       value.textContent = option ? option.textContent : 'Выберите значение';
-      trigger.setAttribute('aria-label', labelText + ': ' + value.textContent);
+      const selected=!!option?.value;
+      caption.hidden=!selected;
+      const title=selected?labelText + ': ' + value.textContent:value.textContent;
+      trigger.setAttribute('aria-label',title);
+      if(caption.isConnected)trigger.title=title;
       statusBadge(value,option);
       if(priority&&option)decorate(value,option.textContent);
       trigger.disabled = select.disabled;
@@ -1169,19 +1200,25 @@ function createFcrmTab() {
   const names={sprint:'Спринт',component:'Компонент',status:'Статус',priority:'Приоритет',type:'Тип',epic:'Эпик',theme:'Тематика',owner:'Исполнитель',customer:'Заказчик',author:'Автор',labels:'Метки',created:'Создана',ob:'Эпик OBPROJECT',points:'Стори-пойнты',tree:'Дерево подчинённых задач'};
   const views=['Продуктовый','По тематикам','По эпикам','Все задачи'];
   const defaults=i=>({groups:[['sprint','component'],['theme','tree'],['epic'],[]][i],
-    fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'fcrm',sort:'priority',direction:'desc',mode:'fit',widths:{}});
+    fields:['status','priority',i===0?'epic':'sprint','owner','points'],sumPoints:true,pointSource:'dev',sort:'priority',direction:'desc',mode:'fit',widths:{}});
   const key='fcrm.views.preview.1';
   let prefs={i:0,items:views.map((_,i)=>defaults(i))};
   try {const saved=JSON.parse(localStorage.getItem(key));if(saved?.items?.length===4&&views[saved.i])prefs=saved} catch {}
   // 3.5.293 kept filters and scope per view. Migrate from the last visible one.
   prefs.scope??=prefs.items[prefs.i].scope||'current';
   prefs.filters??=prefs.items[prefs.i].filters||{};
-  for(const item of prefs.items){
+  for(const [index,item] of prefs.items.entries()){
     delete item.scope;delete item.filters;
-    if(item.sumPoints===undefined){item.fields.push('points');item.sumPoints=true;item.pointSource='fcrm'}
+    // Old releases stored the default even when the user never opened the form.
+    // Keep saved sources for customized layouts and migrate stock layouts once.
+    const factory=defaults(index);
+    if(!prefs.spVersion&&Object.keys(factory).every(k=>k==='pointSource'||JSON.stringify(item[k])===JSON.stringify(factory[k]))&&
+       !item.showAvatar&&!item.showType&&!item.showPriority)item.pointSource='dev';
+    item.pointSource??='dev';
+    if(item.sumPoints===undefined){item.fields.push('points');item.sumPoints=true;item.pointSource='dev'}
   }
   if(prefs.items[1].groups.join(',')==='tree'&&!prefs.themeVersion)prefs.items[1].groups.unshift('theme');
-  prefs.themeVersion=1;
+  prefs.themeVersion=1;prefs.spVersion=1;
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}};
   const cfg=()=>prefs.items[prefs.i];
   const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -1780,7 +1817,7 @@ function bindSettingsDrag(host, getOrder, render) {
   const title=k=>({task:'Задача',key:'Ключ'})[k]||names[k];
   function filterFields(){
     for(const row of host.querySelectorAll('[data-field-row]'))
-      row.hidden=!(row.dataset.fieldRow==='task'?row.textContent:title(row.dataset.fieldRow)).toLowerCase().includes(fieldSearch.trim().toLowerCase());
+      row.hidden=!(row.dataset.fieldRow==='task'?row.textContent:row.dataset.fieldRow==='points'?'SP '+row.textContent:title(row.dataset.fieldRow)).toLowerCase().includes(fieldSearch.trim().toLowerCase());
   }
   function settings(tab=activeTab,dragRender=false){
     const dlg=$('dialog'),first=!dlg.open,change=tab!==activeTab;
@@ -1797,6 +1834,12 @@ function bindSettingsDrag(host, getOrder, render) {
         const controls=[['showType','Иконка типа задачи'],['showPriority','Иконка приоритета'],['showAvatar','Аватар исполнителя']];
         text='<fieldset class="fc-task-settings" aria-label="Задача">'+text+controls.map(([id,label])=>'<label><input type="checkbox" data-badge="'+id+'" '+(draft[id]?'checked':'')+'> '+label+'</label>').join('')+'</fieldset>';
       }
+      if(!groups&&k==='points'&&enabled){
+        const source='<label>Источник суммы<select data-source>'+options([['dev','Задачи разработки'],['fcrm','Задачи FCRM']],draft.pointSource)+'</select></label>';
+        text='<fieldset class="fc-sp-settings" aria-label="Стори-пойнты">'+text+
+          '<div class="fc-aggregation"><label><input type="checkbox" data-sum '+(draft.sumPoints?'checked':'')+'> Суммировать SP в группах</label>'+
+          (draft.sumPoints?source+'<p>Каждый ключ учитывается один раз. Без оценки — прочерк.</p>':'')+'</div></fieldset>';
+      }
       return '<div class="fc-row" '+(groups?'':'data-field-row="'+k+'"')+'>'+settingsGrip(k,enabled)+text+arrows+(groups?'<button data-remove="'+k+'" aria-label="Удалить '+title(k)+'">×</button>':'')+'</div>';
     }
     let body;
@@ -1807,7 +1850,6 @@ function bindSettingsDrag(host, getOrder, render) {
     }else if(tab==='fields'){
       body='<fieldset><legend>Ширина таблицы</legend>'+[['fit','Вместить в экран'],['scroll','Горизонтальная прокрутка']].map(([k,v])=>'<label><input type="radio" name="fc-mode" data-mode value="'+k+'" '+((draft.mode||'fit')===k?'checked':'')+'> '+v+'</label>').join('')+'</fieldset>'+
 
-        (order.includes('points')?'<div class="fc-aggregation"><label><input type="checkbox" data-sum '+(draft.sumPoints?'checked':'')+'> Суммировать SP в группах</label>'+(draft.sumPoints?'<label>Источник суммы<select data-source>'+options([['fcrm','Задачи FCRM'],['dev','Задачи разработки']],draft.pointSource)+'</select></label><p>Каждый ключ учитывается один раз. Без оценки — прочерк.</p>':'')+'</div>':'')+
         '<label>Поиск поля<input data-find type="search" value="'+esc(fieldSearch)+'" placeholder="Название поля"></label><p>Задача всегда в первом столбце. Отмеченные поля показаны в указанном порядке.</p>'+
         [...new Set(['task',...order,...Object.keys(names)])].filter(k=>k!=='tree').map(row).join('');
     }else{
