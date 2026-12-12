@@ -179,9 +179,12 @@ function createFcrmTab() {
       const target=l.inwardIssue||l.outwardIssue;
       if(/задача проекта|project task/i.test(l.inwardIssue?l.type?.inward:l.type?.outward))parents.add(target?.key);
     }
+    const directParents=[...parents];
     const e=val(f[epic]||f.epic);
     if(e)parents.add(e);
-    return {key,thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
+    const themeRefs=(f.issuelinks||[]).filter(l=>/^(задача проекта|project task)$/i.test(l.inwardIssue?l.type?.inward:l.type?.outward))
+      .map(l=>({key:(l.inwardIssue||l.outwardIssue)?.key,id:String(l.id||'')}));
+    return {key,directParents,themeRefs,componentNames:(f.components||[]).map(x=>x.name),thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
       sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
       priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),avatar:f.assignee?.avatarUrls?.['24x24']||f.assignee?.avatarUrls?.['48x48'],author:val(f.reporter),
       customer:val(f[planning.customer]),lead:val(f[planning.lead]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)};
@@ -218,7 +221,7 @@ function createFcrmTab() {
       const customer=users.find(f=>/^(заказчик|customer)$/i.test(f.name))?.id||CONFIG.customerFieldId;
       const lead=users.find(f=>/^owner$/i.test(f.name))?.id||users.find(f=>/заказчик.*owner|owner.*заказчик/i.test(f.name))?.id||customer;
       if(lead!==customer)names.lead='Owner';else names.customer='Заказчик / Owner';
-      planning={sprint,epic,customer,lead,meta:users,points:[...new Set(candidates)]};
+      planning={fullProject:!current,sprint,epic,customer,lead,meta:users,points:[...new Set(candidates)]};
       const list=['summary','issuetype','status','priority','labels','components','issuelinks','assignee','reporter','created','customfield_20100',customer,lead,'sprint','closedSprints','epic',sprint,epic,...planning.points].join(',');
       issueFields=list;
       const map=new Map();
@@ -363,8 +366,11 @@ function createFcrmTab() {
           const found=level.filter(x=>x.thematic).sort((a,b)=>cmp(a.key,b.key));
           if(found.length){r.themeKeys=found.map(x=>x.key);r.theme=found.map(x=>x.key+' · '+x.task).join(', ');break}
           const next=[];
-          for(const node of level)for(const id of node.parents)if(graph.has(id)&&!visited.has(id)){
-            visited.add(id);next.push(graph.get(id));
+          for(const node of level){
+            const direct=node.directParents?.filter(id=>graph.get(id)?.thematic)||[];
+            for(const id of direct.length?direct:node.parents)if(graph.has(id)&&!visited.has(id)){
+              visited.add(id);next.push(graph.get(id));
+            }
           }
           level=next;
         }

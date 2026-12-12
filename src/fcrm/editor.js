@@ -4,7 +4,7 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
   const labels={...names,task:'Название',description:'Описание'};
   const api='/rest/api/2/',agile='/rest/agile/1.0/',issue=api+'issue/'+k;
   const ids={type:'issuetype',author:'reporter',created:'created',task:'summary',description:'description',owner:'assignee',customer:planning.customer,lead:planning.lead,component:'components',epic:planning.epic,labels:'labels',points:planning.points[0],priority:'priority',status:'status',sprint:planning.sprint,theme:'issuelinks'};
-  let checkLink,idForSave,data,r,dirty=false,saving=false,revision=0,searchTimer,write,afterDiscard;
+  let data,r,dirty=false,saving=false,revision=0,searchTimer,write,afterDiscard;
   const abort=new AbortController(),q=s=>dlg.querySelector(s),all=s=>[...dlg.querySelectorAll(s)];
   const btn=(action,text,attr='')=>'<button data-op="'+action+'" '+attr+'>'+esc(text)+'</button>';
   const main=()=>q('.fc-list'),fail=msg=>{q('[role=alert]').textContent=msg};
@@ -93,10 +93,13 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
   }
   function footer(){q('.fc-foot').innerHTML=btn('back','Отмена')+btn('save','Сохранить','class="fc-primary"')}
   async function load(id='',sync=false,part=''){
-    idForSave=id;checkLink=null;
     const token=++revision;clearTimeout(searchTimer);main().onclick=null;
     header(id?labels[id]:'Задача');main().innerHTML='<div class="fc-skeleton" aria-label="Загрузка"></div>';
     try{
+      if(id==='theme'&&!sync){
+        r=r||rows.find(t=>t.key===k)||epics.get(k);
+        if(r)return await themes(token);
+      }
       const keys=part==='sprint'?[planning.sprint,'sprint','closedSprints']:part==='theme'?['issuelinks','labels',planning.epic]:[ids[part]];
       const x=await read(k,part?keys.join(','):undefined);
       if(id==='points'&&planning.points.length>1){
@@ -122,7 +125,6 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
     try{
       await write();accepted=true;dirty=false;
       const x=await read();
-      if(idForSave==='theme'&&checkLink&&!checkLink(x.fields))throw Error('Обновите связи через несколько секунд.');
       setData(x);updateIssue(x);mark();
       if(inline){dlg.close();notice(k+' обновлена')}else view();
     }catch(e){
@@ -291,24 +293,22 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
     }
     footer();
   }
-  async function themes(token){
+  async function themes(token,message=''){
     const project=/^(задача проекта|project task)$/i,reverse=/^(в проекте|in project)$/i;
     const relations=f=>(f.issuelinks||[]).filter(l=>project.test(l.inwardIssue?l.type?.inward:l.type?.outward))
       .map(l=>({key:(l.inwardIssue||l.outwardIssue)?.key,id:String(l.id||'')}));
     const milestone=t=>/(?:^|[\s\[])веха\s*(?=[:—–\]-]|$)/i.test(t.task);
     const active=t=>t.thematic&&epicType(t.type)&&!milestone(t)&&t.category!=='done'&&!/cancel|отмен|отклон|rejected/i.test(t.status);
-    const list=await pages(api+'search',{jql:'project = FCRM AND labels = fcrm_umb_epic ORDER BY key ASC',fields:issueFields},'issues');
-    if(revision!==token)return;
-    const index=new Map(),components=new Set((data.fields.components||[]).map(x=>x.name));
-    for(const x of list){
-      const t=normalize(x,planning.sprint,planning.epic);
-      if(!t.thematic||!/^FCRM-\d+$/.test(t.key))continue;
-      t.match=!components.size||x.fields.components?.some(c=>components.has(c.name));
-      index.set(t.key,t);
+    const components=new Set(r.componentNames);
+    const graph=new Map([...epics,...rows.map(x=>[x.key,x]),[k,r]]);
+    const index=new Map();
+    for(const t of [...(planning.themeCatalog||[]),...graph.values()]){
+      if(t.thematic&&/^FCRM-\d+$/.test(t.key))index.set(t.key,t);
     }
-    const direct=relations(data.fields).filter(l=>index.has(l.key));
-    const graph=new Map([...epics,...rows.map(x=>[x.key,x]),...index,[k,r]]);
-    resolveThemes(graph,[r]);
+    for(const [id,t] of index)graph.set(id,t);
+    const direct=r.themeRefs.filter(l=>index.has(l.key));
+    const multiple=direct.length>1;
+    let replacing=multiple?null:direct[0],adding=!direct.length;
     const children=new Map(),roots=[];
     for(const t of index.values()){
       const p=[...t.parents].find(id=>index.has(id)&&id!==t.key);
@@ -325,72 +325,141 @@ function openFcrmEditor({host,k,field,anchor,planning,issueFields,names,esc,opti
       }
       return false;
     }
-    const current=direct.map(l=>'<div class="fc-association"><span>Задача проекта · '+esc(l.key+' · '+index.get(l.key).task)+'</span>'+btn('unlink','Удалить','data-id="'+esc(l.id)+'" '+(new Set(direct.map(x=>x.key)).size<2||!/^\d+$/.test(l.id)?'disabled title="Нельзя удалить последнюю тематику"':''))+'</div>');
-    for(const p of r.parents){
+    const current=direct.map(l=>'<div class="fc-association"><span>'+esc(l.key+' · '+index.get(l.key).task)+'</span>'+
+      (multiple&&/^\d+$/.test(l.id)?btn('replace','Заменить','data-id="'+l.id+'"')+btn('unlink','Удалить','data-id="'+l.id+'"'):'')+'</div>');
+    if(!direct.length)for(const p of r.parents){
       const parent=graph.get(p);
-      for(const id of parent?.themeKeys||[]){
-        if(id===p&&p!==r.epic)continue;
-        current.push('<p>'+esc((p===r.epic?'Epic Link':'Контекст')+' · '+(p===id?'':p+' → ')+id+' · '+(graph.get(id)?.task||''))+'</p>');
+      for(const id of parent?.thematic?[p]:parent?.themeKeys||[]){
+        current.push('<p>'+esc((p===r.epic?'От эпика':'Через задачу')+' · '+(p===id?'':p+' → ')+id+' · '+(graph.get(id)?.task||''))+'</p>');
       }
     }
     if(r.thematic)current.unshift('<p>Тематика · '+esc(k)+'</p>');
-    main().innerHTML=section('Текущие связи',current.join('')||'Нет тематик')+
+    main().innerHTML=section(multiple?'Текущие тематики':'Текущая тематика',current.join('')||'Нет тематик')+
+      (direct.length?btn('add','+ Добавить ещё','class="fc-theme-add"'):'')+
+      '<p class="fc-selection" role="status"></p>'+
       '<input type="search" placeholder="Ключ или название тематики" aria-label="Поиск тематики">'+
       (components.size?'<label><input type="checkbox" data-scope-theme checked> Только мои компоненты · '+esc([...components].join(', '))+'</label>':'')+
-      '<p class="fc-selection"></p><div class="fc-branches"></div>';
-    let chosen=null;
+      '<div class="fc-branches"></div><p class="fc-catalog"></p>';
+    const hint=q('.fc-selection');
+    function explain(){
+      hint.textContent=replacing?'Выберите замену для '+replacing.key+'. Изменение сохранится сразу.':
+        adding?(direct.length?'Выберите ещё одну тематику. Прежние связи сохранятся.':'Выберите тематику. Изменение сохранится сразу.'):'Укажите, какую тематику заменить, или добавьте ещё одну.';
+      all('[data-op=replace]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.id===replacing?.id)));
+      const add=q('[data-op=add]');
+      if(add)add.textContent=adding?'Отменить добавление':'+ Добавить ещё';
+    }
+    explain();
+    if(message)fail(message);
     function draw(){
       const text=q('input[type=search]').value.trim().toLowerCase(),seen=new Set();
       function branch(t){
         if(seen.has(t.key))return '';
         seen.add(t.key);
         const inner=(children.get(t.key)||[]).map(branch).join('');
-        const match=(!q('[data-scope-theme]')?.checked||t.match)&&(t.key+' '+t.task).toLowerCase().includes(text);
+        const match=(!q('[data-scope-theme]')?.checked||t.componentNames.some(c=>components.has(c)))&&(t.key+' '+t.task).toLowerCase().includes(text);
         if(!inner&&!match)return '';
         const allowed=match&&active(t)&&!direct.some(l=>l.key===t.key)&&!reaches(t,k);
-        const choice=btn('link',inner?'Выбрать эту тематику':t.key+' · '+t.task,'data-id="'+t.key+'" '+(allowed?'':'disabled')+' aria-pressed="'+(chosen?.key===t.key&&!chosen.remove)+'"');
+        const ready=adding||replacing;
+        const choice=btn('link',inner?'Выбрать эту тематику':t.key+' · '+t.task,'data-id="'+t.key+'" '+(allowed&&ready?'':'disabled'));
         return inner?'<details open><summary>'+esc(t.key+' · '+t.task)+'</summary>'+(allowed?choice:'')+'<div class="fc-nested">'+inner+'</div></details>':choice;
       }
       q('.fc-branches').innerHTML=[...roots,...index.values()].map(branch).join('')||'<p>Нет подходящих тематик</p>';
     }
     q('input[type=search]').oninput=draw;
     if(q('[data-scope-theme]'))q('[data-scope-theme]').onchange=draw;
+    q('.fc-foot').innerHTML=btn('back',inline?'Закрыть':'Назад');
+    draw();
     main().onclick=e=>{
-      const b=e.target.closest('[data-op=link],[data-op=unlink]');if(!b)return;
-      const remove=b.dataset.op==='unlink';
-      chosen=remove?{...direct.find(x=>x.id===b.dataset.id),remove:true}:{key:b.dataset.id};
-      dirty=true;
-      q('.fc-selection').textContent=(remove?'Удалить связь с ':'Добавить связь с ')+chosen.key+' · '+index.get(chosen.key).task;
-      q('[data-op=save]').disabled=false;q('[data-op=save]').textContent=remove?'Удалить связь':'Добавить связь';draw();
-    };
-    write=async()=>{
-      if(!chosen)throw Error('Выберите тематику');
-      const [source,target]=await Promise.all([read(),read(chosen.key)]);
-      if(!Array.isArray(source.fields.issuelinks))throw Error('Не удалось проверить существующие связи в Jira');
-      const links=relations(source.fields);
-      if(chosen.remove){
-        if(!normalize(target,planning.sprint,planning.epic).thematic)throw Error('Целевая задача больше не является тематикой');
-        if(!links.some(x=>x.key===chosen.key&&x.id===chosen.id))throw Error('Связь уже изменилась. Обновите карточку.');
-        const alternatives=links.filter(x=>x.key!==chosen.key&&index.has(x.key));
-        let confirmed=false;
-        for(const x of alternatives){
-          const a=normalize(await read(x.key),planning.sprint,planning.epic);
-          if(a.thematic&&epicType(a.type)){confirmed=true;break}
-        }
-        if(!confirmed)throw Error('Нельзя удалить последнюю тематику');
-        checkLink=f=>Array.isArray(f.issuelinks)&&!relations(f).some(l=>l.id===chosen.id);
-        return request(api+'issueLink/'+chosen.id,'DELETE');
+      const b=e.target.closest('button[data-op]');
+      if(!b||saving)return;
+      const {op,id}=b.dataset;
+      if(op==='add'||op==='replace'){
+        adding=op==='add'&&!adding;
+        replacing=adding?null:op==='replace'?direct.find(l=>l.id===id):multiple?null:direct[0];
+        explain();draw();q('input[type=search]').focus();return;
       }
-      const t=normalize(target,planning.sprint,planning.epic);
-      if(!active(t)||reaches(t,k)||links.some(x=>x.key===t.key))throw Error('Тематика недоступна или уже связана с задачей');
-      const types=(await request(api+'issueLinkType')).issueLinkTypes.filter(t=>
-        project.test(t.inward)&&reverse.test(t.outward)||project.test(t.outward)&&reverse.test(t.inward));
-      if(types.length!==1)throw Error('Не удалось однозначно определить тип связи «Задача проекта»');
-      const type=types[0],inward=project.test(type.inward);
-      checkLink=f=>relations(f).some(l=>l.key===t.key);
-      await request(api+'issueLink','POST',{type:{name:type.name},inwardIssue:{key:inward?t.key:k},outwardIssue:{key:inward?k:t.key}});
-      if(!rows.some(x=>x.key===t.key))epics.set(t.key,t);
+      if(op==='unlink')return change(null,direct.find(l=>l.id===id));
+      if(op==='link'&&(adding||replacing))return change(id,replacing);
     };
-    draw();footer();q('[data-op=save]').disabled=true;
+    const catalog=q('.fc-catalog');
+    if(!planning.fullProject&&!planning.themeCatalog){
+      catalog.textContent='Догружаем тематики вне выборки…';
+      const fields=['summary','issuetype','labels','status','components','issuelinks',planning.epic].join(',');
+      pages(api+'search',{jql:'project = FCRM AND labels = fcrm_umb_epic ORDER BY key ASC',fields},'issues').then(list=>{
+        planning.themeCatalog=list.map(x=>normalize(x,planning.sprint,planning.epic)).filter(t=>t.thematic);
+        if(revision!==token||saving||!catalog.isConnected)return;
+        if(planning.themeCatalog.every(t=>index.has(t.key))){catalog.textContent='';return}
+        const text=q('input[type=search]').value,scope=q('[data-scope-theme]')?.checked;
+        const focused=document.activeElement===q('input[type=search]'),scroll=main().scrollTop;
+        const mode=adding?'add':replacing?.id;
+        themes(token).then(()=>{
+          if(revision!==token)return;
+          if(mode==='add'&&q('[data-op=add]')&&direct.length)q('[data-op=add]').click();
+          else if(mode&&/^\d+$/.test(mode))q('[data-op=replace][data-id="'+mode+'"]')?.click();
+          const search=q('input[type=search]');
+          if(q('[data-scope-theme]')&&scope!==undefined)q('[data-scope-theme]').checked=scope;
+          search.value=text;search.oninput();if(focused)search.focus({preventScroll:true});main().scrollTop=scroll;
+        });
+      }).catch(()=>{catalog.textContent='Показаны загруженные тематики. Обновите для повторной попытки.'});
+    }
+    async function change(next,old){
+      if(saving||(!next&&!old))return;
+      saving=true;main().inert=true;q('.fc-foot').inert=true;fail('');
+      hint.textContent=next?'Сохраняем тематику…':'Удаляем связь…';
+      const same=(links,l)=>links.some(x=>x.key===l.key&&x.id===l.id);
+      const oldPresent=x=>same(relations(x.fields),old);
+      const nextPresent=x=>relations(x.fields).some(l=>l.key===next);
+      const themeFields='labels,issuetype,summary,status,issuelinks,'+planning.epic;
+      let added=false,removed=false,confirmed;
+      try{
+        const [source,target,previous]=await Promise.all([read(k,'issuelinks'),next&&read(next,themeFields),old&&read(old.key,themeFields)]);
+        const links=relations(source.fields);
+        if(!Array.isArray(source.fields.issuelinks)||links.length!==r.themeRefs.length||r.themeRefs.some(l=>!same(links,l)))
+          throw Error('Связи изменились. Обновите задачу перед правкой.');
+        if(old){
+          const prev=normalize(previous,planning.sprint,planning.epic);
+          if(!prev.thematic||!epicType(prev.type)||!/^\d+$/.test(old.id)||!oldPresent(source))throw Error('Нельзя подтвердить прежнюю связь. Обновите задачу.');
+        }
+        if(next){
+          const t=normalize(target,planning.sprint,planning.epic);
+          if(!active(t)||reaches(t,k)||nextPresent(source))throw Error('Тематика недоступна или уже связана с задачей');
+          if(!planning.themeLinkType){
+            const types=(await request(api+'issueLinkType')).issueLinkTypes.filter(t=>
+              project.test(t.inward)&&reverse.test(t.outward)||project.test(t.outward)&&reverse.test(t.inward));
+            if(types.length!==1)throw Error('Не удалось определить тип связи «Задача проекта»');
+            planning.themeLinkType=types[0];
+          }
+          const type=planning.themeLinkType,inward=project.test(type.inward);
+          await request(api+'issueLink','POST',{type:{name:type.name},inwardIssue:{key:inward?next:k},outwardIssue:{key:inward?k:next}});
+          added=true;
+          if(!rows.some(x=>x.key===next)&&!epics.has(next))epics.set(next,index.get(next)||t);
+          confirmed=old?await read(k,'issuelinks'):await read();
+          if(!nextPresent(confirmed))throw Error('Новая связь пока не подтверждена. Старая не удалена.');
+          if(old&&!oldPresent(confirmed))throw Error('Состав связей изменился во время замены.');
+        }else{
+          const other=direct.find(l=>l.key!==old.key&&same(links,l));
+          if(!other)throw Error('Нельзя удалить последнюю тематику');
+          const alt=normalize(await read(other.key,themeFields),planning.sprint,planning.epic);
+          if(!alt.thematic||!epicType(alt.type))throw Error('Нельзя удалить последнюю тематику');
+        }
+        if(old){
+          await request(api+'issueLink/'+old.id,'DELETE');
+          removed=true;
+        }
+        const fresh=old?await read():confirmed;
+        if(!Array.isArray(fresh.fields.issuelinks)||(old&&oldPresent(fresh))||(next&&!nextPresent(fresh)))
+          throw Error('Jira пока не подтвердила изменение. Обновите задачу.');
+        setData(fresh);updateIssue(fresh);mark();
+        if(inline){dlg.close();notice(next?'Тематика сохранена':'Связь удалена')}else view();
+      }catch(e){
+        const msg=added&&old&&!removed?'Замена не завершена. Проверьте обе связи. '+e.message:e.message;
+        try{
+          const fresh=await read();setData(fresh);updateIssue(fresh);mark();
+          await themes(++revision,msg);
+        }catch{
+          main().innerHTML='';fail('Проверьте текущее состояние через «Обновить». '+msg);
+        }
+      }finally{saving=false;main().inert=false;q('.fc-foot').inert=false}
+    }
   }
 }

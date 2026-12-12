@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.301.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.302.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -14,7 +14,7 @@ f=items[1]['fields']
 f.update(customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
 items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
-writes=[];errors=[]
+writes=[];errors=[];catalog=[];reject_delete=False
 def route(r):
  u=urlparse(r.request.url)
  path=u.path;params=parse_qs(u.query)
@@ -33,6 +33,7 @@ def route(r):
    target=body['inwardIssue']['key']
    assert body['outwardIssue']['key']=='FCRM-2'
    f['issuelinks'].append(dict(id=str(100+len(writes)),type=links,inwardIssue=dict(key=target)))
+  elif '/issueLink/' in path and reject_delete:return r.fulfill(status=403,json={'errorMessages':['Отказ Jira']})
   elif '/issueLink/' in path:f['issuelinks']=[x for x in f['issuelinks'] if x['id']!=path.split('/')[-1]]
   return r.fulfill(status=204)
  if path.endswith('/field'):return send([dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
@@ -45,6 +46,7 @@ def route(r):
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
+  if 'labels = ' in query:catalog.append(query)
   values=[dev] if 'OB-5' in query else [items[0],items[2],items[3]] if 'labels = ' in query or 'issuetype = Epic' in query else items
   return send(dict(issues=values,total=len(values)))
  return send(dict(issues=[],total=0))
@@ -99,16 +101,50 @@ with sync_playwright() as pw:
  for v in ['30','backlog']:
   field('sprint');select(v);save(True)
   assert writes[-1][1]==dict(issues=['FCRM-2'])
- field('theme');d.locator('.fc-branches').wait_for()
+ def theme():
+  field('theme');d.locator('.fc-branches').wait_for()
+  assert not d.locator('[data-op=save]').count()
+ def pick(n):
+  d.locator('[data-op=link][data-id=FCRM-'+str(n)+']').click()
+ def linked():
+  return [x['inwardIssue']['key'] for x in f['issuelinks'] if 'inwardIssue' in x]
+ page.evaluate('''() => {
+   const fetchNow=window.fetch;
+   window.fetch=async (url,options)=>{
+     if(String(url).includes('fcrm_umb_epic'))await new Promise(resolve=>window.releaseCatalog=resolve);
+     return fetchNow(url,options)
+   }
+ }''')
+ theme()
+ page.wait_for_function('!!window.releaseCatalog')
+ assert d.locator('.fc-branches').is_visible()
  assert not d.locator('[data-op=link][data-id=FCRM-4]').count()
  d.locator('[data-scope-theme]').uncheck()
  d.locator('[type=search]').fill('Диспуты')
- d.locator('[data-op=link][data-id=FCRM-4]').click();save(True)
- field('theme');d.locator('[data-op=unlink]').wait_for()
- assert d.locator('[data-op=unlink]').is_disabled()
- d.locator('[data-op=link][data-id=FCRM-1]').click();save(True)
- field('theme');d.locator('[data-op=unlink]').first.click();save(True)
- assert len(f['issuelinks'])==2
+ assert d.locator('[data-op=link][data-id=FCRM-4]').is_enabled()
+ page.evaluate('window.releaseCatalog()')
+ page.wait_for_function("document.querySelector('.fc-catalog').textContent===''")
+ assert d.locator('[type=search]').input_value()=='Диспуты'
+ pick(4);d.locator('.fc-title').wait_for()
+ assert linked()==['FCRM-4']
+ assert d.locator('[data-op=field][data-id=theme]').inner_text()=='FCRM-4 · Диспуты'
+ theme()
+ assert not d.locator('[data-op=unlink]').count()
+ pick(1);d.locator('.fc-title').wait_for()
+ assert linked()==['FCRM-1']
+ assert writes[-2][0].endswith('issueLink') and '/issueLink/' in writes[-1][0]
+ theme();op('add');pick(3);d.locator('.fc-title').wait_for()
+ assert linked()==['FCRM-1','FCRM-3']
+ theme();op('unlink');d.locator('.fc-title').wait_for()
+ assert linked()==['FCRM-3']
+ reject_delete=True
+ theme();pick(1);d.get_by_text('Замена не завершена.',exact=False).wait_for()
+ assert linked()==['FCRM-3','FCRM-1']
+ reject_delete=False
+ op('replace');d.locator('[data-scope-theme]').uncheck();pick(4);d.locator('.fc-title').wait_for()
+ assert linked()==['FCRM-1','FCRM-4']
+ assert len(catalog)==1,catalog
+ assert f['issuelinks'][0]['id']=='10'
  d.locator('[data-op=reload][data-id=labels]').click()
  d.locator('.fc-title').wait_for();op('refresh');d.locator('.fc-title').wait_for()
  field('task');d.locator('[data-value-input]').fill('Отмена');op('back');op('discard')
