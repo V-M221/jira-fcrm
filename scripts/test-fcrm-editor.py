@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.308.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.309.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -17,7 +17,7 @@ ob['fields'].update(customfield_61='Метка OB',customfield_62='ghx-label-4')
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
 f=items[1]['fields']
 web=[]
-f.update(assignee=dict(name='anna',displayName='Анна Р',avatarUrls={'24x24':'/photo'}),customfield_14201=[dict(displayName='Иван И')],reporter=dict(displayName='Ольга С',avatarUrls={'48x48':'/missing'}),customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
+f.update(description='Длинное описание задачи. '*45,assignee=dict(name='anna',displayName='Анна Р',avatarUrls={'24x24':'/photo'}),customfield_14201=[dict(displayName='Иван И')],reporter=dict(displayName='Ольга С',avatarUrls={'48x48':'/missing'}),customfield_10006='FCRM-1',issuelinks=[dict(id='10',type=links,outwardIssue=dev)])
 items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
 db['FTD-31']=dict(key='FTD-31',fields=dict(project=dict(key='FTD'),summary='Макет',issuelinks=[],issuetype=dict(name='Task')))
@@ -78,6 +78,8 @@ def route(r):
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
+  if 'OPS-22' in query and 'issuelinks' not in params.get('fields',[''])[0]:
+   return send(dict(issues=[dict(key='OPS-22',fields=dict(summary='Внешняя',components=[dict(name='Контакт')],sprint=dict(id=444,name='Релиз 44',state='active')))],total=1))
   if 'OBPROJECT-13060' in query or 'project = OBPROJECT' in query:return send(dict(issues=[ob],total=1))
   if query.startswith('project = FCRM AND (') and 'ORDER BY' not in query and 'Sprint' not in query and 'sprint' not in query:return send(dict(issues=[],total=0))
   if 'labels = ' in query and 'ORDER BY key' in query:catalog.append(query)
@@ -153,6 +155,12 @@ with sync_playwright() as pw:
  d.locator('.fc-person img[src$="/photo"]').wait_for()
  d.locator('.fc-person img[src$="/missing"]').wait_for(state='detached')
  assert d.locator('.fc-person .fc-avatar').all_text_contents()==['АР','ИИ','ОС']
+ assert d.locator('.fc-short').count()==1
+ op('more');assert not d.locator('.fc-short').count()
+ op('more');d.locator('.fc-description').dblclick()
+ d.locator('textarea').wait_for();op('back')
+ assert d.evaluate('e=>e.offsetWidth')==760
+ assert abs(d.locator('[data-op=transition]').first.bounding_box()['y']-d.locator('[data-op=field][data-id=status]').bounding_box()['y'])<6
  assert d.locator('h4').first.inner_text()=='OB · 1'
  assert 'Платформа' in d.locator('[data-ob-card]').inner_text()
  op('expand');assert d.evaluate('e=>e.offsetWidth')==1450
@@ -195,12 +203,14 @@ with sync_playwright() as pw:
  d.locator('[data-action=change][data-ref="88"]').click()
  relation('0')
  d.locator('[data-ref="88"]').first.wait_for(state='detached')
+ d.locator('[data-peer=OPS-22] [data-field=component]').get_by_text('Контакт').wait_for()
+ assert d.locator('[data-peer=OPS-22] [data-field=sprint]').inner_text()=='Релиз 44'
  d.locator('.fc-rel').filter(has_text='OPS-22').locator('[data-action=delete]').click()
  action('submit')
  d.locator('.fc-rel').filter(has_text='OPS-22').wait_for(state='detached')
  d.locator('.fc-title').wait_for()
  d.locator('.fc-resizer').press('ArrowLeft')
- assert d.evaluate('e=>e.offsetWidth')==544
+ assert d.evaluate('e=>e.offsetWidth')==784
  field('task');d.locator('[data-value-input]').fill('Ошибка');op('save')
  d.get_by_text('Недопустимое название').wait_for()
  page.keyboard.press('Escape');op('stay')

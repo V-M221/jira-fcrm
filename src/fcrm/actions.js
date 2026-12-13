@@ -111,7 +111,7 @@ function fcrmAIResults(data,esc){
     return '<article>'+(url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':esc(label))+'<p>'+esc(x.reason||x.matchReason||'')+'</p></article>';
   }).join('')+(!items.length&&!note?'Совпадений нет':'');
 }
-function mountIssueActions({lookup,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
+function mountIssueActions({lookup,linkFields,normalizeLink,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
   const k=issue.key,api='/rest/api/2/',path=api+'issue/'+k;
   const $=s=>box.querySelector(s),button=(op,label,attrs='')=>'<button data-action="'+op+'" '+attrs+'>'+esc(label)+'</button>';
   const safeId=x=>/^\d+$/.test(String(x||''));
@@ -125,16 +125,41 @@ function mountIssueActions({lookup,box,issue,r,esc,options,section,btn,statusTon
   for(const l of links)groups.get(/^(задача проекта|project task)$/i.test(l.relation)?'Задача проекта':/^(в проекте|in project)$/i.test(l.relation)?'В проекте':'Другие связи').push(l);
   const channels=fcrmChannels(),history=fcrmAIHistory.get(k)||[];
   fcrmAIHistory.set(k,history);
+  function peer(l,t,finished){
+    const status=t?.status||l.status;
+    const edit=(field,label,value)=>btn('linked',value||label,'class="fc-linked-edit" data-id="'+l.key+'" data-field="'+field+'" title="'+label+' · '+l.key+'"');
+    const fallback=finished?'Недоступно':'Загрузка…';
+    const meta='<div class="fc-related-fields">'+
+      '<span>Компонент</span>'+edit('component','Компонент',t?.component||fallback)+
+      '<span>Спринт</span>'+edit('sprint','Спринт',t?.sprint||fallback)+'</div>';
+    return '<div class="fc-peer-head">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
+      (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+'</div>'+
+      '<div class="fc-peer-info">'+esc(t?.type||'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
+      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+'</div>'+meta;
+  }
+  async function loadPeers(){
+    const keys=[...new Set(links.map(l=>l.key))];
+    for(let i=0;i<keys.length&&box.isConnected;i+=40){
+      const batch=keys.slice(i,i+40),found=new Map();
+      try{
+        const result=await request(api+'search?'+new URLSearchParams({jql:'key in ('+batch.join(',')+')',fields:linkFields,maxResults:40}));
+        for(const x of result.issues||[])if(batch.includes(x.key)&&x.fields)found.set(x.key,normalizeLink(x));
+      }catch{}
+      if(!box.isConnected)return;
+      for(const key of batch){
+        const l=links.find(item=>item.key===key);
+        for(const node of box.querySelectorAll('[data-peer="'+key+'"] .fc-peer')){
+          node.innerHTML=peer(l,found.get(key)||lookup(key),true);
+        }
+      }
+    }
+  }
   function groupRows(list){
     const projects=new Map();
     for(const l of list){const p=l.key.split('-')[0];if(!projects.has(p))projects.set(p,[]);projects.get(p).push(l)}
     return [...projects].map(([p,items])=>'<h4>'+btn('project',p+' · '+items.length,'aria-expanded="true"')+'</h4><div>'+items.map(l=>{
-      const t=lookup(l.key),status=t?.status||l.status;
-      const edit=(field,label,value)=>btn('linked',value||label,'class="fc-linked-edit" data-id="'+l.key+'" data-field="'+field+'" title="'+label+' · '+l.key+'"');
-      const dev=/^(в проекте|in project)$/i.test(l.relation);
-      const fields=dev?'<div class="fc-related-fields">'+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+edit('component','Компонент',t?.component)+edit('sprint','Спринт',t?.sprint)+'</div>':'';
-      return '<div class="fc-rel">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
-        (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+fields+
+      const t=lookup(l.key);
+      return '<div class="fc-rel" data-peer="'+l.key+'"><div class="fc-peer">'+peer(l,t,false)+'</div>'+
         '<small>'+esc(l.relation)+'</small>'+(safeId(l.id)?button('change','Изменить','data-ref="'+l.id+'"')+button('delete','Удалить','data-ref="'+l.id+'"'):'')+'</div>';
     }).join('')+'</div>').join('')||'<p>Нет связей</p>';
   }
@@ -147,6 +172,7 @@ function mountIssueActions({lookup,box,issue,r,esc,options,section,btn,statusTon
     '<h4>chatZone</h4><select data-channel aria-label="Канал"></select><div class="fc-tools">'+button('channel','Добавить канал')+button('forget','Убрать канал')+'</div>'+
     '<textarea data-question rows="2" placeholder="Уточнение к поиску в канале"></textarea>'+button('threads','Найти обсуждения')+
     '<div class="fc-ai-status" role="status"></div><div class="fc-history"></div>'+button('clear-history','Очистить историю')+'</details>';
+  void loadPeers();
   const form=$('.fc-operation'),feedback=$('.fc-feedback');
   let remotes=[],locked=false,sequence=0;
   const drawChannels=(selected=channels[0])=>{$('[data-channel]').innerHTML=options(channels.map(x=>[x,x.split('/').pop()]),selected)};

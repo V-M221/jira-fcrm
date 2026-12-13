@@ -16,19 +16,21 @@ function openFcrmEditor({related,quickAction,parentKey,epicBadge,avatar,host,k,f
     '<div class="fc-bar"><strong></strong>'+btn('refresh','Обновить','title="Обновить карточку"')+btn('close','×','aria-label="Закрыть"')+'</div>'+
     '<div class="fc-list"></div><div role="alert"></div><div class="fc-foot"></div><div class="fc-discard" hidden>Есть несохранённые изменения.'+btn('stay','Продолжить правку')+btn('discard','Отбросить')+'</div>';
   if(!inline){
+    dlg.classList.add('fc-compact');
     q('.fc-bar').insertAdjacentHTML('afterbegin',parentKey?btn('close','←','aria-label="Назад к '+esc(parentKey)+'" title="Назад к '+esc(parentKey)+'"'):'');
     q('[data-op=refresh]').insertAdjacentHTML('beforebegin',btn('expand','⛶','aria-label="Развернуть карточку" title="Развернуть карточку" aria-pressed="false"'));
   }
   host.append(dlg);mark();
   function width(n){
-    const value=Math.min(innerWidth,Math.max(360,n||520));
+    const value=Math.min(innerWidth,Math.max(360,n||(inline?520:760)));
     dlg.style.width=value+'px';q('.fc-resizer').setAttribute('aria-valuenow',value);
   }
   if(side){
     q('[data-op=refresh]').autofocus=true;
-    let saved;try{saved=+localStorage.getItem('fcrm.drawerWidth')}catch{}
+    const widthKey=inline?'fcrm.drawerWidth':'fcrm.detailsWidth';
+    let saved;try{saved=+localStorage.getItem(widthKey)||(!inline&&Math.max(760,+localStorage.getItem('fcrm.drawerWidth')))}catch{}
     width(saved);
-    const grip=q('.fc-resizer'),persist=()=>{try{localStorage.setItem('fcrm.drawerWidth',dlg.offsetWidth)}catch{}};
+    const grip=q('.fc-resizer'),persist=()=>{try{localStorage.setItem(widthKey,dlg.offsetWidth)}catch{}};
     grip.onpointerdown=e=>{grip.setPointerCapture(e.pointerId);grip.onpointermove=x=>width(innerWidth-x.clientX)};
     grip.onlostpointercapture=()=>{grip.onpointermove=null;persist()};
     grip.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();width(dlg.offsetWidth+(e.key==='ArrowLeft'?24:-24));persist()}};
@@ -78,6 +80,12 @@ function openFcrmEditor({related,quickAction,parentKey,epicBadge,avatar,host,k,f
     if(a==='refresh')return leave(()=>load(field,true));
     if(a==='field')return leave(()=>load(id));
     if(a==='reload')return leave(()=>load('',true,id));
+    if(a==='more'){
+      const compact=q('.fc-description').classList.toggle('fc-short');
+      b.setAttribute('aria-expanded',String(!compact));b.textContent=compact?'Показать полностью':'Свернуть описание';
+      if(compact)b.scrollIntoView({block:'nearest'});
+      return;
+    }
     if(a==='expand'){
       const expanded=dlg.classList.toggle('fc-expanded');
       b.setAttribute('aria-pressed',String(expanded));
@@ -193,6 +201,7 @@ function openFcrmEditor({related,quickAction,parentKey,epicBadge,avatar,host,k,f
 
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
     const editable=id=>!['author','created'].includes(id)&&ids[id]&&!(epicType(r.type)&&['epic','sprint'].includes(id));
+    const longDescription=data.fields.description?.length>500;
     const obKey=String(r.ob||epics.get(r.epic)?.ob||'').toUpperCase().match(/OBPROJECT-\d+/)?.[0];
     const groups=[
       ['Основное',['status','type','priority','labels','created']],
@@ -217,9 +226,11 @@ function openFcrmEditor({related,quickAction,parentKey,epicBadge,avatar,host,k,f
       if(text&&id==='priority')text=jiraPriorityService.icon(r.priority)+text;
         const people=['owner','customer','author','lead'].includes(id)?[data.fields[ids[id]]].flat():[];
         const logins=people.filter(x=>x?.name).map(x=>btn('copy','Копировать '+x.name,'class="fc-login" data-login="'+esc(x.name)+'"')).join('');
-        return '<div class="fc-attr"><span>'+esc(labels[id])+'</span>'+(editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>')+(ids[id]?refresh(id):'')+'</div>'+logins+(id==='status'?'<div class="fc-transitions" aria-label="Быстрая смена статуса"></div>':'');
+        const control=editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
+        const transitions=id==='status'?'<div class="fc-transitions" aria-label="Быстрая смена статуса"></div>':'';
+        return '<div class="fc-attr"><span>'+esc(labels[id])+'</span><div class="fc-value">'+control+transitions+logins+'</div>'+(ids[id]?refresh(id):'')+'</div>';
       }).join(''))).join('')+
-      section('Описание','<div class="fc-description">'+preview(data.fields.description)+'</div>'+btn('field','Изменить описание',controls('description'))+refresh('description'))+
+      section('Описание','<div class="fc-description'+(longDescription?' fc-short':'')+'" title="Двойной клик для редактирования">'+preview(data.fields.description)+'</div>'+(longDescription?btn('more','Показать полностью','aria-expanded="false"'):'')+btn('field','Изменить описание',controls('description'))+refresh('description'))+
       '<div class="fc-operations"></div>';
     if(obKey){
       const target=q('[data-ob-card]');
@@ -230,10 +241,12 @@ function openFcrmEditor({related,quickAction,parentKey,epicBadge,avatar,host,k,f
       drawOb(epics.get(obKey));
       if(!epics.has(obKey))read(obKey,planning.epicFields||issueFields).then(x=>drawOb(normalize(x,planning.sprint,planning.epic))).catch(()=>{});
     }
+    q('.fc-description').ondblclick=e=>{if(!e.target.closest('a')&&!saving)leave(()=>load('description'))};
     showTransitions();
     const records=new Map([...epics,...rows.map(x=>[x.key,x]),...related]);
     const lookup=key=>records.get(key);
-    mountIssueActions({lookup,box:q('.fc-operations'),issue:data,r,esc,options,section,btn,statusTone,request,
+    mountIssueActions({lookup,linkFields:[...new Set(['summary','status','priority','issuetype','components','sprint','closedSprints','epic',planning.epic,planning.sprint,...planning.points].filter(Boolean))].join(','),
+      normalizeLink:x=>normalize(x,planning.sprint,planning.epic),box:q('.fc-operations'),issue:data,r,esc,options,section,btn,statusTone,request,
       reload:()=>load('',true),busy:v=>{saving=v},markDraft:v=>{dirty=v}});
     q('.fc-foot').innerHTML='<span class="fc-copy-feedback" role="status"></span>'+btn('copy','Ключ','data-quick="key" data-issue="'+k+'" title="Скопировать ключ"')+btn('copy','Ссылка и название','data-quick="link" data-summary="'+esc(r.task)+'" data-issue="'+k+'" title="Скопировать ссылку с названием"')+'<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+k+'">Открыть '+k+' в Jira ↗</a>';
   }
