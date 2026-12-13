@@ -135,7 +135,7 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
     return '<div class="fc-peer-head">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
       (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+'</div>'+
       '<div class="fc-peer-info">'+(t?.type?typeIcon(t.type)+esc(t.type):'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
-      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+loginControl(t?.ownerLogin)+'</div>'+meta;
+      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+(t?.owner?'<span class="fc-user"><span title="Исполнитель">'+esc(t.owner===t.ownerLogin?'Исполнитель':t.owner)+'</span>'+loginControl(t.ownerLogin)+'</span>':'')+'</div>'+meta;
   }
   async function loadPeers(){
     const keys=[...new Set(links.map(l=>l.key))];

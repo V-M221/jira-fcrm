@@ -190,7 +190,69 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         .map(t=>btn('transition',t.to?.name||t.name,'data-id="'+t.id+'" title="Перевести в статус · '+esc(t.to?.name||t.name)+'"')).join('');
     }).catch(()=>node.replaceChildren());
   }
-  const loginControl=name=>name?'<span class="fc-user-login"><span>'+esc(name)+'</span><button type="button" data-op="copy" data-login="'+esc(name)+'" aria-label="Скопировать логин '+esc(name)+'" title="Скопировать логин"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></svg></button></span>':'';
+  const loginControl=name=>name?'<span class="fc-user-login"><button type="button" data-op="copy" data-login="'+esc(name)+'" aria-label="Скопировать логин '+esc(name)+'" title="Скопировать логин"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></svg></button></span>':'';
+  function labelControls(){
+    const area=q('[data-attr=labels] .fc-value');
+    const current=data.fields.labels||[];
+    const protectedLabel=x=>x.toLowerCase()==='fcrm_umb_epic';
+    area.innerHTML=current.map(x=>'<span class="fc-tag"><span>'+esc(x)+'</span>'+
+      (protectedLabel(x)?'':'<button type="button" data-remove-label="'+esc(x)+'" aria-label="Удалить метку '+esc(x)+'" title="Удалить метку">×</button>')+'</span>').join('')+
+      '<button data-add-label type="button">+ Добавить</button>';
+    async function change(ops){
+      if(saving||!ops.length)return;
+      saving=true;main().inert=true;fail('');
+      let accepted=false;
+      try{
+        await request(issue,'PUT',{update:{labels:ops}});
+        accepted=true;dlg.dataset.changed='true';
+        const updated=await read();
+        setData(updated);updateIssue(updated);mark();
+        if(ops.some(x=>x.add&&protectedLabel(x.add)))view();
+        else labelControls();
+      }catch(e){
+        fail(accepted?'Jira приняла изменения. Обновите карточку. '+e.message:e.message);
+      }finally{saving=false;main().inert=false}
+    }
+    for(const b of area.querySelectorAll('[data-remove-label]')){
+      b.onclick=()=>change([{remove:b.dataset.removeLabel}]);
+    }
+    const add=area.querySelector('[data-add-label]');
+    add.onclick=()=>{
+      const form=document.createElement('form');
+      form.className='fc-tag-form';
+      form.innerHTML='<input aria-label="Новая метка" placeholder="Новая метка" autocomplete="off" required><button type="submit" class="fc-primary">Добавить</button><button type="button" aria-label="Отменить добавление">×</button><div class="fc-tag-options"></div>';
+      add.replaceWith(form);
+      const input=form.querySelector('input'),options=form.lastElementChild;
+      input.focus();
+      const cancel=()=>{form.replaceWith(add);add.focus()};
+      form.querySelector('[type=button]').onclick=cancel;
+      input.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel()}};
+      let timer;
+      input.oninput=()=>{
+        clearTimeout(timer);options.replaceChildren();input.setCustomValidity('');
+        const query=input.value.trim();
+        if(!query||/[,\s]/.test(query))return;
+        timer=setTimeout(async()=>{
+          try{
+            const res=await request(api+'jql/autocompletedata/suggestions?'+new URLSearchParams({fieldName:'labels',fieldValue:query}));
+            if(!form.isConnected||input.value.trim()!==query)return;
+            const names=[...new Set((res.results||[]).map(x=>x.value).filter(x=>typeof x==='string'&&x&&!/[,\s]/.test(x)&&!current.includes(x)))];
+            for(const name of names.slice(0,6)){
+              const b=document.createElement('button');b.type='button';b.textContent=name;
+              b.onclick=()=>{input.value=name;input.setCustomValidity('');form.requestSubmit()};
+              options.append(b);
+            }
+          }catch{} // Manual entry remains available without Jira autocomplete.
+        },220);
+      };
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const next=[...new Set(input.value.split(/[,\s]+/).filter(x=>x&&!current.includes(x)))];
+        if(!next.length){input.setCustomValidity('Введите новую метку');input.reportValidity();return}
+        change(next.map(add=>({add})));
+      };
+    };
+  }
   function view(){
 
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
@@ -218,7 +280,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(id==='epic'&&r.epic)text+=epicBadge(epics.get(r.epic));
         if(['owner','customer','author','lead'].includes(id)){
           text=[data.fields[ids[id]]].flat().filter(Boolean).map(person=>{
-            const owner=String(person.displayName||person.name||person.key||person.value||(typeof person==='string'?person:'')).trim();
+            const owner=String(person.displayName||(person.name?'Пользователь':'')||person.key||person.value||(typeof person==='string'?person:'')).trim();
             const images=person.avatarUrls;
             const login=loginControl(person.name);
             const tag=editable(id)?'button':'span';
@@ -228,13 +290,14 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(text&&id==='type')text=typeIcon(r.type)+text;
       if(text&&id==='status')text='<em class="'+statusTone(r)+'">'+text+'</em>';
       if(text&&id==='priority')text=jiraPriorityService.icon(r.priority)+text;
-        const control=text&&['owner','customer','author','lead'].includes(id)?text:editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
+        const control=id==='labels'?'':text&&['owner','customer','author','lead'].includes(id)?text:editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
         const transitions=id==='status'?'<div class="fc-transitions" aria-label="Быстрая смена статуса"></div>':'';
         return '<div class="fc-attr" data-attr="'+id+'"><span>'+esc(labels[id])+hint(id)+'</span><div class="fc-value">'+control+transitions+'</div>'+'</div>';
       }).join('')+'</div>')).join('')+
       section('Описание','<div class="fc-description'+(longDescription?' fc-short':'')+'" title="Двойной клик для редактирования">'+preview(data.fields.description)+'</div>'+(longDescription?btn('more','Показать полностью','aria-expanded="false"'):'')+btn('field','Изменить описание',controls('description')))+
       '<div class="fc-operations"></div>';
     main().onscroll=()=>all('.fc-field-tip:popover-open').forEach(t=>t.hidePopover());
+    labelControls();
     for(const button of all('[data-help]')){
       const tip=document.createElement('div');
       tip.className='fc-field-tip';tip.popover='auto';tip.setAttribute('role','tooltip');

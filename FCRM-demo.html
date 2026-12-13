@@ -664,13 +664,25 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & button.fc-help{display:inline-grid;place-items:center;flex:none;width:16px;height:16px;min-height:0;padding:0;border:1px solid currentColor;border-radius:50%;font:500 11px/1 var(--ozon-font-sans,Arial);background:none;color:var(--muted)}
  & button.fc-help:hover{color:var(--blue)}
  & .fc-field-tip{position:fixed;inset:auto;margin:0;width:min(330px,calc(100vw - 16px));background:var(--o3-surface-elevated);color:var(--o3-text);border:1px solid var(--line);border-radius:10px;box-shadow:var(--preview-menu-shadow);padding:12px;font:400 13px/1.5 var(--ozon-font-sans,Arial);overflow-wrap:anywhere}
- & .fc-user{display:flex;align-items:center;flex-wrap:wrap;column-gap:4px;min-width:0}
+ & .fc-user{display:flex;align-items:center;flex-wrap:nowrap;column-gap:2px;min-width:0}
  & .fc-user .fc-person{min-width:0;max-width:100%;text-align:left}
  & .fc-user span.fc-person{padding:3px 6px}
- & .fc-user-login{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:12px;padding-left:6px;min-width:0;max-width:100%}
- & .fc-user-login>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ & .fc-user-login{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:12px;flex:none;min-width:0;max-width:100%}
  & .fc-list .fc-user-login button[data-login]{display:grid;place-items:center;flex:none;width:24px;min-height:24px;padding:0;color:var(--muted)}
  & .fc-list .fc-user-login button[data-login]:hover{color:var(--blue)}
+}
+
+#ozon-structure-root .fc-work dialog.fc-details.fc-compact{
+ & .fc-peer-info .fc-user{max-width:100%;overflow-wrap:anywhere}
+ & .fc-attr[data-attr=labels]{grid-column:1/-1}
+ & .fc-value span.fc-tag{display:inline-flex;align-items:center;gap:3px;min-height:24px;padding:1px 5px 1px 8px;border-radius:6px;background:color-mix(in srgb,var(--muted) 14%,transparent);font-size:13px;color:var(--o3-text)}
+ & .fc-tag span{min-width:0;overflow-wrap:anywhere}
+ & .fc-list .fc-tag button{min-height:20px;width:20px;padding:0;flex:none;color:var(--muted);font-size:16px}
+ & .fc-list .fc-tag button:hover{color:var(--ozon-fcrm-danger-text,#d9381e)}
+ & .fc-tag-form{display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex:1 1 270px}
+ & .fc-tag-form input{flex:1 1 120px;min-width:0}
+ & .fc-tag-options:not(:empty){display:flex;flex-wrap:wrap;flex-basis:100%}
+ & .fc-tag-options button{white-space:normal;overflow-wrap:anywhere}
 }
 </style>
 <div id="ozon-structure-root"><header><b>FCRM</b>Бэклог<span>Демо · Тестовые данные</span></header><section class="fc-work"></section></div>
@@ -1161,7 +1173,7 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
     return '<div class="fc-peer-head">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
       (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+'</div>'+
       '<div class="fc-peer-info">'+(t?.type?typeIcon(t.type)+esc(t.type):'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
-      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+loginControl(t?.ownerLogin)+'</div>'+meta;
+      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+(t?.owner?'<span class="fc-user"><span title="Исполнитель">'+esc(t.owner===t.ownerLogin?'Исполнитель':t.owner)+'</span>'+loginControl(t.ownerLogin)+'</span>':'')+'</div>'+meta;
   }
   async function loadPeers(){
     const keys=[...new Set(links.map(l=>l.key))];
@@ -1674,7 +1686,69 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         .map(t=>btn('transition',t.to?.name||t.name,'data-id="'+t.id+'" title="Перевести в статус · '+esc(t.to?.name||t.name)+'"')).join('');
     }).catch(()=>node.replaceChildren());
   }
-  const loginControl=name=>name?'<span class="fc-user-login"><span>'+esc(name)+'</span><button type="button" data-op="copy" data-login="'+esc(name)+'" aria-label="Скопировать логин '+esc(name)+'" title="Скопировать логин"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></svg></button></span>':'';
+  const loginControl=name=>name?'<span class="fc-user-login"><button type="button" data-op="copy" data-login="'+esc(name)+'" aria-label="Скопировать логин '+esc(name)+'" title="Скопировать логин"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></svg></button></span>':'';
+  function labelControls(){
+    const area=q('[data-attr=labels] .fc-value');
+    const current=data.fields.labels||[];
+    const protectedLabel=x=>x.toLowerCase()==='fcrm_umb_epic';
+    area.innerHTML=current.map(x=>'<span class="fc-tag"><span>'+esc(x)+'</span>'+
+      (protectedLabel(x)?'':'<button type="button" data-remove-label="'+esc(x)+'" aria-label="Удалить метку '+esc(x)+'" title="Удалить метку">×</button>')+'</span>').join('')+
+      '<button data-add-label type="button">+ Добавить</button>';
+    async function change(ops){
+      if(saving||!ops.length)return;
+      saving=true;main().inert=true;fail('');
+      let accepted=false;
+      try{
+        await request(issue,'PUT',{update:{labels:ops}});
+        accepted=true;dlg.dataset.changed='true';
+        const updated=await read();
+        setData(updated);updateIssue(updated);mark();
+        if(ops.some(x=>x.add&&protectedLabel(x.add)))view();
+        else labelControls();
+      }catch(e){
+        fail(accepted?'Jira приняла изменения. Обновите карточку. '+e.message:e.message);
+      }finally{saving=false;main().inert=false}
+    }
+    for(const b of area.querySelectorAll('[data-remove-label]')){
+      b.onclick=()=>change([{remove:b.dataset.removeLabel}]);
+    }
+    const add=area.querySelector('[data-add-label]');
+    add.onclick=()=>{
+      const form=document.createElement('form');
+      form.className='fc-tag-form';
+      form.innerHTML='<input aria-label="Новая метка" placeholder="Новая метка" autocomplete="off" required><button type="submit" class="fc-primary">Добавить</button><button type="button" aria-label="Отменить добавление">×</button><div class="fc-tag-options"></div>';
+      add.replaceWith(form);
+      const input=form.querySelector('input'),options=form.lastElementChild;
+      input.focus();
+      const cancel=()=>{form.replaceWith(add);add.focus()};
+      form.querySelector('[type=button]').onclick=cancel;
+      input.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel()}};
+      let timer;
+      input.oninput=()=>{
+        clearTimeout(timer);options.replaceChildren();input.setCustomValidity('');
+        const query=input.value.trim();
+        if(!query||/[,\s]/.test(query))return;
+        timer=setTimeout(async()=>{
+          try{
+            const res=await request(api+'jql/autocompletedata/suggestions?'+new URLSearchParams({fieldName:'labels',fieldValue:query}));
+            if(!form.isConnected||input.value.trim()!==query)return;
+            const names=[...new Set((res.results||[]).map(x=>x.value).filter(x=>typeof x==='string'&&x&&!/[,\s]/.test(x)&&!current.includes(x)))];
+            for(const name of names.slice(0,6)){
+              const b=document.createElement('button');b.type='button';b.textContent=name;
+              b.onclick=()=>{input.value=name;input.setCustomValidity('');form.requestSubmit()};
+              options.append(b);
+            }
+          }catch{} // Manual entry remains available without Jira autocomplete.
+        },220);
+      };
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const next=[...new Set(input.value.split(/[,\s]+/).filter(x=>x&&!current.includes(x)))];
+        if(!next.length){input.setCustomValidity('Введите новую метку');input.reportValidity();return}
+        change(next.map(add=>({add})));
+      };
+    };
+  }
   function view(){
 
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
@@ -1702,7 +1776,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(id==='epic'&&r.epic)text+=epicBadge(epics.get(r.epic));
         if(['owner','customer','author','lead'].includes(id)){
           text=[data.fields[ids[id]]].flat().filter(Boolean).map(person=>{
-            const owner=String(person.displayName||person.name||person.key||person.value||(typeof person==='string'?person:'')).trim();
+            const owner=String(person.displayName||(person.name?'Пользователь':'')||person.key||person.value||(typeof person==='string'?person:'')).trim();
             const images=person.avatarUrls;
             const login=loginControl(person.name);
             const tag=editable(id)?'button':'span';
@@ -1712,13 +1786,14 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(text&&id==='type')text=typeIcon(r.type)+text;
       if(text&&id==='status')text='<em class="'+statusTone(r)+'">'+text+'</em>';
       if(text&&id==='priority')text=jiraPriorityService.icon(r.priority)+text;
-        const control=text&&['owner','customer','author','lead'].includes(id)?text:editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
+        const control=id==='labels'?'':text&&['owner','customer','author','lead'].includes(id)?text:editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
         const transitions=id==='status'?'<div class="fc-transitions" aria-label="Быстрая смена статуса"></div>':'';
         return '<div class="fc-attr" data-attr="'+id+'"><span>'+esc(labels[id])+hint(id)+'</span><div class="fc-value">'+control+transitions+'</div>'+'</div>';
       }).join('')+'</div>')).join('')+
       section('Описание','<div class="fc-description'+(longDescription?' fc-short':'')+'" title="Двойной клик для редактирования">'+preview(data.fields.description)+'</div>'+(longDescription?btn('more','Показать полностью','aria-expanded="false"'):'')+btn('field','Изменить описание',controls('description')))+
       '<div class="fc-operations"></div>';
     main().onscroll=()=>all('.fc-field-tip:popover-open').forEach(t=>t.hidePopover());
+    labelControls();
     for(const button of all('[data-help]')){
       const tip=document.createElement('div');
       tip.className='fc-field-tip';tip.popover='auto';tip.setAttribute('role','tooltip');

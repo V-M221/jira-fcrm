@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.311.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.312.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -48,7 +48,12 @@ def route(r):
    db['FCRM-99']['fields']['issuetype']['name']='Ошибка'
    return send(dict(key='FCRM-99'))
   if path.endswith('/FCRM-2'):
-   if body['fields'].get('summary')=='Ошибка':return r.fulfill(status=400,json={'errors':{'summary':'Недопустимое название'}})
+   if body.get('fields',{}).get('summary')=='Ошибка':return r.fulfill(status=400,json={'errors':{'summary':'Недопустимое название'}})
+   if 'update' in body:
+    for change in body['update']['labels']:
+     if 'add' in change:f['labels'].append(change['add'])
+     else:f['labels'].remove(change['remove'])
+    return r.fulfill(status=204)
    f.update(body['fields'])
    if 'issuetype' in body['fields']:f['issuetype']['name']='Ошибка'
    for c in f['components']:c.setdefault('name','CRM' if c['id']=='1' else 'Новый')
@@ -67,6 +72,7 @@ def route(r):
   elif '/issueLink/' in path and reject_delete:return r.fulfill(status=403,json={'errorMessages':['Отказ Jira']})
   elif '/issueLink/' in path:f['issuelinks']=[x for x in f['issuelinks'] if x['id']!=path.split('/')[-1]]
   return r.fulfill(status=204)
+ if path.endswith('/suggestions'):return send(dict(results=[dict(value='suggested')]))
  if path.endswith('/field'):return send([dict(id='customfield_61',schema=dict(custom='jira:gh-epic-label')),dict(id='customfield_62',name='Цвет эпика'),dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
  if path.endswith('/issueLinkType'):return send(dict(issueLinkTypes=[links]))
  if path.endswith('/transitions'):return send(dict(transitions=[dict(id='12',name='В работу')]))
@@ -234,7 +240,25 @@ with sync_playwright() as pw:
   field(id);d.locator('input[type=search]').fill('Анна')
   d.locator('.fc-results label').first.click();save(True)
   assert 'anna' in str(writes[-1])
- field('labels');d.locator('[data-value-input]').fill('one, two');save(True)
+ assert 'anna' not in d.locator('[data-attr=owner]').inner_text()
+ assert 'devuser' not in d.locator('[data-peer="OB-5"]').inner_text()
+ assert 'Разработчик' in d.locator('[data-peer="OB-5"]').inner_text()
+ d.locator('[data-add-label]').click()
+ entry=d.locator('.fc-tag-form input')
+ entry.fill('one, two, one');entry.press('Enter')
+ d.locator('[data-remove-label=two]').wait_for()
+ assert f['labels']==['one','two']
+ d.locator('[data-remove-label=two]').click()
+ d.locator('[data-remove-label=two]').wait_for(state='detached')
+ assert f['labels']==['one']
+ d.locator('[data-add-label]').click();entry.fill('sug')
+ d.locator('.fc-tag-options button').first.click()
+ d.locator('[data-remove-label=suggested]').wait_for()
+ assert f['labels']==['one','suggested']
+ d.locator('[data-remove-label=suggested]').click()
+ d.locator('[data-remove-label=suggested]').wait_for(state='detached')
+ d.locator('[data-add-label]').click();entry.fill('two');entry.press('Enter')
+ d.locator('[data-remove-label=two]').wait_for()
  assert f['labels']==['one','two']
  for v in ['30','backlog']:
   field('sprint');select(v);save(True)

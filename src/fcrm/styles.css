@@ -662,11 +662,23 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & button.fc-help{display:inline-grid;place-items:center;flex:none;width:16px;height:16px;min-height:0;padding:0;border:1px solid currentColor;border-radius:50%;font:500 11px/1 var(--ozon-font-sans,Arial);background:none;color:var(--muted)}
  & button.fc-help:hover{color:var(--blue)}
  & .fc-field-tip{position:fixed;inset:auto;margin:0;width:min(330px,calc(100vw - 16px));background:var(--o3-surface-elevated);color:var(--o3-text);border:1px solid var(--line);border-radius:10px;box-shadow:var(--preview-menu-shadow);padding:12px;font:400 13px/1.5 var(--ozon-font-sans,Arial);overflow-wrap:anywhere}
- & .fc-user{display:flex;align-items:center;flex-wrap:wrap;column-gap:4px;min-width:0}
+ & .fc-user{display:flex;align-items:center;flex-wrap:nowrap;column-gap:2px;min-width:0}
  & .fc-user .fc-person{min-width:0;max-width:100%;text-align:left}
  & .fc-user span.fc-person{padding:3px 6px}
- & .fc-user-login{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:12px;padding-left:6px;min-width:0;max-width:100%}
- & .fc-user-login>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ & .fc-user-login{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:12px;flex:none;min-width:0;max-width:100%}
  & .fc-list .fc-user-login button[data-login]{display:grid;place-items:center;flex:none;width:24px;min-height:24px;padding:0;color:var(--muted)}
  & .fc-list .fc-user-login button[data-login]:hover{color:var(--blue)}
+}
+
+#ozon-structure-root .fc-work dialog.fc-details.fc-compact{
+ & .fc-peer-info .fc-user{max-width:100%;overflow-wrap:anywhere}
+ & .fc-attr[data-attr=labels]{grid-column:1/-1}
+ & .fc-value span.fc-tag{display:inline-flex;align-items:center;gap:3px;min-height:24px;padding:1px 5px 1px 8px;border-radius:6px;background:color-mix(in srgb,var(--muted) 14%,transparent);font-size:13px;color:var(--o3-text)}
+ & .fc-tag span{min-width:0;overflow-wrap:anywhere}
+ & .fc-list .fc-tag button{min-height:20px;width:20px;padding:0;flex:none;color:var(--muted);font-size:16px}
+ & .fc-list .fc-tag button:hover{color:var(--ozon-fcrm-danger-text,#d9381e)}
+ & .fc-tag-form{display:flex;flex-wrap:wrap;gap:4px;align-items:center;flex:1 1 270px}
+ & .fc-tag-form input{flex:1 1 120px;min-width:0}
+ & .fc-tag-options:not(:empty){display:flex;flex-wrap:wrap;flex-basis:100%}
+ & .fc-tag-options button{white-space:normal;overflow-wrap:anywhere}
 }
