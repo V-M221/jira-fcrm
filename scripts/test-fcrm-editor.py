@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.325.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.327.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -22,6 +22,8 @@ items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
 db['FTD-31']=dict(key='FTD-31',fields=dict(project=dict(key='FTD'),summary='Макет',issuelinks=[],issuetype=dict(name='Task')))
 writes=[];errors=[];catalog=[];reject_delete=False;simulate_login=False;simulate_delete_loss=False
+dev_test=os.getenv('FCRM_DEV_TEST')
+retry_pair=[]
 def route(r):
  u=urlparse(r.request.url)
  path=u.path;params=parse_qs(u.query)
@@ -39,6 +41,26 @@ def route(r):
  if path=='/large-avatar':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><rect width="1200" height="1200" fill="#287be0"/><circle cx="600" cy="425" r="220" fill="white"/><circle cx="600" cy="1160" r="465" fill="white"/></svg>')
  if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
  if path=='/missing':return r.fulfill(status=404)
+ if dev_test:
+  if path.endswith('/components') and not '/FCRM/' in path:return send([dict(id='13',name='CS'),dict(id='14',name='bank crm'),dict(id='15',name='Old',archived=True)])
+  if path=='/rest/api/2/issue' and r.request.method=='POST':
+   value=r.request.post_data_json['fields']
+   project=value['project']['key']
+   assert project in ['OB','OBFRONT','FTD'] and value['issuetype']['id']=='3'
+   assert value['components'][0]['id']==('14' if project=='FTD' else '13')
+   writes.append((path,value))
+   new=project+'-81'
+   db[new]=dict(key=new,fields={**value,'issuelinks':[],'issuetype':{'name':'Задача'},'priority':{'name':'High'},'components':[dict(id='14',name='bank crm') if project=='FTD' else dict(id='13',name='CS')],'status':{'name':'Открыт'}})
+   return send(dict(key=new))
+  if path.endswith('issueLink') and r.request.method=='POST':
+   data=r.request.post_data_json
+   assert data['inwardIssue']['key']=='FCRM-2' and data['type']['name']=='Hierarchy'
+   new=data['outwardIssue']['key']
+   if new=='OBFRONT-81' and not retry_pair:
+    retry_pair.append(new);return r.fulfill(status=403,json={'errorMessages':['Отказ Jira']})
+   f['issuelinks'].append(dict(id=str(120+len(writes)),type=links,outwardIssue=db[new]))
+   if new=='FTD-81':return r.abort('failed')
+   return r.fulfill(status=204)
  if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM',archived=False)])
  if path.endswith('/issuetypes/2'):return send(dict(values=[dict(fieldId=x) for x in ('summary','description','components')]))
  if '/createmeta/' in path:return send(dict(values=[dict(id=str(i),name=n) for i,n in zip([1,3,2,4,5,6],['История','Задача','Ошибка','Улучшение','Epic','Заявка'])]))
@@ -102,6 +124,9 @@ def route(r):
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
+  if dev_test and query.startswith('key in ('):
+   selected=[db[x] for x in query[8:-1].split(',') if x in db]
+   return send(dict(issues=selected,total=len(selected)))
   if 'OPS-22' in query and 'issuelinks' not in params.get('fields',[''])[0]:
    return send(dict(issues=[dict(key='OPS-22',fields=dict(summary='Внешняя',components=[dict(name='Контакт')],sprint=dict(id=444,name='Релиз 44',state='active')))],total=1))
   if 'OBPROJECT-13060' in query or 'project = OBPROJECT' in query:return send(dict(issues=[ob],total=1))
@@ -117,6 +142,11 @@ with sync_playwright() as pw:
  page.on('pageerror',lambda e: errors.append(str(e)))
  page.route('**/*',route)
  page.add_init_script("""window.calls=[];window.chrome=window.chrome||{};window.chrome.runtime={sendMessage(m,cb){
+ if(m.mode==='design')return cb({ok:true,text:'<ftd_summary>Дизайн</ftd_summary><ftd_description>'+(m.clarification?.reply||'Текст')+'</ftd_description>'});
+ if(m.mode==='search_fcrm'&&window.duplicateQueue){
+   window.searchCount++;
+   return cb({ok:true,text:JSON.stringify(window.duplicateQueue.shift())});
+ }
  if(m.mode==='search_fcrm')return cb({ok:true,text:JSON.stringify({items:[{key:'FCRM-42',title:'Пример дубля',summary:'Раз. Два. Три. Лишнее.',reason:'Ошибка совпадает. Тот же сценарий.',confidence:'high',kind:'duplicate'}]})});
  if(m.type==='o3ds:related-discussions'&&m.channel){
   (window.channelsSeen??=[]).push(m.channel);
@@ -152,6 +182,57 @@ with sync_playwright() as pw:
   if side:d.locator('.fc-title').wait_for()
   else:d.wait_for(state='detached')
  h.locator('tbody [data-toggle]').first.wait_for()
+ if dev_test:
+  h.locator('[data-development]').click()
+  h.locator('[data-details=FCRM-2]').first.click()
+  parent=h.locator('.fc-details')
+  parent.locator('.fc-links h3').wait_for()
+  assert parent.locator('.fc-links [data-ai]').count()==0
+  for size in [1150,760,460]:
+   parent.evaluate('(el,w)=>el.style.width=w+"px"',size)
+   page.wait_for_timeout(200)
+   assert parent.locator('.fc-list').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+   if size==1150:
+    for group in [['type','component','owner','author'],['priority','epic','ob','customer']]:
+     left=[parent.locator('[data-attr='+field+'] .fc-value').bounding_box()['x'] for field in group]
+     assert max(left)-min(left)<1,left
+    parent.screenshot(path='fields327.png')
+  parent.evaluate('el=>el.style.width="1150px"')
+  parent.locator('[data-id=OB][data-op=development]').click()
+  page.keyboard.press('Escape')
+  h.locator('.fc-development').wait_for(state='detached')
+  assert parent.is_visible()
+  for project in ['OB','OBFRONT','FTD']:
+   parent.locator('[data-id='+project+'][data-op=development]').click()
+   form=h.locator('.fc-development')
+   form.locator('[data-options] label').first.wait_for()
+   assert form.locator('[data-options] label').count()==2
+   if project=='FTD':
+    form.locator('[data-ai-draft]').click()
+    form.locator('[data-follow] textarea').fill('Новая версия')
+    form.locator('[data-ai-draft]').click()
+    assert form.locator('[data-body]').input_value()=='Новая версия'
+    form.screenshot(path='design327.png')
+   else:
+    form.locator('[data-name]').fill('Задача '+project)
+    form.locator('[data-body]').fill('Описание')
+    form.locator('input[type=search]').fill('CS')
+    form.locator('input[value="13"]').check()
+   form.locator('[data-save]').click()
+   if project=='OBFRONT':
+    form.get_by_text('Повторить привязку').click()
+   form.wait_for(state='detached')
+   parent.locator('[data-peer="'+project+'-81"]').wait_for()
+   assert len(writes)==['OB','OBFRONT','FTD'].index(project)+1
+  page.set_viewport_size(dict(width=1450,height=1220))
+  parent.locator('[data-peer=FTD-81]').get_by_text('bank crm',exact=True).wait_for()
+  parent.locator('.fc-links').screenshot(path='links327.png')
+  page.evaluate("document.documentElement.setAttribute('data-ozon-fcrm-theme','dark')")
+  parent.locator('.fc-links').screenshot(path='links-dark327.png')
+  assert len(page.context.pages)==1 and not errors,errors
+  print('Development tasks OK')
+  b.close()
+  raise SystemExit
  h.locator('[data-settings]').click()
  h.locator('[data-tab=fields]').click()
  group=h.locator('[data-field-row=epic]')
@@ -331,6 +412,30 @@ with sync_playwright() as pw:
  d.locator('.fc-comments article').nth(20).wait_for()
  assert avatars.count()==21 and avatars.nth(18).locator('img').bounding_box()['width']==22
  d.locator('[data-comments] summary').click()
+ panel=d.locator('[data-ai=jira]')
+ partial=dict(coverage='partial',checked=8,candidateSearch=dict(loaded=12,url='https://jit.o3.ru/issues/?jql=project%3DFCRM'),items=[])
+ def simulate(queue):
+  page.evaluate('queue=>{window.searchCount=0;window.duplicateQueue=queue}',queue)
+  action('duplicates')
+  assert page.evaluate('searchCount')==len(queue)
+ simulate([partial,partial])
+ assert 'В проверенной части совпадений нет' in panel.inner_text()
+ assert 'Кандидатов Jira · 12' in panel.inner_text() and 'Проверено · 8' in panel.inner_text()
+ assert panel.locator('a').first.get_attribute('href').endswith('project%3DFCRM')
+ assert panel.inner_text().count('Дубли FCRM')==1
+ page.mouse.move(2,2);page.wait_for_timeout(250)
+ if not os.getenv("FCRM_MIXED"):panel.screenshot(path="duplicates.png")
+ assert panel.locator('[data-action=duplicates]').evaluate('b=>getComputedStyle(b).backgroundColor')==d.locator('[data-action=new]').first.evaluate('b=>getComputedStyle(b).backgroundColor')
+ action('clear-history')
+ simulate([partial,dict(coverage='checked',checked=9,items=[dict(key='FCRM-99',title='Найдено при повторе')])])
+ assert 'Найдено при повторе' in panel.inner_text()
+ simulate([dict(coverage='unavailable',reason='Ошибка Jira',items=[])])
+ assert 'Ошибка Jira' in panel.inner_text() and 'Найдено при повторе' in panel.inner_text()
+ action('clear-history')
+ simulate([dict(coverage='checked',checked=9,items=[])])
+ assert 'Среди проверенных задач совпадений нет' in panel.inner_text()
+ action('clear-history')
+ page.evaluate('delete window.duplicateQueue')
  action('duplicates')
  card=d.locator('.fc-history article').first
  card.wait_for()

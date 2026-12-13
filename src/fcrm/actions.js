@@ -82,7 +82,7 @@ function fcrmMessage(message){
       if(ended)return;ended=true;clearTimeout(timer);
       if(!res||res.ok===false)reject(Error(res?.error||'Расширение не ответило. Перезапустите его.'));else resolve(res);
     };
-    const timer=setTimeout(()=>finish({ok:false,error:'Истекло время ожидания. Проверьте результат перед повтором.'}),180000);
+    const timer=setTimeout(()=>finish({ok:false,error:'Истекло время ожидания. Проверьте результат перед повтором.'}),message.channel||message.mode==='search_fcrm'?285000:180000);
     try{
       const answer=chrome.runtime.sendMessage(message,res=>finish(chrome.runtime.lastError?null:res));
       answer?.then?.(finish,()=>finish(null));
@@ -175,12 +175,15 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
       return '<div class="fc-rel" data-peer="'+l.key+'"><div class="fc-peer" data-link-index="'+links.indexOf(l)+'">'+peer(l,t,false)+'</div>'+relation+'</div>';
     }).join('')+'</div>').join('')||'<p>Нет связей</p>';
   }
+  const creation=/^FCRM-\d+$/.test(k)?'<div class="fc-tools fc-create-dev">'+
+    [['OB','Бэкенд'],['OBFRONT','Фронтенд'],['FTD','Дизайн']].map(([project,label])=>
+      btn('development','+ '+label,'data-id="'+project+'" title="Создать задачу '+project+'"')).join('')+'</div>':'';
   box.innerHTML='<details data-comments><summary>Комментарии</summary><div class="fc-comments"></div></details>'+
-    '<div class="fc-tools">'+button('new','+ Связь')+button('web','+ Веб-ссылка')+'</div>'+
+    '<section class="fc-links" aria-label="Связи"><header><h3>Связи</h3><div class="fc-tools">'+button('new','+ Связь')+button('web','+ Веб-ссылка')+'</div></header>'+
     '<div class="fc-operation"></div><div class="fc-feedback" role="status"></div>'+
-    [...groups].map(([title,list])=>section(title+' · '+list.length,groupRows(list))).join('')+
-    '<details data-web><summary>Веб-ссылки</summary><div class="fc-web"></div></details>'+
-    '<details data-ai="jira"><summary>Дубли FCRM</summary><div class="fc-tools">'+button('duplicates','Проверить дубли')+'</div>'+searchResults+
+    [...groups].map(([title,list])=>section(title+' · '+list.length,(title==='В проекте'?creation:'')+groupRows(list))).join('')+
+    '<details data-web><summary>Веб-ссылки</summary><div class="fc-web"></div></details></section>'+
+    '<details data-ai="jira"><summary>Дубли FCRM</summary><div class="fc-tools">'+button('duplicates','Проверить дубли')+button('clear-history','Очистить историю','hidden')+'</div><div class="fc-ai-status" role="status"></div><div class="fc-history"></div></details>'+
     '<details data-ai="chat"><summary>Поиск в chatZone</summary><div class="fc-choose"><p>Последние 30 дней. Выберите каналы и расположите их в порядке поиска. Один канал за шаг.</p>'+
     '<div class="fc-channels"></div><textarea data-extra rows="2" placeholder="Дополнительные ссылки на каналы, каждая с новой строки"></textarea></div><div class="fc-steps"></div>'+
     searchResults;
@@ -264,10 +267,62 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
       '<div class="fc-tools">'+(evidence?'<a target="_blank" rel="noopener noreferrer" href="'+esc(evidence)+'">Открыть сообщение</a>':'')+
       (linked?'<span>Уже связано</span>':button(jira?'new':'web','Связать','data-target="'+esc(x.key||href)+'" data-caption="'+esc(title)+'"'))+'</div></article>';
   }
+  function duplicateResult(result,index){
+    const state=result.coverage||result.state,search=result.candidateSearch;
+    const items=result.items||[],previous=result.previous||[];
+    const stats=[];
+    if(Number.isInteger(search?.loaded))stats.push('Кандидатов Jira · '+search.loaded);
+    if(Number.isInteger(result.checked))stats.push('Проверено · '+result.checked);
+    stats.push('Совпадений · '+items.length);
+    const link=/^https:\/\/jit\.o3\.ru\/issues\/\?jql=/.test(search?.url)?
+      '<a target="_blank" rel="noopener" href="'+esc(search.url)+'">Уточнить запрос в Jira ↗</a>':'';
+    const reason=[result.reason,...(result.errors||[])].filter(Boolean).join(' ');
+    const note=state==='unavailable'?'Проверка не завершена.':
+      state==='partial'?(items.length?'Проверены не все кандидаты.':'В проверенной части совпадений нет. Проверены не все кандидаты.'):
+      !items.length?'Среди проверенных задач совпадений нет.':'';
+    const html='<div class="fc-ai-result"><div class="fc-tools"><small>'+stats.join('　')+'</small>'+link+'</div>'+
+      (result.repeated?'<small>Выполнена повторная проверка</small>':'')+
+      (note||reason?'<p>'+esc([note,reason].filter(Boolean).join(' '))+'</p>':'')+items.map(outcome).join('')+
+      (previous.length?'<h4>Найдены ранее · '+previous.length+'</h4>'+previous.map(outcome).join(''):'')+'</div>';
+    return index?'<details><summary>Предыдущая проверка · '+items.length+'</summary>'+html+'</details>':html;
+  }
+  async function checkDuplicates(history,node){
+    const run=async()=>{
+      try{
+        const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}'});
+        const data=JSON.parse(response.text);
+        if(!Array.isArray(data?.items))throw Error('Не удалось прочитать список совпадений.');
+        return data;
+      }catch(e){return {coverage:'unavailable',reason:e.message,items:[]}}
+    };
+    const first=await run();
+    let result=first;
+    if((first.coverage||first.state)==='partial'&&!first.restarted){
+      node.textContent='Проверены не все кандидаты. Повторяем поиск…';
+      result=await run();
+      result.repeated=true;
+      result.candidateSearch??=first.candidateSearch;
+    }
+    const seen=new Set(result.items.map(x=>x.key));
+    const earlier=result===first?[]:[...first.items];
+    if(['partial','unavailable'].includes(result.coverage||result.state)){
+      const last=history.at(-1)?.result;
+      earlier.push(...(last?.items||[]),...(last?.previous||[]));
+    }
+    result.previous=earlier.filter(x=>!seen.has(x.key)&&seen.add(x.key));
+    return result;
+  }
   function drawHistory(kind){
     if(!kind){drawHistory('jira');drawHistory('chat');return}
     const panel=$('[data-ai='+kind+']'),history=histories[kind];
     panel.querySelector('[data-action=clear-history]').hidden=!history.length;
+    if(kind==='jira'){
+      const run=panel.querySelector('[data-action=duplicates]');
+      run.textContent=history.length?'Повторить проверку':'Проверить дубли';
+      run.disabled=!!history.pending;
+      panel.querySelector('.fc-history').innerHTML=history.slice().reverse().map((h,i)=>duplicateResult(h.result,i)).join('');
+      return;
+    }
     panel.querySelector('.fc-history').innerHTML=history.slice().reverse().map((h,i)=>{
       const result=h.result,items=result.items||[],extra=result.additional||[];
       const note=fcrmAIResults({...result,items:[],state:extra.length?'checked':result.state},esc)
@@ -429,8 +484,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
           result=await fcrmMessage({type:'o3ds:related-discussions',requestId:crypto.randomUUID(),summary,description,channel,reply,historyChannel:channel,
             conversation:history.slice(0,retry?history.indexOf(retry):history.length).filter(x=>x.channel===channel&&x.reply).slice(-4).map(x=>({reply:x.reply}))});
         }else{
-          const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}'});
-          result=JSON.parse(response.text);
+          result=await checkDuplicates(history,node);
         }
       }catch(e){result={state:'unavailable',reason:e.message,items:[]}}
       finally{history.pending=false;trigger.disabled=false;if(channel)controls.inert=false;node.textContent=''}

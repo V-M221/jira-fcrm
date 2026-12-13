@@ -125,6 +125,31 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       b.setAttribute('aria-expanded',String(!open));b.closest('h4').nextElementSibling.hidden=open;return;
     }
     if(a==='transition')return leave(()=>transition(id));
+    if(a==='development')return leave(()=>{
+      const scroll=main().scrollTop;
+      const child=activeChild=openDevelopmentTask({host,project:id,source:data,request,esc});
+      child.addEventListener('close',async()=>{
+        activeChild=null;
+        if(!dlg.open||!child.returnValue)return;
+        const key=child.returnValue;
+        const sections=()=>all('.fc-list>details,.fc-operations>details,.fc-links>details');
+        const states=sections().map(x=>x.open);
+        const token=revision;
+        saving=true;main().inert=true;
+        try{
+          const latest=await read();
+          if(!dlg.open||token!==revision)return;
+          setData(latest);updateIssue(data);mark();dlg.dataset.changed='true';
+          view();
+          sections().forEach((x,i)=>x.open=states[i]??x.open);
+          main().scrollTop=scroll;
+          const row=q('[data-peer="'+key+'"]');
+          if(row){row.scrollIntoView({block:'nearest'});row.querySelector('button')?.focus({preventScroll:true})}
+          notice(key+' создана и связана с '+k);
+        }catch(e){fail(key+' создана и связана с '+k+'. Обновите карточку. '+e.message)}
+        finally{saving=false;main().inert=false}
+      },{once:true});
+    });
     if(a==='linked')return leave(()=>linked(id,b.dataset.field||'',b));
     if(a==='save')return commit();
   };

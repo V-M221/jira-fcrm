@@ -2,7 +2,7 @@ from pathlib import Path
 import zipfile
 base=Path(__file__).resolve().parents[1]
 src=base/'src/fcrm'
-with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.325.zip') as archive:
+with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.327.zip') as archive:
     js=archive.read('content.js').decode()
 def extract(start,end):
     a=js.index(start)
@@ -14,6 +14,7 @@ html="""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewpor
 <script>
 const CONFIG={rapidViewId:9349,customerFieldId:'customer',sprintFieldId:'sprint',epicFieldId:'epic'};
 const strategicDashboard={parseSprint:x=>x};
+const chrome={runtime:{sendMessage:async msg=>msg.mode==='design'?{ok:true,text:'<ftd_summary>Макет формы обращения</ftd_summary><ftd_description>Подготовить макет формы и состояния ошибок. '+(msg.clarification?.reply||'')+'</ftd_description>'}:{ok:false,error:'Доступно в расширении FCRM'}}};
 async function fetchDraftAdvice(operation,input){
  const theme=operation==='theme';
  const key=theme?(input.themeKey||data[0].key):input.componentId;
@@ -52,7 +53,7 @@ async function fetch(url,init={}){
  const u=new URL(url,'https://example.org'),parts=u.pathname.split('/'),last=parts.at(-1),result=x=>({ok:true,json:async()=>structuredClone(x)});
  const row=find(parts[5]),payload=JSON.parse(init.body||'{}');
  if(parts.includes('createmeta'))return result({values:last==='issuetypes'?issueTypes:[]});
- if(last==='components')return result(components);
+ if(last==='components')return result(parts.at(-2)==='FTD'?[{id:'98',name:'bank crm'}]:components);
  if(parts.includes('remotelink')){
   const bucket=web.get(row.key)||new Map();web.set(row.key,bucket);
   if(init.method==='DELETE')bucket.delete(last);
@@ -61,8 +62,8 @@ async function fetch(url,init={}){
  }
  if(payload.fields?.issuetype)payload.fields.issuetype=issueTypes.find(t=>t.id===payload.fields.issuetype.id);
  if(last==='issue'&&payload.fields){
-  const created={key:'FCRM-'+(2100+data.length),fields:{...payload.fields,status:{name:'Анализ'},components:components.filter(c=>c.id===payload.fields.components[0].id),issuelinks:[]}};
-  data.push(created);db.push(created);return result({key:created.key});
+  const created={key:(payload.fields.project?.key||'FCRM')+'-'+(2100+db.length),fields:{...payload.fields,status:{name:'Анализ'},components:payload.fields.project?.key==='FTD'?[{id:'98',name:'bank crm'}]:components.filter(c=>c.id===payload.fields.components[0].id),issuelinks:[]}};
+  if(created.key.startsWith('FCRM-'))data.push(created);db.push(created);return result({key:created.key});
  }
  if(init.method&&init.method!=='GET'){
   if(payload.fields){
@@ -94,13 +95,14 @@ async function fetch(url,init={}){
  if(url.includes('/user/'))return result(members);
  if(row)return result(row);
  const jql=u.searchParams.get('jql')||'';
+ if(jql.startsWith('key in (')){const issues=db.filter(x=>jql.slice(8,-1).split(',').includes(x.key));return result({issues,total:issues.length})}
  const issues=jql.includes('openSprints()')&&!jql.includes('futureSprints()')?data.filter(x=>x.fields.sprint?.some(s=>s.state==='active')):jql.includes('FTD-21')?dev:jql.includes('issuetype = Epic')?data.slice(0,4):data;
  return result({issues,total:issues.length});
 }
 const jiraPriorityService={options:async()=>priorities.map(label=>({label,value:label})),save:async(k,p)=>data.find(r=>r.key===k).fields.priority={name:p}};
 jiraPriorityService.icon=icon;
 document.addEventListener('click',e=>{if(e.target.closest('a')){e.preventDefault();alert('В расширении здесь откроется задача Jira.')}});
-"""+extract('function icon(name) {','    return { options, save, icon };')+extract('function getLinkedProjectGroupMeta(', 'function getPriorityBadgeClass(')+extract('function getPrioritySortWeight(', 'function parseTaskCreatedTimestamp(')+extract('  const makeLabelSuggestions =','  const bindLabelSuggestions =')+(src/'obi.js').read_text()+(src/'actions.js').read_text()+(src/'editor.js').read_text()+(src/'dashboard.js').read_text()+"""
+"""+extract('function icon(name) {','    return { options, save, icon };')+extract('function getLinkedProjectGroupMeta(', 'function getPriorityBadgeClass(')+extract('function getPrioritySortWeight(', 'function parseTaskCreatedTimestamp(')+extract('  const makeLabelSuggestions =','  const bindLabelSuggestions =')+(src/'obi.js').read_text()+(src/'development.js').read_text()+(src/'actions.js').read_text().replace('globalThis.chrome?.runtime','chrome?.runtime')+(src/'editor.js').read_text()+(src/'dashboard.js').read_text()+"""
 installFcrmObi();createFcrmTab().mount(document.querySelector('.fc-work'));
 </script></html>"""
 (base/'FCRM-demo.html').write_text(html)
