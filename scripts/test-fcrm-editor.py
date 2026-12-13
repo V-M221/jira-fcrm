@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.324.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.325.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -32,7 +32,10 @@ def route(r):
  if path.endswith('/comment'):
   start=int(params['startAt'][0])
   assert params['orderBy']==['-created']
-  return send(dict(total=21,startAt=start,comments=[dict(id=i,author=dict(displayName='Анна Романова',avatarUrls={'48x48':'/large-avatar'} if i%3==0 else {'24x24':'/missing'} if i%3==1 else {}),created='2026-12-10T12:00:00Z',body='Сообщение '+str(i)) for i in range(start,min(21,start+int(params['maxResults'][0])))]))
+  bodies=['[~anna] Задача возвращена на *доработку*.\nПереведите задачу на проверку.',
+          'Вопросы по _{color:#DE350B}добавляем СБП{color}_.\nh1. GROUP_OPERATION_TYPE_C2C_PARTNER\n* Уточнить {color:#DE350B}CREDIT_CARD_SBER_QR{color}\n* [Описание|https://example.org/doc]',
+          '<img src=x onerror=alert(1)>\n{code}*текст*{code}\n||Код||Тип||\n|1|СБП|']
+  return send(dict(total=21,startAt=start,comments=[dict(id=i,author=dict(displayName='Анна Романова',avatarUrls={'48x48':'/large-avatar'} if i%3==0 else {'24x24':'/missing'} if i%3==1 else {}),created='2026-12-10T12:00:00Z',body=bodies[i] if i<len(bodies) else 'Сообщение '+str(i)) for i in range(start,min(21,start+int(params['maxResults'][0])))]))
  if path=='/large-avatar':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><rect width="1200" height="1200" fill="#287be0"/><circle cx="600" cy="425" r="220" fill="white"/><circle cx="600" cy="1160" r="465" fill="white"/></svg>')
  if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
  if path=='/missing':return r.fulfill(status=404)
@@ -117,7 +120,7 @@ with sync_playwright() as pw:
  if(m.mode==='search_fcrm')return cb({ok:true,text:JSON.stringify({items:[{key:'FCRM-42',title:'Пример дубля',summary:'Раз. Два. Три. Лишнее.',reason:'Ошибка совпадает. Тот же сценарий.',confidence:'high',kind:'duplicate'}]})});
  if(m.type==='o3ds:related-discussions'&&m.channel){
   (window.channelsSeen??=[]).push(m.channel);
-  return cb({ok:true,state:'checked',items:[{url:'https://chatzone.o3t.ru/ozon/pl/'+ 'b'.repeat(26),title:'Запрос',channel:'crmcs',summary:'Обсудили ошибку.',reason:'Тот же сценарий. Совпадает объект.',confidence:'medium'}]});
+  return cb({ok:true,state:'partial',additional:['crmcs','case-study'].map((channel,i)=>({channel,url:'https://chatzone.o3t.ru/ozon/pl/'+('cd'[i]).repeat(26),title:'Результат '+channel,summary:'Сходный сценарий.',reason:'Та же ошибка.',flags:['Другой канал','Нет сообщения с подтверждённой датой']})),items:[{url:'https://chatzone.o3t.ru/ozon/pl/'+ 'b'.repeat(26),title:'Запрос',channel:'crmcs',summary:'Обсудили ошибку.',reason:'Тот же сценарий. Совпадает объект.',confidence:'medium'}]});
  }
  if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
  if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
@@ -227,7 +230,7 @@ with sync_playwright() as pw:
  badge_ai.click()
  assert h.locator('tr.fc-current').count()
  assert d.locator('summary').all_text_contents()[:3]==['Основное','Планирование','Участники']
- assert d.locator('summary').all_text_contents()[4:7]==['Задача проекта · 0','В проекте · 1','Другие связи · 0']
+ assert d.locator('summary').all_text_contents()[5:8]==['Задача проекта · 0','В проекте · 1','Другие связи · 0']
  assert d.locator('.fc-person').count()==3
  d.locator('.fc-person img[src$="/photo"]').wait_for()
  d.locator('.fc-person img[src$="/missing"]').wait_for(state='detached')
@@ -299,10 +302,22 @@ with sync_playwright() as pw:
  field('type');select('2');save(True)
  assert f['issuetype']['id']=='2'
  def action(a):d.locator('[data-action='+a+']').first.click()
- d.locator('[data-ai] summary').click()
+ d.locator('[data-ai=jira] summary').click()
+ assert not d.locator('[data-ai=chat]').evaluate('e=>e.open')
  assert not d.locator('[data-ai] :is([data-action=ready],[data-action=theme],[data-action=component],[data-state-ai])').count()
  d.locator('[data-comments] summary').click()
  d.locator('.fc-comments article').nth(19).wait_for()
+ assert d.locator('[data-comments]').evaluate('e=>e.parentElement.previousElementSibling.querySelector(".fc-description") && e.nextElementSibling.querySelector("[data-action=new]")!==null')
+ bodies=d.locator('.fc-comments .fc-comment-body')
+ assert bodies.first.locator('.fc-mention').inner_text()=='@anna'
+ assert bodies.first.locator('b').inner_text()=='доработку'
+ assert bodies.nth(1).locator('h1').inner_text()=='GROUP_OPERATION_TYPE_C2C_PARTNER'
+ assert bodies.nth(1).locator('i .fc-wiki-color').inner_text()=='добавляем СБП'
+ assert bodies.nth(1).locator('.fc-wiki-color').last.inner_text()=='CREDIT_CARD_SBER_QR'
+ assert bodies.nth(1).locator('a').get_attribute('href')=='https://example.org/doc'
+ assert not bodies.nth(2).locator('img').count()
+ assert bodies.nth(2).locator('pre code').inner_text()=='*текст*'
+ assert bodies.nth(2).locator('td').last.inner_text()=='СБП'
  avatars=d.locator('.fc-comments .fc-avatar')
  photo=avatars.first.locator('img')
  avatars.first.scroll_into_view_if_needed()
@@ -323,13 +338,21 @@ with sync_playwright() as pw:
  card.get_by_text('Связать',exact=True).click()
  assert d.locator('.fc-operation input').input_value()=='FCRM-42'
  action('cancel')
+ d.locator('[data-ai=chat] summary').click()
  rows=d.locator('.fc-channels [data-row]')
  for i in [0,1]:rows.nth(i).locator('input').check()
  rows.nth(1).locator('[aria-label="Канал выше"]').click()
  action('threads');action('next')
  d.locator('[data-question]').fill('Подробности');action('refine')
  assert page.evaluate('channelsSeen.map(x=>x.split("/").pop())')==['cs_incident_techsup','bank-crm-dev','bank-crm-dev']
+ card=d.locator('[data-ai=chat] .fc-history article').first
  assert 'средняя' in card.inner_text()
+ assert 'FCRM-42' not in d.locator('[data-ai=chat]').inner_text()
+ assert d.locator('[data-ai=chat] .fc-ai-result').first.locator('article').count()==3
+ assert d.locator('[data-ai=chat] .fc-extra-threads').first.locator('article').count()==2
+ d.locator('[data-ai=jira] [data-action=clear-history]').click()
+ assert not d.locator('[data-ai=jira] article').count()
+ assert d.locator('[data-ai=chat] article').count()==9
  card.get_by_text('Связать',exact=True).click()
  assert '/pl/' in d.locator('.fc-operation input').first.input_value()
  action('cancel');action('reset')

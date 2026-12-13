@@ -2,7 +2,7 @@ from pathlib import Path
 import zipfile
 base=Path(__file__).resolve().parents[1]
 src=base/'src/fcrm'
-with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.324.zip') as archive:
+with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.325.zip') as archive:
     js=archive.read('content.js').decode()
 def extract(start,end):
     a=js.index(start)
@@ -14,6 +14,12 @@ html="""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewpor
 <script>
 const CONFIG={rapidViewId:9349,customerFieldId:'customer',sprintFieldId:'sprint',epicFieldId:'epic'};
 const strategicDashboard={parseSprint:x=>x};
+async function fetchDraftAdvice(operation,input){
+ const theme=operation==='theme';
+ const key=theme?(input.themeKey||data[0].key):input.componentId;
+ const title=theme?find(key)?.fields.summary:input.componentName;
+ return {state:'checked',items:[{key,title,reason:'Демонстрационные данные'}]};
+}
 const data=[];
 const themes=['Обращения клиентов','Диспуты','Уведомления','Платежи и переводы'];
 const titles=['Обновить форму обращения','Проверить срок ответа','Добавить фильтр по статусу','Согласовать текст ошибки','Настроить журнал изменений','Обновить справочник причин','Автоматизировать проверку','Добавить поиск по ID'];
@@ -74,6 +80,11 @@ async function fetch(url,init={}){
   }
   else if(init.method==='DELETE')for(const x of db)x.fields.issuelinks=x.fields.issuelinks.filter(l=>l.id!==last);
   return result({});
+ }
+ if(last==='comment'){
+  const comments=[{id:2,author:members[0],created:'2026-12-09T22:32:00+03:00',body:'[~anna] Проверьте *статус* обращения.'},
+    {id:1,author:members[1],created:'2026-12-09T22:30:00+03:00',body:'h3. Правила отображения\\n* Показывать {color:#DE350B}причину отказа{color}\\n* Сохранить код {{GROUP_OPERATION_TYPE}}'}];
+  return result({comments:comments.slice(0,Number(u.searchParams.get('maxResults'))),total:comments.length,startAt:0});
  }
  if(last==='field')return result([{id:'customfield_42',name:'Story Points'}]);
  if(last==='transitions')return result({transitions:statuses.map((name,i)=>({name,id:String(i)}))});
