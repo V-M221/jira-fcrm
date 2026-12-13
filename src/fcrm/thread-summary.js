@@ -23,15 +23,13 @@ async function summarizeThread(url,key,token,stage){
   const link=summaryThreadUrl(url);
   if(!link||!/^([A-Z][A-Z0-9_]*)-\d+$/.test(key))throw Error('Проверьте ссылку на тред chatZone.');
   stage('source');
-  const end=link.split('/').at(-1),api='https://chatzone.o3t.ru/api/v4/';
+  const api='https://chatzone.o3t.ru/api/v4/';
   const get=async path=>{
     const r=await fetch(api+path,{credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
     if(!r.ok)throw Error(r.status===401?'Войдите в chatZone.':'chatZone не вернул данные (HTTP '+r.status+').');
     return r.json();
   };
-  const {posts}=await get('posts/'+end+'/thread');
-  const selected=posts?.[end],root=selected?.root_id||selected?.id;
-  if(!root||!posts[root]||selected.id!==end)throw Error('Не удалось прочитать тред chatZone.');
+  const {posts,rootId:root}=await chatZoneSource(link,1,(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(10000)}));
   const authors=new Map();
   const messages=Object.values(posts).filter(p=>!p.delete_at&&(p.id===root||p.root_id===root)&&typeof p.message==='string'&&p.message.trim())
     .sort((a,b)=>a.create_at-b.create_at).map(p=>{

@@ -578,8 +578,7 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & [data-thread-close]{width:32px;padding:0!important;font-size:21px!important}
  & [data-thread-status]{border:0;border-radius:10px;padding:10px 12px;font-weight:400}
  & [data-thread-status][data-tone=info]{background:var(--soft);color:var(--muted)}
- & [data-thread-status][data-tone=progress]{background:var(--accent);color:var(--o3-blue)}
- & [data-thread-status][data-tone=progress]::before{content:'';display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:8px;vertical-align:-2px;animation:fc-spin .8s linear infinite}
+ & [data-thread-status][data-tone=progress]{background:transparent;color:var(--muted);padding:4px 0 8px}
  & .ozon-ext-section-card{border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:none!important;background:transparent!important}
  & .ozon-ext-section-head{background:transparent!important}
  & .ozon-thread-actions{gap:8px}
@@ -592,7 +591,6 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & .ozon-thread-proposal{grid-template-columns:auto minmax(0,1fr) minmax(208px,43%)}
  & .ozon-thread-link-check{accent-color:#005bff;width:16px;height:16px}
 }
-@keyframes fc-spin{to{transform:rotate(360deg)}}
 #ozon-structure-root .fc-work .fc-details{
  &.fc-expanded{width:100vw!important}
  &.fc-expanded .fc-resizer{display:none}
@@ -995,4 +993,16 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & .fc-result-icon:hover{border-color:currentColor}
  & :is([data-thread-discussions],[data-thread-early-duplicates])>ul>li{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;align-items:start;gap:8px}
  & [data-thread-discussion-results] strong a{overflow-wrap:anywhere;white-space:normal}
+}
+
+@keyframes fc-request-sweep{from{background-position:-42% 0}to{background-position:142% 0}}
+:is(html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard,#ozon-thread-sidebar.ozon-ext-sidebar,#ozon-structure-root .fc-work .fc-editor .fc-ai-status) progress:not([value]){
+ appearance:none!important;display:block;width:100%;height:3px!important;min-height:0;
+ margin:8px 0 0;padding:0;border:0;border-radius:4px;box-shadow:none;overflow:hidden;
+ background:linear-gradient(90deg,transparent,#528fff 25%,#005bff 60%,transparent) 0 0/28% 100% no-repeat,color-mix(in srgb,#3385ff 13%,transparent);
+ animation:fc-request-sweep 1.65s ease-in-out -.55s infinite;
+}
+:is(#ozon-thread-sidebar,#ozon-structure-root .fc-work .fc-editor .fc-ai-status) progress:not([value])::-webkit-progress-bar{background:transparent;border:none;box-shadow:none}
+@media (prefers-reduced-motion:reduce){
+ :is(#ozon-thread-sidebar,#ozon-structure-root .fc-work .fc-editor .fc-ai-status) progress:not([value]){animation:none!important;background-position:center!important}
 }

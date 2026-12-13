@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.329.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.330.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -128,7 +128,7 @@ def route(r):
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
-  if os.getenv('FCRM_MIXED') and 'labels = fcrm_umb_epic ORDER BY key ASC' in query and params.get('fields')==['summary,status,issuelinks']:return r.fulfill(status=503,json={})
+  if os.getenv('FCRM_MIXED') and 'labels = fcrm_umb_epic ORDER BY key ASC' in query and params.get('fields')==['summary,status,components,description']:return r.fulfill(status=503,json={})
   if dev_test and query.startswith('key in ('):
    selected=[db[x] for x in query[8:-1].split(',') if x in db]
    return send(dict(issues=selected,total=len(selected)))
@@ -158,6 +158,10 @@ with sync_playwright() as pw:
   (window.channelsSeen??=[]).push(m.channel);
   if(window.slow&&channelsSeen.length===1)return setTimeout(()=>cb({ok:true,state:'unavailable',reason:'Сбой канала',items:[]}),700);
   return cb({ok:true,state:'partial',additional:['crmcs','case-study'].map((channel,i)=>({channel,url:'https://chatzone.o3t.ru/ozon/pl/'+('cd'[i]).repeat(26),title:'Результат '+channel,summary:'Сходный сценарий.',reason:'Та же ошибка.',flags:['Другой канал','Нет сообщения с подтверждённой датой']})),items:[{url:'https://chatzone.o3t.ru/ozon/pl/'+ 'b'.repeat(26),title:'Запрос',channel:'crmcs',summary:'Обсудили ошибку.',reason:'Тот же сценарий. Совпадает объект.',confidence:'medium'}]});
+ }
+ if(m.mode==='thread'&&window.chatError){
+  window.chatError=false;
+  return setTimeout(()=>cb({ok:false,errorCode:'CHATZONE_FORBIDDEN',error:'chatZone · ссылка №1. Нет доступа к сообщению (403). Проверьте доступ к каналу.'}),1200);
  }
  if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
  if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
@@ -866,7 +870,18 @@ with sync_playwright() as pw:
  w.wait_for(state='detached')
  h.locator('[data-create]').click();h.locator('[data-do=auto]').click()
  w.locator('[name=urls]').fill('https://chatzone.o3t.ru/ozon/pl/abcdefghijklmnopqrstuvwxyz')
+ page.evaluate('window.chatError=true')
  submit_sources()
+ status=w.locator('[data-thread-status]')
+ status.locator('progress').wait_for()
+ assert status.locator('progress').evaluate('e=>getComputedStyle(e).height')=='3px'
+ if not os.getenv('FCRM_MIXED'):status.screenshot(path='loading330.png')
+ page.wait_for_function("document.querySelector('[data-thread-status]').textContent.includes('(403)')")
+ assert 'DeepSeek' not in status.inner_text()
+ assert 'Исходные данные' in w.locator('[aria-current=step]').inner_text()
+ assert not status.locator('progress').count()
+ assert w.locator('[name=urls]').input_value().endswith('abcdefghijklmnopqrstuvwxyz')
+ w.locator('[data-thread-source] button[type=submit]').click()
  w.locator('[data-thread-preflight]').get_by_text('FCRM-2',exact=False).first.wait_for()
  assert 'Проверка дублей' in w.locator('[aria-current=step]').inner_text()
  if not os.getenv('FCRM_MIXED'):w.locator('.ozon-thread-navigation').screenshot(path='steps329.png')

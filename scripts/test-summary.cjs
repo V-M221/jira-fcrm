@@ -9,7 +9,7 @@ const id='a'.repeat(26),person='b'.repeat(26),link='https://chatzone.o3t.ru/team
   assert(JSON.stringify(catalog.flows).includes('"'+id+'"'));
  }
  const stages=[];
- const summarize=vm.runInNewContext(fs.readFileSync(__dirname+'/../src/fcrm/thread-summary.js','utf8')+';summarizeThread',{
+ const summarize=vm.runInNewContext(fs.readFileSync(__dirname+'/../src/fcrm/chatzone-source.js','utf8')+'\n'+fs.readFileSync(__dirname+'/../src/fcrm/thread-summary.js','utf8')+';summarizeThread',{
   ...env,fetch:async url=>{
     if(url.endsWith('/users/'+person))return Response.json({id:person,first_name:'Иван',last_name:'Орлов'});
     assert(url.endsWith('/posts/'+id+'/thread'));
