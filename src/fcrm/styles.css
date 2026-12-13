@@ -848,3 +848,6 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  display:inline-flex;align-items:center;gap:6px;vertical-align:middle;
  & .fc-owner-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
+
+#ozon-structure-root .obi-compact-select .fc-type-option>svg{width:16px;height:16px;flex:none;vertical-align:middle}
+#ozon-structure-root .obi-compact-select .obi-compact-select-value.fc-type-option>svg{margin-right:8px;vertical-align:-3px}

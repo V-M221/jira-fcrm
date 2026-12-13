@@ -563,9 +563,9 @@ async function createFcrmIssue({host,esc,options,notice,details,onCreated}){
         if(!res.ok){if(res.status<500)attempted=false;throw Error([...(receipt.errorMessages||[]),...Object.values(receipt.errors||{})].join(' · ')||'Jira · HTTP '+res.status)}
         if(!/^FCRM-\d+$/.test(receipt.key))throw Error('Jira не вернула ключ задачи');
         created=receipt.key;dirty=false;
-        q('.fc-list').innerHTML='<h3>Создана <a href="https://jit.o3.ru/browse/'+created+'" target="_blank" rel="noopener">'+created+' ↗</a></h3><p>'+esc(summary)+'</p>';
-        q('.fc-foot').innerHTML='<button data-do="close">Готово</button>';
-        try{await onCreated(created)}catch{message('Задача создана. Обновите таблицу, чтобы увидеть её.')}
+        dlg.close();
+        details(created);
+        try{await onCreated(created)}catch{notice('Задача '+created+' создана. Обновите таблицу, чтобы увидеть её.')}
       }
     }catch(error){message((attempted&&!created?'Результат не подтверждён. Проверьте Jira перед повтором. ':'')+error.message)}
     finally{locked=false;q('.fc-list').inert=false;q('.fc-foot').inert=false;b.textContent=caption}

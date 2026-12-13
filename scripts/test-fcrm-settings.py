@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.323.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.324.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -55,7 +55,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.323'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.324'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -103,7 +103,11 @@ with sync_playwright() as pw:
   assert icon.get_attribute('title')==icon.get_attribute('aria-label') and icon.get_attribute('title')
  assert not h.locator('.fc-sprint small').count()
  assert page.locator('select:visible').count()==0
+ before=len(jira)
  choose('[data-preset]','1')
+ assert len(jira)==before
+ assert h.locator('[data-filter=status]').input_value()=='__open__'
+ assert h.locator('[data-count]').inner_text()=='16'
  assert h.locator('[data-preset] option:checked').inner_text()=='Бэклог по тематикам'
  panel()
  assert h.locator('[data-remove]').evaluate_all('xs=>xs.map(e=>e.dataset.remove)')==['component','tree']
@@ -285,5 +289,19 @@ with sync_playwright() as pw:
  assert choices.locator('svg').count()==2
  page.keyboard.press('Escape')
  choices.wait_for(state='detached')
+ for start in ['active','all']:
+  choose('[data-scope]',start)
+  h.locator('tbody [data-toggle]').first.wait_for()
+  choose('[data-filter=status]','Done')
+  before=len(jira)
+  choose('[data-preset]','1')
+  h.locator('tbody [data-toggle]').first.wait_for()
+  assert h.locator('[data-scope]').input_value()=='current'
+  assert 'Активные, будущие и бэклог' in h.locator('[data-scope]+span button').first.inner_text()
+  assert 'Не закрытые' in h.locator('[data-filter=status]+span button').first.inner_text()
+  assert h.locator('[data-count]').inner_text()=='16'
+  assert sum('/backlog?' in u for u in jira[before:])==1
+  assert any('openSprints' in u and 'futureSprints' in u for u in jira[before:])
+  choose('[data-preset]','0')
  assert not errors, errors
  print('PANEL OK')

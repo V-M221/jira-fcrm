@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.323.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.324.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -38,7 +38,7 @@ def route(r):
  if path=='/missing':return r.fulfill(status=404)
  if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM',archived=False)])
  if path.endswith('/issuetypes/2'):return send(dict(values=[dict(fieldId=x) for x in ('summary','description','components')]))
- if '/createmeta/' in path:return send(dict(values=[dict(id='2',name='Ошибка')]))
+ if '/createmeta/' in path:return send(dict(values=[dict(id=str(i),name=n) for i,n in zip([1,3,2,4,5,6],['История','Задача','Ошибка','Улучшение','Epic','Заявка'])]))
  if '/remotelink' in path:
   if r.request.method=='GET':return send(web)
   if r.request.method!='POST':web.clear()
@@ -518,6 +518,14 @@ with sync_playwright() as pw:
  def do(a):create.locator('[data-do='+a+']').click()
  before=len(writes)
  do('manual')
+ kind=create.locator('[data-kind]+.obi-compact-select')
+ kind.locator('button').first.click()
+ assert kind.locator('[role=option] svg').count()==6
+ assert not kind.locator('[role=option]').first.locator('svg').count()
+ assert len(set(kind.locator('[role=option] svg').evaluate_all('xs=>xs.map(e=>e.innerHTML)')))==6
+ kind.locator('[data-value="2"]').click()
+ assert kind.locator('.obi-compact-select-value svg').count()==1
+ assert kind.locator('.obi-compact-select-value').inner_text()=='Ошибка'
  create.locator('[data-summary]').fill('Мой черновик')
  assert not create.locator('[data-sources]').is_visible()
  create.locator('.fc-foot [data-do=close]').click()
@@ -532,6 +540,23 @@ with sync_playwright() as pw:
  do('discard');create.wait_for(state='detached')
  assert len(writes)==before
  h.locator('[data-create]').click()
+ do('manual')
+ for key,val in [('kind','2'),('part','1')]:
+  wrap=create.locator('[data-'+key+']+.obi-compact-select')
+  wrap.locator('button').first.click()
+  wrap.locator('[data-value="'+val+'"]').click()
+ create.locator('[data-summary]').fill('Проверка ручного создания')
+ pages=len(page.context.pages)
+ do('create')
+ create.wait_for(state='detached')
+ d.locator('.fc-title').get_by_text('Проверка ручного создания').wait_for()
+ assert 'FCRM-99' in d.locator('.fc-bar strong').first.inner_text()
+ assert len(page.context.pages)==pages
+ assert len(writes)==before+1 and writes[-1][0]=='/rest/api/2/issue'
+ op('close');d.wait_for(state='detached')
+ writes.pop()
+ db.pop('FCRM-99')
+ h.locator('[data-create]').click()
  do('auto')
  w=page.locator('#ozon-thread-sidebar')
  w.locator('[name=sourceIssue]').fill('OB-5')
@@ -541,7 +566,10 @@ with sync_playwright() as pw:
   for key in ('issueType','component'):
    slot=w.locator('[data-thread-picker='+key+']')
    slot.locator('.obi-compact-select-trigger').click()
-   slot.locator('[role=option]:not(:disabled)').first.click()
+   if key=='issueType':
+    slot.locator('[role=option]').filter(has_text='Ошибка').first.click()
+    assert slot.locator('.obi-compact-select-value svg').count()==1
+   else:slot.locator('[role=option]:not(:disabled)').first.click()
   w.locator('[data-thread-source] button[type=submit]').click()
  submit_sources()
  w.locator('[data-thread-related]').get_by_text('Макет',exact=False).first.wait_for()
@@ -586,7 +614,9 @@ with sync_playwright() as pw:
  assert 'duplicates' in page.evaluate('calls')
  assert not any(path=='/rest/api/2/issue' for path,_ in writes)
  w.locator('[data-thread-confirm-duplicate]').click()
- w.locator('[data-thread-result]').get_by_text('В проекте · FTD-31',exact=False).wait_for()
+ try:w.locator('[data-thread-result]').get_by_text('В проекте · FTD-31',exact=False).wait_for()
+ except Exception:
+  print(w.inner_text()[-700:]);raise
  assert {x['outwardIssue']['key'] for x in db['FCRM-99']['fields']['issuelinks']}=={'OB-5','FTD-31'}
  if os.getenv('FCRM_MIXED'):
   assert 'Тред chatZone 1|https://chatzone.o3t.ru/ozon/pl/12345678901234567890123456' in db['FCRM-99']['fields']['description']

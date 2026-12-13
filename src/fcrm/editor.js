@@ -501,7 +501,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   }
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
-    main().innerHTML='<select data-choice aria-label="'+esc(labels[id])+'">'+options(pairs,'')+'</select>';
+    main().innerHTML='<select data-choice '+(id==='type'?'data-issue-type ':'')+'aria-label="'+esc(labels[id])+'">'+options(pairs,'')+'</select>';
     write=()=>{
       const v=q('[data-choice]').value;
       if(!v||!items.some(([key])=>key===v))throw Error('Выберите значение');

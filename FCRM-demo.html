@@ -850,6 +850,9 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  display:inline-flex;align-items:center;gap:6px;vertical-align:middle;
  & .fc-owner-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
+
+#ozon-structure-root .obi-compact-select .fc-type-option>svg{width:16px;height:16px;flex:none;vertical-align:middle}
+#ozon-structure-root .obi-compact-select .obi-compact-select-value.fc-type-option>svg{margin-right:8px;vertical-align:-3px}
 </style>
 <div id="ozon-structure-root"><header><b>FCRM</b>Бэклог<span>Демо · Тестовые данные</span></header><section class="fc-work"></section></div>
 <script>
@@ -1183,6 +1186,31 @@ function getLinkedProjectGroupMeta(issueKey, isProjectTaskBlock) {
         }
     });
 });
+function getJiraIssueTypeIconSvg(issueTypeName) {
+  const t = String(issueTypeName || 'Задача').trim();
+  const low = t.toLowerCase();
+  if (low === 'epic' || low === 'эпик' || low.includes('epic') || low.includes('эпик')) {
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#9333EA"/><path d="M8.8 3.5L4.8 8.7H7.7L7.2 12.5L11.2 7.3H8.3L8.8 3.5Z" fill="#FFFFFF"/></svg>';
+  }
+  if (low.includes('bug') || low.includes('ошибк') || low.includes('дефект') || low.includes('инцидент')) {
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#DC2626"/><circle cx="8" cy="8" r="2.8" fill="#FFFFFF"/></svg>';
+  }
+  if (low.includes('story') || low.includes('истори') || low.includes('feature') || low.includes('фича')) {
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#16A34A"/><path d="M5 4.2H11V12L8 9.8L5 12V4.2Z" fill="#FFFFFF"/></svg>';
+  }
+  if (low.includes('аналит') || low.includes('analysis') || low.includes('research') || low.includes('исслед')) {
+    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#0284C7"/><circle cx="7.5" cy="7.5" r="2.5" stroke="#FFFFFF" stroke-width="1.6"/><path d="M9.5 9.5L11.8 11.8" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  }
+  if (/улучшен|improvement/.test(low)) {
+    return '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#00867C"/><path d="M8 12V4.5M4.7 7.8 8 4.5l3.3 3.3" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  if (/заявк|request/.test(low)) {
+    return '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#B45309"/><path d="M5 4.5h6v7H5zM7 7h2M7 9h2" fill="none" stroke="white" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  // Задача / Task / Разработка (стандартный синий чекбокс Jira Task)
+  return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#2563EB"/><path d="M4.8 8.2L7 10.4L11.3 5.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+
 // Adapted from ozon-sed-dashboard, preview-widget-ui.js (InputSelect 400).
 function installFcrmObi(){
   const selectSelector='#ozon-structure-root select';
@@ -1193,6 +1221,12 @@ function installFcrmObi(){
     enhanced.add(select);
     const label = select.closest('label');
     const labelText = select.getAttribute('aria-label') || (label ? Array.from(label.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent).join(' ').trim() : '') || 'Выбор';
+    const issueType=select.matches('[data-kind],[name="issueType"],[data-filter="type"],[data-issue-type]');
+    function addTypeIcon(node,item){
+      if(!item?.value||(!issueType&&!select.closest('[data-thread-picker="issueType"]')))return;
+      node.classList.add('fc-type-option');
+      node.insertAdjacentHTML('afterbegin',getJiraIssueTypeIconSvg(item.textContent));
+    }
     const priority=select.hasAttribute('data-priority-select');
     function decorate(el,name){
       el.querySelector('.ozon-priority-icon')?.remove();
@@ -1241,6 +1275,7 @@ function installFcrmObi(){
       trigger.setAttribute('aria-label',title);
       if(caption.isConnected)trigger.title=title;
       statusBadge(value,option);
+      addTypeIcon(value,option);
       if(priority&&option)decorate(value,option.textContent);
       trigger.disabled = select.disabled;
       if (trigger.disabled) close(false);
@@ -1253,6 +1288,7 @@ function installFcrmObi(){
         choice.tabIndex = -1; choice.textContent = item.textContent;
         choice.dataset.value=item.value;
         statusBadge(choice,item);
+        addTypeIcon(choice,item);
         if(priority)decorate(choice,item.textContent);
         choice.addEventListener('click', event => {
           event.preventDefault();
@@ -1918,9 +1954,9 @@ async function createFcrmIssue({host,esc,options,notice,details,onCreated}){
         if(!res.ok){if(res.status<500)attempted=false;throw Error([...(receipt.errorMessages||[]),...Object.values(receipt.errors||{})].join(' · ')||'Jira · HTTP '+res.status)}
         if(!/^FCRM-\d+$/.test(receipt.key))throw Error('Jira не вернула ключ задачи');
         created=receipt.key;dirty=false;
-        q('.fc-list').innerHTML='<h3>Создана <a href="https://jit.o3.ru/browse/'+created+'" target="_blank" rel="noopener">'+created+' ↗</a></h3><p>'+esc(summary)+'</p>';
-        q('.fc-foot').innerHTML='<button data-do="close">Готово</button>';
-        try{await onCreated(created)}catch{message('Задача создана. Обновите таблицу, чтобы увидеть её.')}
+        dlg.close();
+        details(created);
+        try{await onCreated(created)}catch{notice('Задача '+created+' создана. Обновите таблицу, чтобы увидеть её.')}
       }
     }catch(error){message((attempted&&!created?'Результат не подтверждён. Проверьте Jira перед повтором. ':'')+error.message)}
     finally{locked=false;q('.fc-list').inert=false;q('.fc-foot').inert=false;b.textContent=caption}
@@ -2443,7 +2479,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   }
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
-    main().innerHTML='<select data-choice aria-label="'+esc(labels[id])+'">'+options(pairs,'')+'</select>';
+    main().innerHTML='<select data-choice '+(id==='type'?'data-issue-type ':'')+'aria-label="'+esc(labels[id])+'">'+options(pairs,'')+'</select>';
     write=()=>{
       const v=q('[data-choice]').value;
       if(!v||!items.some(([key])=>key===v))throw Error('Выберите значение');
@@ -2958,25 +2994,6 @@ function createFcrmTab() {
     return openFcrmEditor({typeIcon:getJiraIssueTypeIconSvg,related,quickAction,epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
       sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
   }
-  function getJiraIssueTypeIconSvg(issueTypeName) {
-    const t = String(issueTypeName || 'Задача').trim();
-    const low = t.toLowerCase();
-    if (low === 'epic' || low === 'эпик' || low.includes('epic') || low.includes('эпик')) {
-      return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" title="Тип задачи: ' + esc(t) + '"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#9333EA"/><path d="M8.8 3.5L4.8 8.7H7.7L7.2 12.5L11.2 7.3H8.3L8.8 3.5Z" fill="#FFFFFF"/></svg>';
-    }
-    if (low.includes('bug') || low.includes('ошибк') || low.includes('дефект') || low.includes('инцидент')) {
-      return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" title="Тип задачи: ' + esc(t) + '"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#DC2626"/><circle cx="8" cy="8" r="2.8" fill="#FFFFFF"/></svg>';
-    }
-    if (low.includes('story') || low.includes('истори') || low.includes('feature') || low.includes('фича')) {
-      return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" title="Тип задачи: ' + esc(t) + '"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#16A34A"/><path d="M5 4.2H11V12L8 9.8L5 12V4.2Z" fill="#FFFFFF"/></svg>';
-    }
-    if (low.includes('аналит') || low.includes('analysis') || low.includes('research') || low.includes('исслед')) {
-      return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" title="Тип задачи: ' + esc(t) + '"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#0284C7"/><circle cx="7.5" cy="7.5" r="2.5" stroke="#FFFFFF" stroke-width="1.6"/><path d="M9.5 9.5L11.8 11.8" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/></svg>';
-    }
-    // Задача / Task / Разработка (стандартный синий чекбокс Jira Task)
-    return '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;" title="Тип задачи: ' + esc(t) + '"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#2563EB"/><path d="M4.8 8.2L7 10.4L11.3 5.8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  }
-
   function avatar(r){
     const initials=r.owner.trim().split(/\s+/).slice(0,2).map(p=>p[0]).join('').toUpperCase();
     let img='';
@@ -3166,7 +3183,9 @@ function createFcrmTab() {
       await new Promise(resolve=>setTimeout(resolve,20));
       if(signal.aborted)return;
     }catch(e){if(signal.aborted)return;error=e.message||'Нет подключения к Jira'}
-    stage=-1;if(draft)paint();else shell();
+    stage=-1;
+    if(cfg().groups.includes('tree')&&prefs.filters.q?.trim())depth=Infinity;
+    if(draft)paint();else shell();
   }
   function reset(){open.clear();extra.clear();showDev=false;depth=0}
   const options=(pairs,v)=>pairs.map(([k,n])=>'<option value="'+esc(k)+'" '+(k===v?'selected':'')+'>'+esc(n)+'</option>').join('');
@@ -3671,9 +3690,19 @@ function bindSettingsDrag(host, getOrder, render) {
     host.onchange=e=>{
       const t=e.target,a=t.dataset;
       if('preset'in a){
-        if(prefs.i===+t.value||!views[+t.value])return;
-        clearTimeout(timer);prefs.i=+t.value;reset();save();
+        const index=Number(t.value),backlog=index===1;
+        if(!views[index]||(!backlog&&prefs.i===index))return;
+        clearTimeout(timer);
+        prefs.i=index;
+        if(backlog)prefs.filters.status='__open__';
+        save();
+        if(backlog&&scope!=='current'){
+          scope='current';
+          return load();
+        }
+        reset();
         if(treeSearch())depth=Infinity;
+        if(backlog)return shell();
         $('.fc-scroll').scrollTo?.(0,0);
         paint();return;
       }
