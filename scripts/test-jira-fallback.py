@@ -4,7 +4,7 @@ from pathlib import Path
 import asyncio
 from playwright.async_api import async_playwright
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.322.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.323.zip')
 receiver=archive.read('issue-enhance.js').decode().split('// Runs in the isolated world')[1].split('\n',1)[1]
 async def run(pw):
  b=await pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
@@ -32,6 +32,8 @@ async def run(pw):
  await dash.add_init_script("window.chrome=window.chrome||{};window.chrome.tabs={query:async()=>[{id:1}],sendMessage:async(id,msg)=>window.sendToTab(msg)}")
  dash.on('pageerror',lambda e:print(e,flush=True))
  await dash.goto('https://mock.test/popup.html#fcrm',wait_until='domcontentloaded',timeout=5000)
+ assert not requests
+ await dash.locator('[data-start-scope=current]').click()
  await dash.locator('[data-toggle]').first.wait_for(timeout=5000)
  assert not requests[0][0] and all(x[0] for x in requests[1:]) and any('search?' in u for _,u in requests)
  print('Dashboard 401 → Jira page OK')

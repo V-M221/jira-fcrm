@@ -2,7 +2,7 @@ from pathlib import Path
 import zipfile
 base=Path(__file__).resolve().parents[1]
 src=base/'src/fcrm'
-with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.322.zip') as archive:
+with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.323.zip') as archive:
     js=archive.read('content.js').decode()
 def extract(start,end):
     a=js.index(start)
@@ -21,7 +21,7 @@ const people=['Анна Соколова','Иван Белов','Ольга Ор
 const priorities=['High','Medium','Low','Highest'];
 for(let i=0;i<36;i++){
  const j=i%4;
- data.push({key:'FCRM-'+(2100+i),fields:{customfield_42:i<4?null:i%6,summary:i<4?themes[i]:titles[(i-4)%8]+' · '+themes[Math.floor(i/8)%4],components:[{name:themes[j]}],status:{name:['Анализ','В работе','Готово','Бэклог'][i%4],statusCategory:{key:['indeterminate','indeterminate','done','new'][i%4]}},assignee:{displayName:people[(i+j*2)%4]},priority:{name:priorities[Math.floor(i/3)%4]},issuetype:{name:i<4?'Эпик':'Задача'},epic:i<4?'':'FCRM-'+(2100+j),sprint:i%5?[{name:'Спринт '+(47+i%3),state:'active'}]:[],labels:i<4?['fcrm_umb_epic']:[]}});
+ data.push({key:'FCRM-'+(2100+i),fields:{customfield_42:i<4?null:i%6,summary:i<4?themes[i]:titles[(i-4)%8]+' · '+themes[Math.floor(i/8)%4],components:[{name:themes[j]}],status:{name:['Анализ','В работе','Готово','Бэклог'][i%4],statusCategory:{key:['indeterminate','indeterminate','done','new'][i%4]}},assignee:{displayName:people[(i+j*2)%4]},priority:{name:priorities[Math.floor(i/3)%4]},issuetype:{name:i<4?'Эпик':'Задача'},epic:i<4?'':'FCRM-'+(2100+j),sprint:i%5?[{name:'Спринт '+(47+i%3),state:i%3===2?'future':'active'}]:[],labels:i<4?['fcrm_umb_epic']:[]}});
 }
 const dev=['FTD-21','OB-31','OB-32','OBFRONT-43'].map((key,i)=>({key,fields:{customfield_42:i+1,summary:['Макет','Метод API','Проверка данных','Форма'][i],status:{name:i<2?'Готово':'В работе',statusCategory:{key:i<2?'done':'indeterminate'}}}}));
 data.slice(4,14).forEach(item=>item.fields.issuelinks=dev.map(outwardIssue=>({outwardIssue,type:{outward:'В проекте'}})));
@@ -83,7 +83,7 @@ async function fetch(url,init={}){
  if(url.includes('/user/'))return result(members);
  if(row)return result(row);
  const jql=u.searchParams.get('jql')||'';
- const issues=jql.includes('FTD-21')?dev:jql.includes('issuetype = Epic')?data.slice(0,4):data;
+ const issues=jql.includes('openSprints()')&&!jql.includes('futureSprints()')?data.filter(x=>x.fields.sprint?.some(s=>s.state==='active')):jql.includes('FTD-21')?dev:jql.includes('issuetype = Epic')?data.slice(0,4):data;
  return result({issues,total:issues.length});
 }
 const jiraPriorityService={options:async()=>priorities.map(label=>({label,value:label})),save:async(k,p)=>data.find(r=>r.key===k).fields.priority={name:p}};

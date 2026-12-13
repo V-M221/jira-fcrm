@@ -832,3 +832,19 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & article small{color:var(--muted);font-size:12px}
  & article small+small{margin-left:auto}
 }
+#ozon-structure-root .fc-work .fc-start{
+ width:min(480px,100%);margin:clamp(12px,14vh,160px) auto 32px;display:grid;gap:10px;
+ & h2{margin:0 0 10px;font-size:22px;line-height:1.25;font-weight:600}
+ & button{display:flex;align-items:center;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px 16px;gap:14px;height:auto;white-space:normal}
+ & button:is(:hover,:focus-visible){background:var(--soft);border-color:var(--blue)}
+ & button>span:last-child{margin-left:auto;color:var(--muted);font-size:22px}
+ & button strong{display:block;font-size:15px;font-weight:500;line-height:21px}
+ & button small,& p{display:block;font-size:13px;line-height:18px;color:var(--muted);margin:3px 0 0}
+ & svg{flex:none;width:22px;height:22px;color:var(--blue)}
+ & [data-start-scope=active] svg{color:var(--ozon-fcrm-success-text,#087449)}
+}
+
+#ozon-structure-root .fc-work td button.fc-cell[data-cell=owner]{
+ display:inline-flex;align-items:center;gap:6px;vertical-align:middle;
+ & .fc-owner-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}

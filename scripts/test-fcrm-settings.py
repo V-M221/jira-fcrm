@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.322.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.323.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -55,7 +55,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.322'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.323'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -68,6 +68,10 @@ with sync_playwright() as pw:
  }''')
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
+ h.locator('[data-start-scope=current]').wait_for()
+ assert h.locator('[data-start-scope]').count()==3
+ assert not page.evaluate('!!window.releaseLoad')
+ h.locator('[data-start-scope=current]').click()
  page.wait_for_function('!!window.releaseLoad')
  assert h.locator('.fc-bar button[aria-busy=true]:disabled').count()==5
  page.evaluate('window.ready=true;window.releaseLoad()')
@@ -85,19 +89,30 @@ with sync_playwright() as pw:
   x=h.locator('[data-grip='+a+']').bounding_box();y=h.locator('[data-grip='+b+']').bounding_box()
   page.mouse.move(x['x']+8,x['y']+12);page.mouse.down();page.mouse.move(x['x']+8,y['y']+15,steps=10);page.mouse.up();page.wait_for_timeout(250)
   assert h.locator('[data-grip]').first.get_attribute('data-grip')==b
+ assert h.locator('[data-preset] option:checked').inner_text()=='Спринты'
+ assert h.locator('[data-resize]').evaluate_all('a=>a.map(e=>e.dataset.resize)')==['task','status','points','sprint','epic','priority']
+ assert h.locator('[data-depth]').all_inner_texts()==['Спринт','Компонент','Тематика','Все задачи']
+ panel();click('[data-tab=fields]')
+ assert h.locator('[data-badge]:checked').count()==3
+ assert h.locator('[data-epic-part]:checked').evaluate_all('xs=>xs.map(e=>e.dataset.epicPart)')==['key','label']
+ assert h.locator('[data-sum]').is_checked() and h.locator('[data-source]').input_value()=='dev'
+ assert h.locator('input[value=fit]').is_checked()
+ close('[data-close]')
  for state in ['active','future','closed','backlog']:
   icon=h.locator('[data-sprint-state='+state+']').first
   assert icon.get_attribute('title')==icon.get_attribute('aria-label') and icon.get_attribute('title')
  assert not h.locator('.fc-sprint small').count()
  assert page.locator('select:visible').count()==0
  choose('[data-preset]','1')
- assert 'Без тематики' in h.locator('tbody').inner_text()
+ assert h.locator('[data-preset] option:checked').inner_text()=='Бэклог по тематикам'
  panel()
+ assert h.locator('[data-remove]').evaluate_all('xs=>xs.map(e=>e.dataset.remove)')==['component','tree']
+ assert not h.locator('[data-grip=tree]').count()
  click('[data-tab=fields]')
  click('[data-list=fields][value=theme]')
  close('[data-apply]')
  assert 'Тематика' in h.locator('thead').inner_text()
- click('[data-depth="1"]')
+ h.locator('[data-depth]').last.click()
  assert 'FCRM-1 · Статусы переводов' in h.locator('tbody tr:has(a[href$="/FCRM-2"])').inner_text()
  choose('[data-preset]','0')
  click('[data-filter=status] + span button')
@@ -118,7 +133,7 @@ with sync_playwright() as pw:
  before=len(jira)
  for preset in ['1','2','3','0']:
   choose('[data-preset]',preset)
-  if preset=='1':assert 'Тематика' in h.locator('.fc-levels').inner_text()
+  if preset=='1':assert h.locator('[data-depth]').all_inner_texts()[:2]==['Компонент','Связи']
   assert h.locator('[data-count]').inner_text()=='5'
  assert len(jira)==before
  click('[data-clear]')
@@ -129,7 +144,7 @@ with sync_playwright() as pw:
  drag('sprint','component')
  click('[data-tab=fields]');page.wait_for_timeout(200)
  assert h.locator('[data-field-row=theme]').count()==1
- drag('status','priority')
+ drag('status','points')
  click('input[value=scroll]')
  close('[data-close]')
  assert h.locator('table').evaluate('el=>el.style.width')=='100%'
@@ -143,8 +158,8 @@ with sync_playwright() as pw:
  close('[data-apply]')
  assert h.locator('table').evaluate('el=>el.style.width').endswith('px')
  handle=h.locator('[data-resize=status]')
- handle.press('ArrowRight');assert handle.get_attribute('aria-valuenow')=='158'
- handle.press('Home');assert handle.get_attribute('aria-valuenow')=='150'
+ handle.press('ArrowRight');assert handle.get_attribute('aria-valuenow')=='112'
+ handle.press('Home');assert handle.get_attribute('aria-valuenow')=='104'
  panel()
  click('[data-tab=fields]')
  assert h.locator('input[value=scroll]').is_checked()
@@ -175,7 +190,7 @@ with sync_playwright() as pw:
  click('[role=option][data-value=status]:visible')
  click('[data-key=status][data-move="-1"]')
  close('[data-apply]')
- assert 'Статус' in h.locator('[data-depth]').nth(1).inner_text()
+ assert 'Статус' in h.locator('[data-depth]').nth(2).inner_text()
  page.set_viewport_size({'width':1450,'height':800})
  choose('[data-preset]','2')
  h.locator('a[href$="/FACS-4762"]').wait_for()
@@ -212,10 +227,14 @@ with sync_playwright() as pw:
  assert 'data:image/svg' in row.locator('[data-toggle]').evaluate("e=>getComputedStyle(e,'::before').backgroundImage")
  task=h.locator('tbody tr:has(a[href$="/FCRM-2"])')
  assert task.locator('.fc-task-icon svg').count()==2
- assert task.locator('.fc-avatar').inner_text()=='АС'
- avatar=h.locator('tbody tr:has(a[href$="/FCRM-3"]) .fc-avatar img')
+ assert task.locator('td:first-child .fc-avatar').inner_text()=='АС'
+ avatar=h.locator('tbody tr:has(a[href$="/FCRM-3"]) td:first-child .fc-avatar img')
  avatar.scroll_into_view_if_needed()
  assert avatar.evaluate('async e=>{await e.decode();return e.naturalWidth}')==24
+ assert task.locator('[data-cell=owner] .fc-avatar').inner_text()=='АС'
+ person=h.locator('[data-issue=FCRM-3][data-cell=owner]')
+ assert person.locator('.fc-owner-name').inner_text()=='Анна Соколова'
+ assert person.locator('img').evaluate('async e=>{await e.decode();return e.width===22 && e.height===22}')
  assert task.locator('.done[data-dev]').inner_text()=='1/1'
  assert task.locator('.active[data-dev]').inner_text()=='1/2'
  assert task.locator('.absent[data-dev]').count()==1

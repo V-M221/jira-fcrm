@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.322.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.323.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -135,6 +135,7 @@ with sync_playwright() as pw:
  page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}})")
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
+ h.locator('[data-start-scope=current]').click()
  d=h.locator('.fc-editor[open]').last
  def op(a):d.locator('[data-op="'+a+'"]').first.click()
  def field(id):d.locator('[data-op=field][data-id='+id+']').click()
