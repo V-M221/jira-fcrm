@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.321.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.322.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -32,7 +32,8 @@ def route(r):
  if path.endswith('/comment'):
   start=int(params['startAt'][0])
   assert params['orderBy']==['-created']
-  return send(dict(total=21,startAt=start,comments=[dict(id=i,author=dict(displayName='Автор Jira'),created='2026-12-10T12:00:00Z',body='Сообщение '+str(i)) for i in range(start,min(21,start+int(params['maxResults'][0])))]))
+  return send(dict(total=21,startAt=start,comments=[dict(id=i,author=dict(displayName='Анна Романова',avatarUrls={'48x48':'/large-avatar'} if i%3==0 else {'24x24':'/missing'} if i%3==1 else {}),created='2026-12-10T12:00:00Z',body='Сообщение '+str(i)) for i in range(start,min(21,start+int(params['maxResults'][0])))]))
+ if path=='/large-avatar':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200"><rect width="1200" height="1200" fill="#287be0"/><circle cx="600" cy="425" r="220" fill="white"/><circle cx="600" cy="1160" r="465" fill="white"/></svg>')
  if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
  if path=='/missing':return r.fulfill(status=404)
  if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM',archived=False)])
@@ -301,8 +302,18 @@ with sync_playwright() as pw:
  assert not d.locator('[data-ai] :is([data-action=ready],[data-action=theme],[data-action=component],[data-state-ai])').count()
  d.locator('[data-comments] summary').click()
  d.locator('.fc-comments article').nth(19).wait_for()
+ avatars=d.locator('.fc-comments .fc-avatar')
+ photo=avatars.first.locator('img')
+ avatars.first.scroll_into_view_if_needed()
+ photo.evaluate('img=>img.decode()')
+ assert photo.evaluate('img=>img.naturalWidth===1200')
+ assert photo.evaluate('img=>img.offsetParent===img.parentElement && img.offsetWidth===22 && img.offsetHeight===22'),photo.bounding_box()
+ avatars.nth(1).locator('img').wait_for(state='detached')
+ for i in [1,2]:assert avatars.nth(i).inner_text()=='АР' and avatars.nth(i).bounding_box()['width']==22
+
  d.get_by_text('Показать ещё',exact=True).last.click()
  d.locator('.fc-comments article').nth(20).wait_for()
+ assert avatars.count()==21 and avatars.nth(18).locator('img').bounding_box()['width']==22
  d.locator('[data-comments] summary').click()
  action('duplicates')
  card=d.locator('.fc-history article').first
