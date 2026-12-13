@@ -4,7 +4,7 @@ async function openFcrmWizard({host,esc,notice,details,onCreated}){
   const existing=document.getElementById('ozon-thread-sidebar');
   if(existing){existing.hidden=false;if(!existing.open)existing.showModal();existing.refreshConnection();existing.querySelector('[data-thread-close]').focus();return}
   const issueCreateMetaByProject={};
-  const jiraGroupingUi={progressHtml:text=>'<span role="status">'+esc(text)+'</span>'};
+  const jiraGroupingUi={progressHtml:text=>'<span role="status">'+esc(text)+'</span><progress aria-label="'+esc(text)+'"></progress>'};
   const showSaveToast=notice,showLinksSnackbar=()=>notice;
   function openSharedFcrmDetails({key}){
     details(key);

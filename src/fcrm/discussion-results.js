@@ -43,7 +43,7 @@ function parseDiscussionResult(raw, context) {
   let latestOlderMessage = -Infinity;
   for (const rawItem of result.items.slice(0,24)) {
     const item = restoreDiscussionFields(rawItem);
-    if (!scoped && items.length === 6) break;
+
     const root = discussionUrl(item?.url,discussionPost);
     const channel = discussionUrl(item?.channelUrl,discussionChannel);
     const summary = discussionText(item?.summary,scoped ? 2000 : 480);
@@ -81,6 +81,11 @@ function parseDiscussionResult(raw, context) {
     const details = {id:root.id,url:root.url,title:discussionText(item.title,200) || 'Обсуждение в chatZone',
       channel:scoped ? channel.id : discussionText(item.channel,120) || channel.id,
       summary,reason,confidence:['high','medium','low'].includes(item.confidence)?item.confidence:null,matchType};
+    if (!scoped && !evidence.length && older.length) {
+      older.sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+      extra.set(root.id,{...details,date:older[0].date,evidence:older});
+      continue;
+    }
     if (scoped && (differentChannel || !evidence.length)) {
       const flags = [];
       if (differentChannel) flags.push('Другой канал');
@@ -92,6 +97,7 @@ function parseDiscussionResult(raw, context) {
       continue;
     }
     if (!evidence.length) continue;
+    if (!scoped && items.length>=6)continue;
     seen.add(root.id);
     extra.delete(root.id);
     items.push({...details,date:evidence[0].date,evidence});
@@ -100,9 +106,9 @@ function parseDiscussionResult(raw, context) {
   const empty = !items.length && !additional.length;
   const rejectedReason = outsidePeriod ? 'Часть сообщений не попала в выбранный период или не прошла проверку.' :
     'Часть обсуждений или сообщений не удалось подтвердить.';
-  if (empty && result.items.length) {
-    const nextHours = context.scope.kind === 'accessible' && discussionPeriods.find(hours =>
+  const nextHours = context.scope.kind === 'accessible' && discussionPeriods.find(hours =>
       latestOlderMessage > until - hours * 3600000);
+  if (empty && result.items.length) {
     return {ok:true,state:'unavailable',items:[],reason:outsidePeriod ?
       'DeepSeek вернул сообщения за пределами выбранного периода.' :
       'DeepSeek вернул обсуждения без проверяемой ссылки, канала или даты. Повторите поиск.',
@@ -117,7 +123,7 @@ function parseDiscussionResult(raw, context) {
   const message = context.refinement && Array.isArray(ids) && ids.length > 0 && ids.length <= 5 &&
     ids.every(id=>evidenceIds.has(id)) ? discussionText(result.answer.text,550) : '';
   return {ok:true,state:partial || additional.length ? 'partial' : 'checked',items,
-    ...(scoped ? {additional,received:result.items.length} : {}),
+    ...(scoped ? {additional,received:result.items.length} : additional.length ? {additional,...(nextHours?{nextHours}:{})} : {}),
     ...(message ? {message} : {}), ...(partial ? {reason:reason || (additional.length && result.items.length===items.length+additional.length ? '' : rejectedReason)} : {}) };
 }
 

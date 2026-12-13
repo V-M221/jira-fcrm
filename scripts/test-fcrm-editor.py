@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.327.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.328.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -155,12 +155,16 @@ with sync_playwright() as pw:
  if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
  if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
  calls.push(m.mode||m.operation||m.type);
- if(m.type==='o3ds:related-discussions'&&m.hours)return cb({ok:true,state:'checked',items:['a','b'].map(c=>({id:c.repeat(26),url:'https://chatzone.o3t.ru/ozon/pl/'+c.repeat(26),summary:'Тред '+c,title:'Тред '+c}))});
+ if(m.type==='o3ds:related-discussions'&&m.hours){
+   const make=c=>({id:c.repeat(26),url:'https://chatzone.o3t.ru/ozon/pl/'+c.repeat(26),summary:'Тред '+c,title:'Тред '+c});
+   const old=make('b');old.evidence=[{id:old.id,url:old.url,date:'2026-12-11T09:11:12Z'}];
+   return setTimeout(()=>cb({ok:true,state:'partial',items:window.onlyOld?[]:[make('a')],additional:[old],nextHours:48}),450);
+ }
  if(m.type==='o3ds:draft-advice'&&m.operation==='component')return cb({ok:true,state:'checked',items:[{key:'1',title:'CRM',reason:'Подходит по описанию'}]});
  if(m.type==='o3ds:draft-advice'&&m.operation==='theme')return cb({ok:true,state:'partial',items:[{key:'FCRM-4',title:'Диспуты',reason:'Задача про спор'}]});
  if(m.operation==='duplicates' && document.querySelector('[data-thread-early-duplicates]:not([hidden])')){
   (window.autoChecks??=[]).push(m);
-  return cb({ok:true,state:'checked',checked:2,items:[{key:'FCRM-3337',title:'Совпадение по описанию',reason:'Та же причина'}]});
+  return setTimeout(()=>cb({ok:true,state:'checked',checked:2,items:[{key:'FCRM-3337',title:'Совпадение по описанию',reason:'Та же причина'}]}),450);
  }
  if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
  cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:window.lastThread?.relationsChanged?'Уточнённая задача':'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
@@ -704,6 +708,8 @@ with sync_playwright() as pw:
  w.locator('[data-thread-early-duplicates]').get_by_text('FCRM-2').first.wait_for()
  early=w.locator('[data-thread-early-duplicates]')
  early.get_by_text('FCRM-3337',exact=True).wait_for()
+ assert not early.locator('progress').count()
+ assert early.locator('[data-thread-early-retry]').bounding_box()['width']<early.bounding_box()['width']*0.75
  assert page.evaluate('autoChecks.length')==1
  assert page.evaluate('autoChecks[0].description')=='Описание'
  assert page.evaluate('autoChecks[0].summary')=='Новая задача'
@@ -718,6 +724,13 @@ with sync_playwright() as pw:
  assert w.locator('[name=draftSummary]').input_value()=='Новая задача'
  chats=w.locator('[data-thread-discussion-results] button')
  chosen=w.locator('[data-thread-selected-discussions] li')
+ chats.last.wait_for()
+ assert w.locator('[data-older]').count()==1
+ assert 'Раньше выбранного периода' in w.locator('[data-older]').inner_text()
+ assert w.locator('[data-thread-discussion-expand]').is_visible()
+ assert not w.locator('[data-thread-discussion-progress]').is_visible()
+ w.locator('[data-thread-discussion-refresh]').click()
+ w.locator('[data-thread-discussion-progress] progress').wait_for()
  chats.first.click()
  assert chosen.count()==1 and chats.first.is_disabled()
  searches=page.evaluate("calls.filter(v=>v==='o3ds:related-discussions').length")
@@ -761,6 +774,35 @@ with sync_playwright() as pw:
  submit_sources()
  w.locator('[data-thread-preflight]').get_by_text('FCRM-99',exact=False).first.wait_for()
  assert page.evaluate("calls.filter(x=>x==='thread').length")==3
+ page.evaluate('window.onlyOld=true')
+ w.locator('[data-thread-preflight-continue]').click()
+ early.locator('progress').wait_for()
+ if not os.getenv('FCRM_MIXED'):
+  early.screenshot(path='progress328.png')
+ row=early.locator('[data-issue-key="FCRM-99"]')
+ row.locator('[data-duplicate-key]').wait_for()
+ row.locator('[data-duplicate-key]').click()
+ assert row.locator('[data-duplicate-key]').is_disabled()
+ assert w.locator('[aria-label="Добавить связь с FCRM-99"]').is_checked()
+ assert 'Дубликат' in w.locator('.ozon-thread-proposal').filter(has_text='FCRM-99').inner_text()
+ w.locator('[aria-label="Удалить связь с FCRM-99"]').click()
+ assert row.locator('[data-duplicate-key]').is_enabled()
+ chats.first.wait_for()
+ assert chats.count()==1 and 'За выбранный период · 0' in w.locator('[data-thread-discussion-status]').inner_text()
+ chats.first.click()
+ assert chosen.count()==1 and chats.first.is_disabled()
+ chosen.first.locator('button').click()
+ if not os.getenv('FCRM_MIXED'):
+  early.screenshot(path='duplicates328.png')
+  w.locator('[data-thread-discussions]').screenshot(path='chats328.png')
+  w.evaluate('el=>el.style.setProperty("--thread-width","1400px")')
+  assert early.locator('[data-thread-early-retry]').bounding_box()['width'] < 300
+  assert early.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+ row.locator('[data-duplicate-key]').click()
+ w.locator('[data-thread-inspect]').click()
+ page.wait_for_function("lastThread.previousDraft?.issueLinks?.some(x=>x.key==='FCRM-99'&&x.kind==='duplicate')")
+ early.get_by_text('FCRM-3337',exact=True).wait_for()
+ assert w.locator('[aria-label="Добавить связь с FCRM-99"]').is_checked()
  w.locator('[data-thread-close]').click()
  w.locator('.fc-wizard-confirm button').last.click()
  w.wait_for(state='detached')

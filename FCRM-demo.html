@@ -910,6 +910,32 @@ html[data-ozon-fcrm-theme=dark] #ozon-structure-root .fc-work .fc-editor .fc-wik
  & [role=status]{margin-block:10px;overflow-wrap:anywhere}
  & legend{margin:0 0 6px}
 }
+
+:is(html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard,#ozon-thread-sidebar.ozon-ext-sidebar){
+ & :is(.fc-early-head,.ozon-thread-discussion-heading){
+   display:flex!important;flex-wrap:wrap;align-items:center;justify-content:space-between;
+   gap:8px 14px;padding:9px 12px!important;height:auto;min-width:0;
+ }
+ & :is(.fc-early-head,.ozon-thread-discussion-heading) h4{margin:0;padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+ & :is([data-thread-early-retry],[data-thread-discussion-refresh],[data-thread-discussion-expand],.ozon-thread-result-action){
+   width:auto!important;flex:none;align-self:center;justify-self:start;white-space:normal;
+ }
+ & .ozon-thread-discussion-controls{flex-wrap:wrap;gap:8px;max-width:100%}
+ & [data-thread-discussion-expand]:not([hidden]){align-self:flex-start;margin:0 12px 10px}
+ & :is([data-thread-discussions],[data-thread-early-duplicates])>ul:not(:empty){padding:0 12px 10px;margin:0;display:grid;gap:8px}
+ & :is([data-thread-discussions],[data-thread-early-duplicates])>ul>li{
+   padding:10px 12px;margin:0;min-width:0;border:1px solid var(--line);border-radius:10px;
+ }
+ & [data-older] .ozon-thread-result-copy small:first-of-type{color:var(--o3-blue);font-weight:500}
+ & [data-thread-discussion-progress]:not([hidden]){display:block;width:100%;margin-top:8px}
+ & progress{appearance:auto;display:block;box-sizing:border-box;width:100%;height:7px;accent-color:var(--o3-blue);margin:7px 0 0}
+ & [data-thread-discussion-progress] progress{margin:0}
+ @container (max-width:520px){
+   & :is([data-thread-discussions],[data-thread-early-duplicates])>ul>li{grid-template-columns:minmax(0,1fr)}
+   & .ozon-thread-discussion-controls{display:flex;width:100%;margin:0}
+   & .ozon-thread-discussion-period{display:flex;flex-wrap:wrap}
+ }
+}
 </style>
 <div id="ozon-structure-root"><header><b>FCRM</b>Бэклог<span>Демо · Тестовые данные</span></header><section class="fc-work"></section></div>
 <script>
