@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.318.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.319.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -115,6 +115,10 @@ with sync_playwright() as pw:
  if(m.type==='o3ds:related-discussions'&&m.hours)return cb({ok:true,state:'checked',items:['a','b'].map(c=>({id:c.repeat(26),url:'https://chatzone.o3t.ru/ozon/pl/'+c.repeat(26),summary:'Тред '+c,title:'Тред '+c}))});
  if(m.type==='o3ds:draft-advice'&&m.operation==='component')return cb({ok:true,state:'checked',items:[{key:'1',title:'CRM',reason:'Подходит по описанию'}]});
  if(m.type==='o3ds:draft-advice'&&m.operation==='theme')return cb({ok:true,state:'partial',items:[{key:'FCRM-4',title:'Диспуты',reason:'Задача про спор'}]});
+ if(m.operation==='duplicates' && document.querySelector('[data-thread-early-duplicates]:not([hidden])')){
+  (window.autoChecks??=[]).push(m);
+  return cb({ok:true,state:'checked',checked:2,items:[{key:'FCRM-3337',title:'Совпадение по описанию',reason:'Та же причина'}]});
+ }
  if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
  cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:window.lastThread?.relationsChanged?'Уточнённая задача':'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
  }}""")
@@ -468,6 +472,12 @@ with sync_playwright() as pw:
  submit_sources()
  w.locator('[data-thread-related]').get_by_text('Макет',exact=False).first.wait_for()
  w.locator('[data-thread-early-duplicates]').get_by_text('FCRM-2').first.wait_for()
+ early=w.locator('[data-thread-early-duplicates]')
+ early.get_by_text('FCRM-3337',exact=True).wait_for()
+ assert page.evaluate('autoChecks.length')==1
+ assert page.evaluate('autoChecks[0].description')=='Описание'
+ assert page.evaluate('autoChecks[0].summary')=='Новая задача'
+ assert page.evaluate('autoChecks[0].sourceIssueKeys')==['OB-5']
  assert 'OB-5' in w.locator('[data-thread-related]').inner_text()
  w.locator('[data-thread-early-duplicates]').get_by_text('FCRM-2',exact=True).first.click()
  h.locator('.fc-details .fc-title').wait_for()
@@ -528,6 +538,16 @@ with sync_playwright() as pw:
  w.locator('[data-thread-preflight]').get_by_text('FCRM-2',exact=False).first.wait_for()
  w.locator('[data-thread-preflight-continue]').click()
  w.locator('[name=draftSummary]').wait_for()
+ early.get_by_text('FCRM-3337',exact=True).wait_for()
+ calls_before=page.evaluate('autoChecks.length')
+ w.locator('[name=draftSummary]').fill('Промежуточный текст')
+ w.locator('[name=draftSummary]').fill('Последняя правка')
+ page.wait_for_function("autoChecks.at(-1).summary==='Последняя правка'")
+ early.get_by_text('FCRM-3337',exact=True).wait_for()
+ assert page.evaluate('autoChecks.length')==calls_before+1
+ early.locator('[data-thread-early-retry]').click()
+ page.wait_for_function("n=>autoChecks.length===n&&!document.querySelector('[data-thread-early-retry]').disabled",arg=calls_before+2)
+ assert early.get_by_text('FCRM-3337',exact=True).count()==1
  assert sum(path=='/rest/api/2/issue' for path,_ in writes)==1
  assert not errors,errors
  print('EDITOR OK',len(writes))
