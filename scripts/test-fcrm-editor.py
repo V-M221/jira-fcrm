@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.316.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.317.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -36,7 +36,7 @@ def route(r):
  if '/createmeta/' in path:return send(dict(values=[dict(id='2',name='Ошибка')]))
  if '/remotelink' in path:
   if r.request.method=='GET':return send(web)
-  web.clear()
+  if r.request.method!='POST':web.clear()
   if r.request.method!='DELETE':web.append(dict(id=29,**r.request.post_data_json))
   return r.fulfill(status=204)
  if r.request.method in ('PUT','POST','DELETE'):
@@ -107,10 +107,11 @@ with sync_playwright() as pw:
  if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
  if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
  calls.push(m.mode||m.operation||m.type);
+ if(m.type==='o3ds:related-discussions'&&m.hours)return cb({ok:true,state:'checked',items:['a','b'].map(c=>({id:c.repeat(26),url:'https://chatzone.o3t.ru/ozon/pl/'+c.repeat(26),summary:'Тред '+c,title:'Тред '+c}))});
  if(m.type==='o3ds:draft-advice'&&m.operation==='component')return cb({ok:true,state:'checked',items:[{key:'1',title:'CRM',reason:'Подходит по описанию'}]});
  if(m.type==='o3ds:draft-advice'&&m.operation==='theme')return cb({ok:true,state:'partial',items:[{key:'FCRM-4',title:'Диспуты',reason:'Задача про спор'}]});
  if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
- cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
+ cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:window.lastThread?.relationsChanged?'Уточнённая задача':'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
  }}""")
  page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}})")
  page.goto('https://mock.test/popup.html#fcrm')
@@ -459,9 +460,27 @@ with sync_playwright() as pw:
  w.locator('[data-thread-close]').click()
  w.locator('.fc-wizard-confirm button').first.click()
  assert w.locator('[name=draftSummary]').input_value()=='Новая задача'
+ chats=w.locator('[data-thread-discussion-results] button')
+ chosen=w.locator('[data-thread-selected-discussions] li')
+ chats.first.click()
+ assert chosen.count()==1 and chats.first.is_disabled()
+ searches=page.evaluate("calls.filter(v=>v==='o3ds:related-discussions').length")
  w.locator('.ozon-thread-link-check').first.check()
  w.locator('[data-thread-inspect]').click()
  page.wait_for_function("calls.filter(x=>x==='thread').length===2")
+ w.locator('[data-thread-discussion-status]').get_by_text('Черновик изменился',exact=False).wait_for()
+ assert chats.first.is_disabled() and chats.last.is_enabled()
+ chats.last.click()
+ assert chosen.count()==2
+ chosen.first.locator('button').click()
+ assert chats.first.is_enabled() and chosen.count()==1
+ chats.first.click()
+ assert chosen.count()==2
+ w.locator('[name=draftSummary]').fill('Правка заголовка')
+ assert page.evaluate("calls.filter(v=>v==='o3ds:related-discussions').length")==searches
+ w.locator('[data-thread-inspect]').click()
+ page.wait_for_function("calls.filter(x=>x==='thread').length===3")
+ assert len(page.evaluate("lastThread.previousDraft.discussionUrls"))==2
  w.locator('[data-thread-inspect]').click()
  w.locator('[data-thread-confirm-duplicate]').wait_for()
  assert 'duplicates' in page.evaluate('calls')
@@ -473,6 +492,8 @@ with sync_playwright() as pw:
   assert 'Тред chatZone 1|https://chatzone.o3t.ru/ozon/pl/12345678901234567890123456' in db['FCRM-99']['fields']['description']
   assert page.evaluate('lastThread.sourceIssueKeys[0]')=='OB-5'
   assert page.evaluate('lastThread.urls.length')==1
+ for c in ['a','b']:
+  assert sum(x['object']['url'].endswith(c*26) for x in web)==1,web
  assert 'Исходная задача Jira OB-5' in db['FCRM-99']['fields']['description']
  assert sum(path=='/rest/api/2/issue' for path,_ in writes)==1
  w.locator('[data-thread-new]').click()
@@ -481,7 +502,7 @@ with sync_playwright() as pw:
   w.locator('[name=urls]').fill('https://chatzone.o3t.ru/ozon/pl/12345678901234567890123456')
  submit_sources()
  w.locator('[data-thread-preflight]').get_by_text('FCRM-99',exact=False).first.wait_for()
- assert page.evaluate("calls.filter(x=>x==='thread').length")==2
+ assert page.evaluate("calls.filter(x=>x==='thread').length")==3
  w.locator('[data-thread-close]').click()
  w.locator('.fc-wizard-confirm button').last.click()
  w.wait_for(state='detached')
