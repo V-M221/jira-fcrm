@@ -38,7 +38,7 @@ function click(dataset){return host.onclick({target:{closest:s=>s.startsWith('bu
  assert.equal(el('tbody').innerHTML.match(/<tr/g).length,2);
  click({clear:''});
  fail=true;await click({load:''});
- assert.match(el('.fc-message').innerHTML,/Проверьте вход/);
+ assert.match(el('.fc-message').innerHTML,/403.*field/);
  fail=false;await click({load:''});
  assert.equal(el('[data-count]').textContent,5);
  tab.leave();console.log('PASS');

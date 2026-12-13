@@ -125,15 +125,21 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
   for(const l of links)groups.get(/^(задача проекта|project task)$/i.test(l.relation)?'Задача проекта':/^(в проекте|in project)$/i.test(l.relation)?'В проекте':'Другие связи').push(l);
   const channels=fcrmChannels(),history=fcrmAIHistory.get(k)||[];
   fcrmAIHistory.set(k,history);
+  function relationButtons(l,web=false){
+    if(!safeId(l.id))return '';
+    const icon=(action,label,path)=>'<button type="button" data-action="'+action+'" data-ref="'+l.id+'" title="'+label+'" aria-label="'+label+' · '+esc(web?l.object.title||l.object.url:l.key)+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg></button>';
+    return '<span class="fc-link-tools">'+icon(web?'web':'change',web?'Изменить веб-ссылку':'Изменить связь','M4 16L17 3Q18 2 19 3L21 5Q22 6 21 7L8 20L3 21Z M15 5L19 9')+
+      icon(web?'dropweb':'delete',web?'Удалить веб-ссылку':'Удалить связь','M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17')+'</span>';
+  }
   function peer(l,t,finished){
     const status=t?.status||l.status;
-    const edit=(field,label,value)=>btn('linked',value||label,'class="fc-linked-edit" data-id="'+l.key+'" data-field="'+field+'" title="'+label+' · '+l.key+'"');
+    const edit=(field,label,value)=>btn('linked',value||label,'class="fc-linked-edit" data-id="'+l.key+'" data-field="'+field+'" title="'+label+' · '+esc(l.key)+'"');
     const fallback=finished?'Недоступно':'Загрузка…';
     const meta='<div class="fc-related-fields">'+
       '<span>Компонент</span>'+edit('component','Компонент',t?.component||fallback)+
       '<span>Спринт</span>'+edit('sprint','Спринт',t?.sprint||fallback)+'</div>';
     return '<div class="fc-peer-head">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
-      (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+'</div>'+
+      (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+relationButtons(l)+'</div>'+
       '<div class="fc-peer-info">'+(t?.type?typeIcon(t.type)+esc(t.type):'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
       (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+(t?.owner?'<span class="fc-user"><span title="Исполнитель">'+esc(t.owner===t.ownerLogin?'Исполнитель':t.owner)+'</span>'+loginControl(t.ownerLogin)+'</span>':'')+'</div>'+meta;
   }
@@ -147,9 +153,9 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
       }catch{}
       if(!box.isConnected)return;
       for(const key of batch){
-        const l=links.find(item=>item.key===key);
+        
         for(const node of box.querySelectorAll('[data-peer="'+key+'"] .fc-peer')){
-          node.innerHTML=peer(l,found.get(key)||lookup(key),true);
+          node.innerHTML=peer(links[Number(node.dataset.linkIndex)],found.get(key)||lookup(key),true);
         }
       }
     }
@@ -159,8 +165,8 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
     for(const l of list){const p=l.key.split('-')[0];if(!projects.has(p))projects.set(p,[]);projects.get(p).push(l)}
     return [...projects].map(([p,items])=>'<h4>'+btn('project',p+' · '+items.length,'aria-expanded="true"')+'</h4><div>'+items.map(l=>{
       const t=lookup(l.key);
-      return '<div class="fc-rel" data-peer="'+l.key+'"><div class="fc-peer">'+peer(l,t,false)+'</div>'+
-        '<small>'+esc(l.relation)+'</small>'+(safeId(l.id)?button('change','Изменить','data-ref="'+l.id+'"')+button('delete','Удалить','data-ref="'+l.id+'"'):'')+'</div>';
+      const relation=groups.get('Другие связи').includes(l)?'<small>'+esc(l.relation)+'</small>':'';
+      return '<div class="fc-rel" data-peer="'+l.key+'"><div class="fc-peer" data-link-index="'+links.indexOf(l)+'">'+peer(l,t,false)+'</div>'+relation+'</div>';
     }).join('')+'</div>').join('')||'<p>Нет связей</p>';
   }
   box.innerHTML='<div class="fc-tools">'+button('new','+ Связь')+button('web','+ Веб-ссылка')+(k.startsWith('FCRM-')?button('generate','Проверить и исправить тематику'):'')+'</div>'+
@@ -185,16 +191,62 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
     catch(e){node.textContent=e.message}
   }
   $('[data-ai]').ontoggle=()=>{if($('[data-ai]').open)ready()};
-  async function webList(){
-    const node=$('.fc-web');node.textContent='Загружаем…';
+  // Deduplicate repeated web links while this card is open.
+  const summaries=new Map();
+  async function summarize(node,url){
+    let job=summaries.get(url);
+    if(!job){
+      const requestId=crypto.randomUUID();
+      job={requestId,promise:fcrmMessage({type:'fcrm:summarize',url,issueKey:k,requestId})};
+      summaries.set(url,job);
+    }
+    node.innerHTML='<div class="fc-summary-stage" role="status">Читаем тред chatZone…</div><progress aria-label="Подготовка резюме" max="3" value="0.35"></progress><div class="fc-skeleton"></div><div class="fc-skeleton"></div><div class="fc-skeleton"></div>';
+    node.setAttribute('aria-busy','true');
+    const timer=setInterval(async()=>{
+      if(!node.isConnected){clearInterval(timer);return}
+      try{
+        const {phase}=await fcrmMessage({type:'o3ds:thread-status',requestId:job.requestId});
+        const progress=node.querySelector('progress');
+        if(!progress||!phase)return;
+        progress.value=phase==='people'?2:phase==='summary'?1:0.35;
+        node.firstElementChild.textContent=phase==='people'?'Уточняем имена участников…':phase==='summary'?'DeepSeek готовит резюме…':'Читаем тред chatZone…';
+      }catch{}
+    },1000);
     try{
-      remotes=await request(path+'/remotelink');
+      const data=await job.promise;
+      if(!data.summary||!Array.isArray(data.people))throw Error('Не удалось получить резюме.');
+      node.innerHTML='<strong>Кратко · DeepSeek</strong><p>'+esc(data.summary)+'</p><div class="fc-authors">Основные участники · '+esc(data.people.join(', ')||'Нет данных')+(data.people.length&&data.missing?' · Часть имён недоступна':'')+'</div>';
+    }catch(error){
+      if(summaries.get(url)===job)summaries.delete(url);
+      node.innerHTML='<span>'+esc(error.message)+'</span> <button type="button">Повторить</button>';
+      node.querySelector('button').onclick=()=>summarize(node,url);
+    }finally{clearInterval(timer);node.removeAttribute('aria-busy')}
+  }
+  let webRevision=0;
+  async function webList(){
+    const token=++webRevision;
+    const node=$('.fc-web');node.innerHTML='<div class="fc-skeleton" aria-label="Загружаем веб-ссылки"></div>';
+    try{
+      const links=await request(path+'/remotelink');
+      if(!node.isConnected||webRevision!==token)return;
+      remotes=links;
       node.innerHTML=remotes.map(x=>{
         const url=fcrmUrl(x.object?.url);if(!url||!safeId(x.id))return '';
-        return '<div class="fc-rel"><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(x.object.title||url)+'</a>'+
-          (x.application?.type?'':button('web','Изменить','data-ref="'+x.id+'"')+button('dropweb','Удалить','data-ref="'+x.id+'"'))+'</div>';
+        const u=new URL(url);
+        const thread=u.origin==='https://chatzone.o3t.ru'&&/^\/(?:[^/]+\/)*pl\/[a-z0-9]{26}\/?$/.test(u.pathname);
+        return '<div class="fc-rel"><div class="fc-peer-head"><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(x.object.title||url)+'</a>'+
+          (x.application?.type?'':relationButtons(x,true))+'</div>'+
+          (thread?'<div class="fc-thread-summary" data-thread-url="'+esc(u.origin+u.pathname.replace(/\/$/,''))+'"></div>':'')+'</div>';
       }).join('')||'Нет веб-ссылок';
-    }catch(e){node.textContent=e.message}
+      const queue=[...node.querySelectorAll('[data-thread-url]')];
+      for(const row of queue)row.innerHTML='<div class="fc-skeleton" aria-label="Ожидает загрузки"></div>';
+      async function run(){
+        while(queue.length&&token===webRevision&&node.isConnected&&$('[data-web]').open){
+          const row=queue.shift();await summarize(row,row.dataset.threadUrl);
+        }
+      }
+      void run();void run();
+    }catch(e){if(token===webRevision)node.textContent=e.message}
   }
   $('[data-web]').ontoggle=()=>{if($('[data-web]').open)webList()};
   function show(html){

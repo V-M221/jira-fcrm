@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.312.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.313.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -41,6 +41,11 @@ with sync_playwright() as pw:
    file=url.split('/')[-1].split('#')[0]
    return r.fulfill(body=archive.read(file),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[file])
   if '/editmeta' in url:return r.fulfill(json={'fields':{'priority':{'allowedValues':[{'id':'1','name':'High'},{'id':'2','name':'Low'}]}}})
+  if '/rest/api/2/issue/' in url and '?' in url and 'fields=' in url:
+   key=url.split('/issue/')[1].split('?')[0]
+   candidate=next((x for x in items if x['key']==key),None)
+   if key=='FACS-4762':return r.fulfill(json=dict(key=key,fields=items[0]['fields']))
+   if candidate:return r.fulfill(json=candidate)
   if '/issue/FCRM-2?' in url:return r.fulfill(json=items[1])
   if 'OB-2' in url:return r.fulfill(json={'issues':dev,'total':4})
   if 'FACS-4762' in url:return r.fulfill(json={'issues':[dict(key='FACS-4762',fields=dict(items[0]['fields'],summary='Внешний эпик'))]})
@@ -50,7 +55,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.312'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.313'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -258,13 +263,14 @@ with sync_playwright() as pw:
  page.keyboard.press('Enter')
  assert trigger.locator('.ozon-priority-low').count()==1
  assert h.locator('dialog .obi-compact-select-value').inner_text()=='Low'
- click('dialog [data-close]')
+ click('.fc-priority [data-op=close]')
+ click('.fc-priority [data-op=discard]')
  choose('[data-ozon-theme-setting]','light')
  click('[data-priority]')
  trigger.click()
  assert h.locator('dialog [role=option] svg').count()==2
  page.keyboard.press('Escape')
- assert h.locator('dialog').is_visible()
+ assert h.locator('dialog[open]').is_visible()
  page.keyboard.press('Escape')
  assert not errors, errors
  print('PANEL OK')

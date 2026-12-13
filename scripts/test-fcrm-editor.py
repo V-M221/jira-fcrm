@@ -4,14 +4,14 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.312.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.313.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
 items[0]['fields'].update(customfield_61='Клиенты',customfield_62='ghx-label-4')
 items[2]['fields'].update(customfield_20100='OBPROJECT-13060',customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
 dev=make(5,'Разработка');dev['key']='OB-5'
-dev['fields'].update(assignee=dict(name='devuser',displayName='Разработчик'),project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
+dev['fields'].update(sprint=dict(name='CS #76',state='active',id=73),assignee=dict(name='devuser',displayName='Разработчик'),project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
 ob=make(60,'Платформа',epic=True);ob['key']='OBPROJECT-13060'
 ob['fields'].update(customfield_61='Метка OB',customfield_62='ghx-label-4')
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
@@ -76,10 +76,11 @@ def route(r):
  if path.endswith('/field'):return send([dict(id='customfield_61',schema=dict(custom='jira:gh-epic-label')),dict(id='customfield_62',name='Цвет эпика'),dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
  if path.endswith('/issueLinkType'):return send(dict(issueLinkTypes=[links]))
  if path.endswith('/transitions'):return send(dict(transitions=[dict(id='12',name='В работу')]))
- if path.endswith('/editmeta'):return send(dict(fields=dict(issuetype=dict(allowedValues=[dict(id="2",name="Ошибка")]),components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
+ if path.endswith('/editmeta'):return send(dict(fields=dict(priority=dict(allowedValues=[dict(name='High'),dict(name='Low')]),issuetype=dict(allowedValues=[dict(id="2",name="Ошибка")]),components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
  if path.endswith('/OPS-22'):return send(dict(key='OPS-22',fields=make(22,'OPS')['fields']))
  if '/issue/' in path:return send(db[path.split('/')[-1]])
  if '/user/' in path:return send([dict(name='anna',displayName='Анна')])
+ if path.endswith('/picker'):return send(dict(suggestions=[dict(id=72,name='CS #77',stateKey='FUTURE'),dict(id=71,name='CS #75',stateKey='CLOSED')]))
  if path.endswith('/board'):return send(dict(values=[dict(id=22,name='OB')],isLast=True))
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
@@ -99,6 +100,8 @@ with sync_playwright() as pw:
  page.on('pageerror',lambda e: errors.append(str(e)))
  page.route('**/*',route)
  page.add_init_script("""window.calls=[];window.chrome=window.chrome||{};window.chrome.runtime={sendMessage(m,cb){
+ if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
+ if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
  calls.push(m.mode||m.operation||m.type);
  if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
  cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
@@ -106,7 +109,7 @@ with sync_playwright() as pw:
  page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}})")
  page.goto('https://mock.test/popup.html#fcrm')
  h=page.locator('.fc-work')
- d=h.locator('.fc-editor')
+ d=h.locator('.fc-editor[open]').last
  def op(a):d.locator('[data-op="'+a+'"]').first.click()
  def field(id):d.locator('[data-op=field][data-id='+id+']').click()
  def cell(id,key='FCRM-2'):
@@ -124,8 +127,17 @@ with sync_playwright() as pw:
  group=h.locator('[data-field-row=epic]')
  assert group.locator('[data-epic-part=key]').is_checked()
  for part in ['title','label','status']:group.locator('[data-epic-part='+part+']').check()
+ h.locator('[data-field-row=labels] input[type=checkbox]').first.check()
  h.locator('[data-apply]').click()
  h.locator('[data-development]').click()
+ cell('labels')
+ d.locator('.fc-tag-form input').fill('sug')
+ d.locator('.ozon-label-suggestions [role=option]').first.wait_for()
+ d.locator('.fc-tag-form input').press('ArrowDown')
+ d.locator('.fc-tag-form input').press('Enter')
+ d.locator('[data-remove-label=suggested]').click()
+ d.locator('[data-remove-label=suggested]').wait_for(state='detached')
+ op('close')
  partcell=h.locator('[data-cell=epic][data-issue=FCRM-2]')
  assert h.locator('[data-cell=epic][data-issue=OB-5] .fc-epic-label').first.inner_text()=='Метка OB'
  cell('epic','OB-5')
@@ -137,7 +149,10 @@ with sync_playwright() as pw:
  badge=partcell.locator('.fc-epic-label')
  assert badge.inner_text()=='Клиенты'
  assert badge.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(7, 71, 166)'
- cell('status');select('12');save()
+ cell('status')
+ d.locator('[data-op=transition]').first.wait_for()
+ assert not d.locator('select,[data-op=save]').count()
+ op('transition');d.wait_for(state='detached')
  assert writes[-1][1]=={'transition':{'id':'12'}}
  cell('epic')
  assert 'FCRM-1' in d.locator('.fc-current-epic').inner_text()
@@ -152,7 +167,12 @@ with sync_playwright() as pw:
  cell('epic');d.get_by_text('Снять назначение').click();save()
  assert f['customfield_10006'] is None
  cell('epic');d.locator('input[type=search]').fill('FCRM-3');d.locator('.fc-results label').first.click();save()
- h.locator('[data-details=FCRM-2]').first.click()
+ details=h.locator('[data-details=FCRM-2]').first
+ page.mouse.move(2,2);page.wait_for_timeout(180)
+ base=details.evaluate('e=>getComputedStyle(e).backgroundColor')
+ details.hover();page.wait_for_timeout(180)
+ assert details.evaluate('e=>getComputedStyle(e).backgroundColor')!=base
+ details.click()
  d.locator('.fc-title').wait_for()
  assert h.locator('tr.fc-current').count()
  assert d.locator('summary').all_text_contents()[:3]==['Основное','Планирование','Участники']
@@ -170,8 +190,9 @@ with sync_playwright() as pw:
  assert d.locator('h4').first.inner_text()=='OB · 1'
  assert 'Платформа' in d.locator('[data-ob-card]').inner_text()
  assert d.locator('[data-attr=theme]').bounding_box()['x']<d.locator('[data-attr=ob]').bounding_box()['x']
+ d.locator('.fc-list').evaluate('e=>e.scrollTop=0');page.wait_for_timeout(120)
  for source,routeText in [('theme','FCRM-2 → FCRM-3'),('ob','FCRM-3 → OBPROJECT-13060')]:
-  d.locator('[data-help='+source+']').hover()
+  d.locator('[data-help='+source+']').click()
   assert routeText in d.locator('.fc-field-tip:popover-open').inner_text()
   page.mouse.move(10,10)
  assert d.locator('.fc-user-login [data-login=anna] svg').count()==1
@@ -180,7 +201,10 @@ with sync_playwright() as pw:
  op('expand');assert d.evaluate('e=>e.offsetWidth')==1450
  op('expand')
  d.locator('[data-login=anna]').click();assert page.evaluate('copied')=='anna'
- d.locator('[data-quick=key]').click();assert page.evaluate('copied')=='FCRM-2'
+ assert d.locator('.fc-bar .fc-head-actions svg').count()==3
+ assert d.locator('.fc-bar a').get_attribute('href')=='https://jit.o3.ru/browse/FCRM-2'
+ assert not d.locator('.fc-foot').is_visible()
+ d.locator('.fc-bar [data-quick=key]').click();assert page.evaluate('copied')=='FCRM-2'
  d.locator('[data-quick=link]').click();assert 'Пример' in page.evaluate('copied')
  op('project');assert not d.locator('.fc-rel').first.is_visible()
  op('project')
@@ -189,10 +213,18 @@ with sync_playwright() as pw:
  child.locator('[aria-label="Назад к FCRM-2"]').click()
  d.locator('.fc-rel [data-field=sprint]').click()
  child.locator('[data-choice]').wait_for(state='attached')
+ assert 'CS #77' in child.locator('[data-choice]').text_content()
+ assert 'CS #75' not in child.locator('[data-choice]').text_content()
  child.locator('[data-op=close]').click()
  op('transition');d.locator('.fc-title').wait_for()
  page.wait_for_function("document.querySelector('.fc-editor .fc-list:not([inert])')")
  assert writes[-1][1]==dict(transition=dict(id='12'))
+ assert d.locator('[data-attr=lead]').count()==0
+ assert 'Заказчик / Owner' in d.locator('[data-attr=customer]').inner_text()
+ field('priority');d.locator('[data-priority-select]').wait_for(state='attached')
+ assert d.locator('.obi-compact-select-value').inner_text()=='High'
+ select('1');save(True)
+ assert 'Low' in d.locator('[data-attr=priority]').inner_text()
  field('type');select('2');save(True)
  assert f['issuetype']['id']=='2'
  def action(a):d.locator('[data-action='+a+']').first.click()
@@ -200,6 +232,12 @@ with sync_playwright() as pw:
  d.get_by_text('Доступен',exact=True).wait_for()
  for i,a in enumerate(['duplicates','theme','component','threads']):
   action(a);d.locator('.fc-ai-result').nth(i).wait_for()
+ web.append(dict(id=76,object=dict(title='Тред',url='https://chatzone.o3t.ru/o3/pl/12345678901234567890123456')))
+ d.locator('[data-web] summary').click()
+ d.locator('.fc-thread-summary progress').wait_for()
+ d.locator('.fc-thread-summary').get_by_text('Иван Орлов',exact=False).wait_for()
+ assert d.locator('.fc-web .fc-link-tools svg').count()==2
+ web.clear()
  action('web')
  d.locator('.fc-operation input').first.fill('https://example.org/')
  action('submit');d.locator('.fc-web a').wait_for()
@@ -236,7 +274,7 @@ with sync_playwright() as pw:
  save(True);assert f['description']=='h2. Пример\n*Жирный*'
  field('component');d.locator('[data-component]').last.check();save(True)
  assert len(f['components'])==2
- for id in ['owner','lead']:
+ for id in ['owner','customer']:
   field(id);d.locator('input[type=search]').fill('Анна')
   d.locator('.fc-results label').first.click();save(True)
   assert 'anna' in str(writes[-1])
@@ -252,7 +290,7 @@ with sync_playwright() as pw:
  d.locator('[data-remove-label=two]').wait_for(state='detached')
  assert f['labels']==['one']
  d.locator('[data-add-label]').click();entry.fill('sug')
- d.locator('.fc-tag-options button').first.click()
+ d.locator('.ozon-label-suggestions [role=option]').first.click()
  d.locator('[data-remove-label=suggested]').wait_for()
  assert f['labels']==['one','suggested']
  d.locator('[data-remove-label=suggested]').click()
@@ -277,6 +315,7 @@ with sync_playwright() as pw:
      return fetchNow(url,options)
    }
  }''')
+
  theme()
  page.wait_for_function('!!window.releaseCatalog')
  assert d.locator('.fc-branches').is_visible()
@@ -288,6 +327,19 @@ with sync_playwright() as pw:
  page.wait_for_function("document.querySelector('.fc-catalog').textContent===''")
  assert d.locator('[type=search]').input_value()=='Диспуты'
  pick(4);d.locator('.fc-title').wait_for()
+ for how in ['close','back','Escape']:
+  d.locator('[data-op=field][data-id=theme]').scroll_into_view_if_needed()
+  before=d.locator('.fc-list').evaluate('e=>e.scrollTop')
+  theme()
+  assert h.locator('.fc-editor[open]').count()==2
+  if how=='Escape':
+   page.keyboard.down('Escape');page.keyboard.down('Escape');page.keyboard.up('Escape')
+  else:op(how)
+  h.locator('.fc-inline').wait_for(state='detached')
+  assert h.locator('.fc-details[open]').count()==1
+  assert 'FCRM-2' in d.locator('.fc-bar strong').first.inner_text()
+  assert abs(d.locator('.fc-list').evaluate('e=>e.scrollTop')-before)<2
+
  assert linked()==['FCRM-4']
  assert d.locator('[data-op=field][data-id=theme]').inner_text()=='FCRM-4 · Диспуты'
  theme()
@@ -323,7 +375,7 @@ with sync_playwright() as pw:
  op('close');d.wait_for(state='detached')
  h.locator('[data-preset] + span button').first.click();h.locator('[role=option][data-value="3"]').click()
  h.locator('[data-development]').click()
- cell('sprint','OB-5');select('30');save()
+ cell('sprint','OB-5');select('72');save()
  assert writes[-1][1]==dict(issues=['OB-5'])
  h.locator('[data-create]').click()
  create=h.locator('.fc-create')
@@ -346,8 +398,9 @@ with sync_playwright() as pw:
  h.locator('[data-create]').click()
  do('auto')
  w=page.locator('#ozon-thread-sidebar')
- w.locator('[name=sourceMode][value=jira]').check()
  w.locator('[name=sourceIssue]').fill('OB-5')
+ if os.getenv('FCRM_MIXED'):
+  w.locator('[name=urls]').fill('https://chatzone.o3t.ru/ozon/pl/12345678901234567890123456')
  def submit_sources():
   for key in ('issueType','component'):
    slot=w.locator('[data-thread-picker='+key+']')
@@ -375,11 +428,16 @@ with sync_playwright() as pw:
  w.locator('[data-thread-confirm-duplicate]').click()
  w.locator('[data-thread-result]').get_by_text('В проекте · FTD-31',exact=False).wait_for()
  assert {x['outwardIssue']['key'] for x in db['FCRM-99']['fields']['issuelinks']}=={'OB-5','FTD-31'}
+ if os.getenv('FCRM_MIXED'):
+  assert 'Тред chatZone 1|https://chatzone.o3t.ru/ozon/pl/12345678901234567890123456' in db['FCRM-99']['fields']['description']
+  assert page.evaluate('lastThread.sourceIssueKeys[0]')=='OB-5'
+  assert page.evaluate('lastThread.urls.length')==1
  assert 'Исходная задача Jira OB-5' in db['FCRM-99']['fields']['description']
  assert sum(path=='/rest/api/2/issue' for path,_ in writes)==1
  w.locator('[data-thread-new]').click()
- w.locator('[name=sourceMode][value=jira]').check()
  w.locator('[name=sourceIssue]').fill('OB-5')
+ if os.getenv('FCRM_MIXED'):
+  w.locator('[name=urls]').fill('https://chatzone.o3t.ru/ozon/pl/12345678901234567890123456')
  submit_sources()
  w.locator('[data-thread-preflight]').get_by_text('FCRM-99',exact=False).first.wait_for()
  assert page.evaluate("calls.filter(x=>x==='thread').length")==2

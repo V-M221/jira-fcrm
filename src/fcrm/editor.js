@@ -1,9 +1,9 @@
 // The same field forms serve the table and the issue drawer.
 function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes}){
-  const dlg=document.createElement('dialog'),inline=!!field,side=!inline||field==='theme';
+  const dlg=document.createElement('dialog'),inline=!!field,side=!inline;
   const labels={...names,task:'Название',description:'Описание'};
   const api='/rest/api/2/',agile='/rest/agile/1.0/',issue=api+'issue/'+k;
-  const ids={type:'issuetype',author:'reporter',created:'created',task:'summary',description:'description',owner:'assignee',customer:planning.customer,lead:planning.lead,component:'components',epic:planning.epic,labels:'labels',points:planning.points[0],priority:'priority',status:'status',sprint:planning.sprint,theme:'issuelinks'};
+  const ids={type:'issuetype',author:'reporter',created:'created',task:'summary',description:'description',owner:'assignee',customer:planning.customer,component:'components',epic:planning.epic,labels:'labels',points:planning.points[0],priority:'priority',status:'status',sprint:planning.sprint,theme:'issuelinks'};
   let expectedEpic,data,r,dirty=false,saving=false,revision=0,searchTimer,write,afterDiscard;
   const abort=new AbortController(),q=s=>dlg.querySelector(s),all=s=>[...dlg.querySelectorAll(s)];
   const btn=(action,text,attr='')=>'<button data-op="'+action+'" '+attr+'>'+esc(text)+'</button>';
@@ -11,6 +11,8 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   const guard=e=>{if(dirty||saving){e.preventDefault();e.returnValue=''}};
   const mark=()=>host.querySelectorAll('[data-details="'+k+'"]').forEach(x=>x.closest('tr')?.classList.add('fc-current'));
   dlg.className='fc-editor '+(side?'fc-panel fc-details':'fc-inline');
+  if(field==='priority')dlg.classList.add('fc-priority');
+  if(['theme','description','labels'].includes(field))dlg.classList.add('fc-wide-edit');
   dlg.setAttribute('aria-label',(inline?labels[field]:'Детали задачи')+' · '+k);
   dlg.innerHTML=(side?'<div class="fc-resizer" role="separator" aria-label="Ширина карточки" aria-orientation="vertical" tabindex="0"></div>':'')+
     '<div class="fc-bar"><strong></strong>'+btn('refresh','Обновить','title="Обновить карточку"')+btn('close','×','aria-label="Закрыть"')+'</div>'+
@@ -26,7 +28,9 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     dlg.style.width=value+'px';q('.fc-resizer').setAttribute('aria-valuenow',value);
   }
   if(side){
-    q('[data-op=refresh]').autofocus=true;
+    const refresh=q('[data-op=refresh]');
+    refresh.autofocus=true;refresh.setAttribute('aria-label',refresh.title);
+    refresh.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 5v6h-6 M20 11a8 8 0 1 0-2 7"/></svg>';
     const widthKey=inline?'fcrm.drawerWidth':'fcrm.detailsWidth';
     let saved;try{saved=+localStorage.getItem(widthKey)||(!inline&&Math.max(760,+localStorage.getItem('fcrm.drawerWidth')))}catch{}
     width(saved);
@@ -36,7 +40,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     grip.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();width(dlg.offsetWidth+(e.key==='ArrowLeft'?24:-24));persist()}};
   }
   dlg.showModal();
-  if(!side&&anchor){
+  if(!side&&anchor&&!dlg.classList.contains("fc-wide-edit")){
     const box=anchor.getBoundingClientRect();
     dlg.style.left=Math.max(8,Math.min(box.left,innerWidth-dlg.offsetWidth-8))+'px';
     if(box.bottom+360<innerHeight)dlg.style.top=box.bottom+4+'px';
@@ -44,17 +48,28 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   }
   if(side&&!matchMedia('(prefers-reduced-motion: reduce)').matches)dlg.animate([{translate:'100% 0'},{translate:'0 0'}],{duration:180});
   window.addEventListener('beforeunload',guard);
+  let activeChild=null;
   dlg.onclose=()=>{
     revision++;clearTimeout(searchTimer);abort.abort();window.removeEventListener('beforeunload',guard);
     host.querySelectorAll('.fc-current').forEach(x=>x.classList.remove('fc-current'));dlg.remove();
   };
   function linked(id,field,anchor){
+    if(activeChild)return;
     const scroll=main().scrollTop;
-    const child=openFcrmEditor({typeIcon,related,quickAction,parentKey:k,epicBadge,avatar,host,k:id,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
+    const child=activeChild=openFcrmEditor({typeIcon,related,quickAction,parentKey:k,epicBadge,avatar,host,k:id,field,anchor,planning,issueFields,names,esc,options,normalize,sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
     child.addEventListener('close',()=>{
+      activeChild=null;
       if(!dlg.open)return;
       mark();
-      if(child.dataset.changed){view();main().scrollTop=scroll}
+      if(child.dataset.changed){
+        dlg.dataset.changed='true';
+        if(id===k&&child.currentIssue)setData(child.currentIssue);
+        const collapsed=all('details:not([open])').map(x=>x.querySelector('summary')?.textContent);
+        view();
+        for(const x of all('details'))if(collapsed.includes(x.querySelector('summary')?.textContent))x.open=false;
+      }
+      if(anchor?.isConnected)anchor.focus({preventScroll:true});
+      main().scrollTop=scroll;
     },{once:true});
   }
   function leave(next){
@@ -64,7 +79,12 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   }
   function resume(){q('.fc-discard').hidden=true;main().inert=false;q('.fc-foot').inert=false}
   const back=()=>inline?dlg.close():view();
-  dlg.oncancel=e=>{e.preventDefault();if(!q('.fc-discard').hidden)resume();else leave(()=>dlg.close())};
+  dlg.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||e.defaultPrevented)return;
+    e.preventDefault();e.stopPropagation();
+    if(!e.repeat&&!activeChild)dlg.dispatchEvent(new Event('cancel',{cancelable:true}));
+  });
+  dlg.oncancel=e=>{e.preventDefault();e.stopPropagation();if(activeChild)return;if(!q('.fc-discard').hidden)resume();else leave(()=>dlg.close())};
   dlg.oninput=dlg.onchange=e=>{
     e.stopPropagation();
     if(e.target.matches('[data-value-input], [data-choice], [data-component]'))dirty=true;
@@ -73,12 +93,13 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     e.stopPropagation();
     const b=e.target.closest('button[data-op]');if(!b||saving)return;
     const a=b.dataset.op,id=b.dataset.id;
+    if(activeChild)return;
     if(a==='stay')return resume();
     if(a==='discard'){resume();dirty=false;return afterDiscard()}
     if(a==='close')return leave(()=>dlg.close());
     if(a==='back')return leave(back);
     if(a==='refresh')return leave(()=>load(field,true));
-    if(a==='field')return leave(()=>load(id));
+    if(a==='field')return leave(()=>linked(k,id,b));
     if(a==='more'){
       const compact=q('.fc-description').classList.toggle('fc-short');
       b.setAttribute('aria-expanded',String(!compact));b.textContent=compact?'Показать полностью':'Свернуть описание';
@@ -92,8 +113,9 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     }
     if(a==='copy'){
       const out=q('.fc-copy-feedback');
-      if(b.dataset.login)navigator.clipboard.writeText(b.dataset.login).then(()=>out.textContent='Логин скопирован',()=>out.textContent='Нет доступа к буферу обмена');
-      else quickAction(b).then(message=>out.textContent=message);
+      const report=msg=>{out.textContent=msg;clearTimeout(out.timer);out.timer=setTimeout(()=>out.textContent='',2100)};
+      if(b.dataset.login)navigator.clipboard.writeText(b.dataset.login).then(()=>report('Логин скопирован'),()=>report('Нет доступа к буферу обмена'));
+      else quickAction(b).then(report);
       return;
     }
     if(a==='project'){
@@ -119,11 +141,12 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     return x;
   };
   function setData(x){
-    data=x;r=normalize(x,planning.sprint,planning.epic);
+    data=x;r=normalize(x,planning.sprint,planning.epic);ids.customer=r.customerField;dlg.currentIssue=x;
     const graph=new Map([...epics,...rows.map(t=>[t.key,t]),[k,r]]);
     resolveThemes(graph,[r],true);
   }
   function header(text){
+    q('.fc-head-actions')?.remove();
     q('.fc-bar strong').textContent=text+' · '+k;fail('');main().scrollTop=0;
     q('.fc-foot').innerHTML='';dirty=false;write=null;
   }
@@ -176,18 +199,30 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     try{
       await request(issue+'/transitions','POST',{transition:{id}});
       written=true;dlg.dataset.changed='true';
-      const x=await read();setData(x);updateIssue(x);view();
+      const x=await read();setData(x);updateIssue(x);mark();
+      if(inline){dlg.close();notice(k+' обновлена')}else view();
     }catch(e){
       if(written)q('.fc-transitions')?.replaceChildren();
       fail(written?'Статус изменён. Обновите карточку.':e.message);
     }finally{saving=false;main().inert=false}
   }
+  function transitionOptions(transitions,full){
+    return (transitions||[]).filter(t=>/^\d+$/.test(t.id)).map(t=>{
+      const status=t.to?.name||t.name,tone=statusTone({status,category:t.to?.statusCategory?.key});
+      const required=Object.values(t.fields||{}).some(x=>x.required&&!x.hasDefaultValue);
+      if(!full&&(required||status===r.status))return '';
+      const caption=full&&t.name&&t.name!==status?t.name+' → '+status:status;
+      const badge='<em class="'+tone+'">'+esc(caption)+'</em>';
+      if(required)return '<a href="https://jit.o3.ru/browse/'+k+'" target="_blank" rel="noopener" title="Заполните обязательные поля в Jira">'+badge+' в Jira ↗</a>';
+      return '<button data-op="transition" data-id="'+t.id+'" title="Перевести в статус · '+esc(status)+'">'+badge+'</button>';
+    }).join('');
+  }
   function showTransitions(){
     const node=q('.fc-transitions');
     request(issue+'/transitions?expand=transitions.fields').then(({transitions})=>{
       if(!node.isConnected)return;
-      node.innerHTML=(transitions||[]).filter(t=>/^\d+$/.test(t.id)&&!Object.values(t.fields||{}).some(x=>x.required&&!x.hasDefaultValue)&&(t.to?.name||t.name)!==r.status)
-        .map(t=>btn('transition',t.to?.name||t.name,'data-id="'+t.id+'" title="Перевести в статус · '+esc(t.to?.name||t.name)+'"')).join('');
+      node.innerHTML=transitionOptions(transitions,false);
+      if(node.childElementCount)node.insertAdjacentHTML('afterbegin','<span>Перевести в →</span>');
     }).catch(()=>node.replaceChildren());
   }
   const loginControl=name=>name?'<span class="fc-user-login"><button type="button" data-op="copy" data-login="'+esc(name)+'" aria-label="Скопировать логин '+esc(name)+'" title="Скопировать логин"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></svg></button></span>':'';
@@ -207,7 +242,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         accepted=true;dlg.dataset.changed='true';
         const updated=await read();
         setData(updated);updateIssue(updated);mark();
-        if(ops.some(x=>x.add&&protectedLabel(x.add)))view();
+        if(!inline&&ops.some(x=>x.add&&protectedLabel(x.add)))view();
         else labelControls();
       }catch(e){
         fail(accepted?'Jira приняла изменения. Обновите карточку. '+e.message:e.message);
@@ -220,34 +255,19 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     add.onclick=()=>{
       const form=document.createElement('form');
       form.className='fc-tag-form';
-      form.innerHTML='<input aria-label="Новая метка" placeholder="Новая метка" autocomplete="off" required><button type="submit" class="fc-primary">Добавить</button><button type="button" aria-label="Отменить добавление">×</button><div class="fc-tag-options"></div>';
+      form.innerHTML='<input aria-label="Новая метка" placeholder="Новая метка" autocomplete="off" required><button type="submit" class="fc-primary">Добавить</button><button type="button" aria-label="Отменить добавление">×</button>';
       add.replaceWith(form);
-      const input=form.querySelector('input'),options=form.lastElementChild;
+      const input=form.querySelector('input');
       input.focus();
       const cancel=()=>{form.replaceWith(add);add.focus()};
       form.querySelector('[type=button]').onclick=cancel;
-      input.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel()}};
-      let timer;
-      input.oninput=()=>{
-        clearTimeout(timer);options.replaceChildren();input.setCustomValidity('');
-        const query=input.value.trim();
-        if(!query||/[,\s]/.test(query))return;
-        timer=setTimeout(async()=>{
-          try{
-            const res=await request(api+'jql/autocompletedata/suggestions?'+new URLSearchParams({fieldName:'labels',fieldValue:query}));
-            if(!form.isConnected||input.value.trim()!==query)return;
-            const names=[...new Set((res.results||[]).map(x=>x.value).filter(x=>typeof x==='string'&&x&&!/[,\s]/.test(x)&&!current.includes(x)))];
-            for(const name of names.slice(0,6)){
-              const b=document.createElement('button');b.type='button';b.textContent=name;
-              b.onclick=()=>{input.value=name;input.setCustomValidity('');form.requestSubmit()};
-              options.append(b);
-            }
-          }catch{} // Manual entry remains available without Jira autocomplete.
-        },220);
-      };
+      makeLabelSuggestions(input,{issueId:data.id,existing:current,known:()=>[...rows,...related.values()].flatMap(x=>x.labelNames||[])});
+      input.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();cancel()}});
+      input.oninput=()=>input.setCustomValidity('');
       form.onsubmit=e=>{
         e.preventDefault();
-        const next=[...new Set(input.value.split(/[,\s]+/).filter(x=>x&&!current.includes(x)))];
+        const seen=new Set(current.map(x=>x.toLowerCase()));
+        const next=input.value.split(/[,\s]+/).filter(x=>x&&!seen.has(x.toLowerCase())&&seen.add(x.toLowerCase()));
         if(!next.length){input.setCustomValidity('Введите новую метку');input.reportValidity();return}
         change(next.map(add=>({add})));
       };
@@ -270,7 +290,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     const groups=[
       ['Основное',['status','type','priority','labels','created']],
       ['Планирование',['points','sprint','component','epic',...(k.startsWith('FCRM-')?['theme','ob']:r.ob?['ob']:[])]],
-      ['Участники',['owner','customer',...(planning.lead!==planning.customer?['lead']:[]),'author']]
+      ['Участники',['owner','customer','author']]
     ];
     const controls=id=>'data-id="'+id+'" title="'+esc(labels[id])+'"';
     main().innerHTML='<div class="fc-title">'+btn('field',r.task,controls('task'))+'</div>'+
@@ -278,7 +298,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         let text=id==='sprint'?sprintCell(r):esc(r[id]??'');
         if(id==='ob'&&obKey)text='<span data-ob-card>'+esc(obKey)+'</span>';
         if(id==='epic'&&r.epic)text+=epicBadge(epics.get(r.epic));
-        if(['owner','customer','author','lead'].includes(id)){
+        if(['owner','customer','author'].includes(id)){
           text=[data.fields[ids[id]]].flat().filter(Boolean).map(person=>{
             const owner=String(person.displayName||(person.name?'Пользователь':'')||person.key||person.value||(typeof person==='string'?person:'')).trim();
             const images=person.avatarUrls;
@@ -290,13 +310,13 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(text&&id==='type')text=typeIcon(r.type)+text;
       if(text&&id==='status')text='<em class="'+statusTone(r)+'">'+text+'</em>';
       if(text&&id==='priority')text=jiraPriorityService.icon(r.priority)+text;
-        const control=id==='labels'?'':text&&['owner','customer','author','lead'].includes(id)?text:editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
+        const control=id==='labels'?'':text&&['owner','customer','author'].includes(id)?text:editable(id)?'<button data-op="field" '+controls(id)+'>'+(text||'Выбрать')+'</button>':'<span>'+(text||'—')+'</span>';
         const transitions=id==='status'?'<div class="fc-transitions" aria-label="Быстрая смена статуса"></div>':'';
         return '<div class="fc-attr" data-attr="'+id+'"><span>'+esc(labels[id])+hint(id)+'</span><div class="fc-value">'+control+transitions+'</div>'+'</div>';
       }).join('')+'</div>')).join('')+
       section('Описание','<div class="fc-description'+(longDescription?' fc-short':'')+'" title="Двойной клик для редактирования">'+preview(data.fields.description)+'</div>'+(longDescription?btn('more','Показать полностью','aria-expanded="false"'):'')+btn('field','Изменить описание',controls('description')))+
       '<div class="fc-operations"></div>';
-    main().onscroll=()=>all('.fc-field-tip:popover-open').forEach(t=>t.hidePopover());
+    main().onscroll=()=>all('.fc-field-tip:popover-open').forEach(t=>{if(t.shownAtScroll!==main().scrollTop)t.hidePopover()});
     labelControls();
     for(const button of all('[data-help]')){
       const tip=document.createElement('div');
@@ -304,6 +324,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       tip.id='fc-hint-'+crypto.randomUUID();tip.textContent=hints[button.dataset.help];
       button.setAttribute('aria-describedby',tip.id);button.after(tip);
       function show(){
+        tip.shownAtScroll=main().scrollTop;
         if(!tip.matches(':popover-open'))tip.showPopover();
         const pos=button.getBoundingClientRect();
         tip.style.left=Math.max(8,Math.min(pos.left,innerWidth-tip.offsetWidth-8))+'px';
@@ -318,19 +339,24 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       const target=q('[data-ob-card]');
       const drawOb=x=>{
         if(!target?.isConnected)return;
-        target.innerHTML=btn('linked',obKey+(x?.task?' · '+x.task:''),'data-id="'+obKey+'"')+epicBadge(x)+(x?.status?'<em class="'+statusTone(x)+'">'+esc(x.status)+'</em>':'');
+        target.innerHTML=btn('linked',obKey+(x?.task?' · '+x.task:''),'data-id="'+obKey+'"')+'<span class="fc-ob-badges">'+epicBadge(x)+(x?.status?'<em class="'+statusTone(x)+'">'+esc(x.status)+'</em>':'')+'</span>';
       };
       drawOb(epics.get(obKey));
       if(!epics.has(obKey))read(obKey,planning.epicFields||issueFields).then(x=>drawOb(normalize(x,planning.sprint,planning.epic))).catch(()=>{});
     }
-    q('.fc-description').ondblclick=e=>{if(!e.target.closest('a')&&!saving)leave(()=>load('description'))};
+    q('.fc-description').ondblclick=e=>{if(!e.target.closest('a')&&!saving)leave(()=>linked(k,'description',q('.fc-description')))};
     showTransitions();
     const records=new Map([...epics,...rows.map(x=>[x.key,x]),...related]);
     const lookup=key=>records.get(key);
     mountIssueActions({typeIcon,loginControl,lookup,linkFields:[...new Set(['summary','assignee','status','priority','issuetype','components','sprint','closedSprints','epic',planning.epic,planning.sprint,...planning.points].filter(Boolean))].join(','),
       normalizeLink:x=>normalize(x,planning.sprint,planning.epic),box:q('.fc-operations'),issue:data,r,esc,options,section,btn,statusTone,request,
       reload:()=>load('',true),busy:v=>{saving=v},markDraft:v=>{dirty=v}});
-    q('.fc-foot').innerHTML='<span class="fc-copy-feedback" role="status"></span>'+btn('copy','Ключ','data-quick="key" data-issue="'+k+'" title="Скопировать ключ"')+btn('copy','Ссылка и название','data-quick="link" data-summary="'+esc(r.task)+'" data-issue="'+k+'" title="Скопировать ссылку с названием"')+'<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+k+'">Открыть '+k+' в Jira ↗</a>';
+    const icon=path=>'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
+    const copy=(kind,title,path)=>'<button data-op="copy" data-quick="'+kind+'" data-issue="'+k+'" data-summary="'+esc(r.task)+'" title="'+title+'" aria-label="'+title+'">'+icon(path)+'</button>';
+    q('.fc-bar strong').insertAdjacentHTML('afterend','<div class="fc-head-actions">'+
+      copy('key','Скопировать ключ','M8 8h12v13H8z M15 5V3H3v13h2')+
+      copy('link','Скопировать ссылку с названием','M10 14l4-4 M8 11l-3 3a4 4 0 0 0 6 6l3-3 M16 13l3-3a4 4 0 0 0-6-6l-3 3')+
+      '<a target="_blank" rel="noopener" href="https://jit.o3.ru/browse/'+k+'" title="Открыть в Jira" aria-label="Открыть в Jira">'+icon('M14 4h6v6 M20 4L10 14 M10 5H4v15h15v-6')+'</a><span role="status" class="fc-copy-feedback"></span></div>');
   }
   load(field);
   function wiki(text){return fcrmWiki(text)}
@@ -347,23 +373,47 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   }
   async function sprints(){
     const project=k.split('-')[0];
-    const boards=project==='FCRM'?[{id:CONFIG.rapidViewId,name:'FCRM'}]:await pages(agile+'board',{projectKeyOrId:project,type:'scrum'});
-    const found=new Map();
-    let inaccessible=0;
-    for(const board of boards){
-      let items;
-      try{items=await pages(agile+'board/'+encodeURIComponent(board.id)+'/sprint',{state:'active,future'})}
-      catch(e){if(abort.signal.aborted)throw e;inaccessible++;continue}
-      for(const x of items)if(/^(active|future)$/i.test(x.state)&&(!x.originBoardId||String(x.originBoardId)===String(board.id)))
-        found.set(String(x.id),(x.state.toLowerCase()==='active'?'Активный':'Будущий')+' · '+x.name+' · '+board.name);
+    if(project==='FCRM'){
+      const items=await pages(agile+'board/'+CONFIG.rapidViewId+'/sprint',{state:'active,future'});
+      return [['backlog','Вернуть в бэклог'],...items.filter(x=>/^(active|future)$/i.test(x.state)).map(x=>[String(x.id),(/active/i.test(x.state)?'Активный':'Будущий')+' · '+x.name])];
     }
-    if(inaccessible)fail('Нет доступа к части досок. Получены спринты только доступных досок.');
-    return [['backlog','Вернуть в бэклог'],...found];
+    const component=r.componentNames[0]||'';
+    const prefix=r.sprint.match(/^([A-Za-z\p{L}0-9_&\-\s]+?)(?:\s*#\d+|\s+\d+|\s*\()/u)?.[1]?.trim();
+    const found=new Map(),closed=new Set();
+    function add(raw,done=false){
+      const x=strategicDashboard.parseSprint(raw);
+      if(!x?.name||!/^\d+$/.test(x.id))return;
+      const state=String(x.stateKey||x.state).toLowerCase(),id=String(x.id);
+      if(done||state==='closed'){closed.add(id);found.delete(id);return}
+      if(!closed.has(id)&&['active','future'].includes(state))found.set(id,{state,name:x.name});
+    }
+    const collect=f=>{
+      for(const value of [f?.closedSprints].flat())add(value,true);
+      for(const value of [f?.sprint,f?.[planning.sprint]].flat())add(value);
+    };
+    collect(data.fields);
+    const get=async path=>{
+      const response=await fetch(path,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(4500)]),cache:'no-store',headers:{Accept:'application/json'}});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      return response.json();
+    };
+    const queries=[...new Set([prefix,component].filter(Boolean))];
+    const jobs=queries.map(async term=>{
+      const picker=await get('/rest/greenhopper/1.0/sprint/picker?query='+encodeURIComponent(term));
+      for(const x of [...(picker.suggestions||[]),...(picker.allMatches||[])])
+        if(x?.name?.toLowerCase().includes(term.toLowerCase()))add(x);
+    });
+    const jql='project = "'+project+'"'+(component?' AND component = '+JSON.stringify(component):'')+' AND Sprint is not EMPTY ORDER BY updated DESC';
+    jobs.push(get(api+'search?'+new URLSearchParams({jql,fields:['sprint','closedSprints',planning.sprint].filter(Boolean).join(','),maxResults:50})).then(x=>{
+      for(const issue of x.issues||[])collect(issue.fields);
+    }));
+    const results=await Promise.allSettled(jobs);
+    if(!found.size&&!abort.signal.aborted)fail(results.every(x=>x.status==='rejected')?'Не удалось загрузить спринты Jira. Повторите запрос.':'Для команды нет доступных активных или будущих спринтов.');
+    return [['backlog','Вернуть в бэклог'],...[...found].sort((a,b)=>a[1].state.localeCompare(b[1].state)||a[1].name.localeCompare(b[1].name,'ru',{numeric:true})).map(([id,x])=>[id,(x.state==='active'?'Активный':'Будущий')+' · '+x.name])];
   }
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
     main().innerHTML='<select data-choice aria-label="'+esc(labels[id])+'" '+(id==='priority'?'data-priority-select':'')+'>'+options(pairs,'')+'</select>';
-    if(id==='status')for(const option of all('option'))if(option.value)option.dataset.tone=statusTone({status:option.textContent.split(' → ').pop()});
     write=()=>{
       const v=q('[data-choice]').value;
       if(!v||!items.some(([key])=>key===v))throw Error('Выберите значение');
@@ -376,6 +426,11 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     const input=()=>q('[data-value-input]').value;
     if(id==='theme')return themes(token);
     if(!key)throw Error('В Jira не найдено поле');
+    if(id==='labels'){
+      main().innerHTML='<div data-attr="labels"><div class="fc-value"></div></div>';
+      labelControls();q('[data-add-label]').click();
+      q('.fc-foot').innerHTML=btn('close','Готово');return;
+    }
     if(id==='type'){
       const meta=await request(issue+'/editmeta');if(stale())return;
       const types=meta.fields?.issuetype?.allowedValues?.filter(x=>x.id&&x.name&&x.name!==r.type);
@@ -385,14 +440,24 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       const {transitions}=await request(issue+'/transitions?expand=transitions.fields');
       if(stale())return;
       if(!transitions?.length)throw Error('Нет доступных переходов');
-      picker(transitions.map(x=>[String(x.id),x.name+(x.to?.name&&x.name!==x.to.name?' → '+x.to.name:'')]),id,v=>request(issue+'/transitions','POST',{transition:{id:v}}));
+      main().innerHTML='<div data-attr="status" class="fc-transitions"><span>Перевести в →</span>'+transitionOptions(transitions,true)+'</div>';
+      return;
     }else if(id==='sprint'){
       if(epicType(r.type))throw Error('Эпик нельзя перенести в спринт');
       const list=await sprints();if(stale())return;
       picker(list,id,v=>request(agile+(v==='backlog'?'backlog':'sprint/'+encodeURIComponent(v))+'/issue','POST',{issues:[k]}));
     }else if(id==='priority'){
       const list=await jiraPriorityService.options(k);if(stale())return;
-      picker(list.map((x,i)=>[String(i),x.label]),id,v=>jiraPriorityService.save(k,list[v].value));
+      if(!list.length)throw Error('Нет доступных приоритетов');
+      const current=list.findIndex(x=>x.label===r.priority||x.value.id&&x.value.id===String(value?.id));
+      const pairs=list.map((x,i)=>[String(i),x.label]);
+      if(current<0)pairs.unshift(['',r.priority||'Выберите приоритет']);
+      main().innerHTML='<select data-choice data-priority-select aria-label="Приоритет">'+options(pairs,current<0?'':String(current))+'</select>';
+      write=()=>{
+        const v=q('[data-choice]').value;
+        if(!list[v])throw Error('Выберите приоритет');
+        return jiraPriorityService.save(k,list[v].value);
+      };
     }else if(id==='component'){
       const meta=await request(issue+'/editmeta');if(stale())return;
       const list=meta.fields?.components?.allowedValues;
@@ -452,7 +517,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(!stale()){loading=false;draw()}
       }
       return;
-    }else if(['owner','customer','lead'].includes(id)){
+    }else if(['owner','customer'].includes(id)){
       const assignee=id==='owner',schema=planning.meta.find(x=>x.id===key)?.schema;
       main().innerHTML='<input type="search" placeholder="Имя или логин"><p role="status">Введите минимум два символа</p><div class="fc-results"></div><label><input type="radio" name="choice" data-choice value=""> Снять назначение</label>';
       let seq=0,results=[];
@@ -494,15 +559,10 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         return put(text()||null);
       };
     }else{
-      main().innerHTML='<input data-value-input aria-label="'+esc(labels[id])+'" value="'+esc(id==='labels'?(value||[]).join(', '):value??'')+'">'+(id==='labels'?'<p>Добавьте или удалите метки через запятую.</p>':'');
+      main().innerHTML='<input data-value-input aria-label="'+esc(labels[id])+'" value="'+esc(value??'')+'">';
       write=()=>{
         const text=input().trim();
         if(id==='task'&&!text)throw Error('Введите название');
-        if(id==='labels'){
-          const next=[...new Set(text.split(/[,\s]+/).filter(Boolean))];
-          if(r.thematic&&!next.some(x=>x.toLowerCase()==='fcrm_umb_epic'))throw Error('Нельзя удалить системную метку тематики');
-          return put(next);
-        }
         if(id==='points'){
           const n=Number(text.replace(',','.'));if(!Number.isFinite(n)||n<0)throw Error('Введите неотрицательное число');
           return put(text?n:null);
@@ -668,12 +728,12 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         const fresh=old?await read():confirmed;
         if(!Array.isArray(fresh.fields.issuelinks)||(old&&oldPresent(fresh))||(next&&!nextPresent(fresh)))
           throw Error('Jira пока не подтвердила изменение. Обновите задачу.');
-        setData(fresh);updateIssue(fresh);mark();
+        setData(fresh);updateIssue(fresh);mark();dlg.dataset.changed='true';
         if(inline){dlg.close();notice(next?'Тематика сохранена':'Связь удалена')}else view();
       }catch(e){
         const msg=added&&old&&!removed?'Замена не завершена. Проверьте обе связи. '+e.message:e.message;
         try{
-          const fresh=await read();setData(fresh);updateIssue(fresh);mark();
+          const fresh=await read();setData(fresh);updateIssue(fresh);mark();dlg.dataset.changed='true';
           await themes(++revision,msg);
         }catch{
           main().innerHTML='';fail('Проверьте текущее состояние через «Обновить». '+msg);
