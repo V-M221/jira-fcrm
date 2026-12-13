@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,os,zipfile,tempfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.320.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.321.zip')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])
  page=b.new_page(viewport={'width':1450,'height':800})
@@ -55,7 +55,7 @@ with sync_playwright() as pw:
   r.fulfill(json={'issues':[],'total':0,'values':[],'isLast':True})
  page.route('**/*',route)
  page.goto('https://jit.o3.ru/secure/RapidBoard.jspa?rapidView=9349&projectKey=FCRM')
- page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.320'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
+ page.evaluate("""window.chrome={runtime:{getManifest:()=>({version:'3.5.321'}),getURL:x=>x,onMessage:{addListener:()=>{}},sendMessage:async m=>{window.lastMessage=m;return {}}},storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener:()=>{}}}}""")
  page.add_style_tag(content=archive.read('styles.css').decode())
  page.add_script_tag(content=archive.read('content.js').decode())
  page.wait_for_timeout(350)
@@ -252,25 +252,19 @@ with sync_playwright() as pw:
  h.locator('[data-depth]').last.click()
  assert h.locator('tbody a[href$="/OB-2"]').count()==0
  click('[data-priority]')
- trigger=h.locator('.fc-priority .obi-compact-select-trigger')
- trigger.wait_for()
- assert trigger.locator('.ozon-priority-icon svg').count()==1
- trigger.press('ArrowDown')
- assert h.locator('.fc-priority [role=option] .ozon-priority-icon svg').count()==2
- page.wait_for_timeout(450)
- assert abs(trigger.bounding_box()['x']-h.locator('dialog [role=listbox]').bounding_box()['x'])<1
- page.keyboard.press('End')
- page.keyboard.press('Enter')
- assert trigger.locator('.ozon-priority-low').count()==1
- assert h.locator('dialog .obi-compact-select-value').inner_text()=='Low'
+ choices=h.locator('.fc-priority .fc-priority-list')
+ choices.wait_for()
+ assert choices.locator('.ozon-priority-icon svg').count()==2
+ assert h.locator('.fc-priority :is(select,.obi-compact-select-trigger)').count()==0
+ choices.locator('input:checked').press('ArrowDown')
+ assert choices.locator('label:has(input:checked)').inner_text()=='Low'
  click('.fc-priority [data-op=close]')
  click('.fc-priority [data-op=discard]')
  choose('[data-ozon-theme-setting]','light')
  click('[data-priority]')
- trigger.click()
- assert h.locator('dialog [role=option] svg').count()==2
+ choices.wait_for()
+ assert choices.locator('svg').count()==2
  page.keyboard.press('Escape')
- assert h.locator('dialog[open]').is_visible()
- page.keyboard.press('Escape')
+ choices.wait_for(state='detached')
  assert not errors, errors
  print('PANEL OK')

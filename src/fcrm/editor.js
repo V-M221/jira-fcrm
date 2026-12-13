@@ -12,6 +12,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   const mark=()=>host.querySelectorAll('[data-details="'+k+'"]').forEach(x=>x.closest('tr')?.classList.add('fc-current'));
   dlg.className='fc-editor '+(side?'fc-panel fc-details':'fc-inline');
   if(['owner','customer'].includes(field))dlg.classList.add('fc-people-picker');
+  if(field==='epic')dlg.classList.add('fc-wide-edit','fc-epic-picker');
   if(field==='priority')dlg.classList.add('fc-priority');
   if(['theme','description','labels'].includes(field))dlg.classList.add('fc-wide-edit');
   dlg.setAttribute('aria-label',(inline?labels[field]:'Детали задачи')+' · '+k);
@@ -356,7 +357,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     const controls=id=>'data-id="'+id+'" title="'+esc(labels[id])+'"';
     main().innerHTML='<div class="fc-title">'+btn('field',r.task,controls('task'))+'</div>'+
       groups.map(([name,attrs])=>section(name,'<div class="fc-attributes">'+attrs.map(id=>{
-        let text=id==='sprint'?sprintCell(r):esc(r[id]??'');
+        let text=id==='sprint'?sprintCell(r):esc(r[id]??(id==='points'?'—':''));
         if(id==='ob'&&obKey)text='<span data-ob-card>'+esc(obKey)+'</span>';
         if(id==='epic'&&r.epic)text+=epicBadge(epics.get(r.epic));
         if(['owner','customer','author'].includes(id)){
@@ -410,7 +411,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     checkFields();
     const records=new Map([...epics,...rows.map(x=>[x.key,x]),...related]);
     const lookup=key=>records.get(key);
-    mountIssueActions({typeIcon,loginControl,lookup,linkFields:[...new Set(['summary','assignee','status','priority','issuetype','components','sprint','closedSprints','epic',planning.epic,planning.sprint,...planning.points].filter(Boolean))].join(','),
+    mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields:[...new Set(['summary','assignee','status','priority','issuetype','components','sprint','closedSprints','epic',planning.epic,planning.sprint,...planning.points].filter(Boolean))].join(','),
       normalizeLink:x=>normalize(x,planning.sprint,planning.epic),box:q('.fc-operations'),issue:data,r,esc,options,section,btn,statusTone,request,
       reload:()=>load('',true),busy:v=>{saving=v},markDraft:v=>{dirty=v}});
     const icon=path=>'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
@@ -484,9 +485,23 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     return [backlog,...[...items].sort((a,b)=>a[1].state.localeCompare(b[1].state)||a[1].name.localeCompare(b[1].name,'ru',{numeric:true}))
       .map(([id,x])=>[id,(boards.size>1?x.board+' #'+x.id+' · ':'')+x.name,x.state])];
   }
+  function choiceList(id,items,current,render,apply){
+    main().innerHTML='<div class="fc-'+id+'-list" role="radiogroup" aria-label="'+esc(labels[id])+'">'+
+      items.map(item=>'<label title="'+esc(item[1])+'"><input type="radio" name="'+id+'" data-choice value="'+esc(item[0])+'"'+
+        (item[0]===current?' checked':'')+'>'+render(item)+'</label>').join('')+'</div>';
+    footer();
+    const save=q('[data-op=save]'),selected=()=>q('[data-choice]:checked')?.value;
+    save.disabled=true;
+    main().onchange=()=>{dirty=selected()!==current;save.disabled=!dirty};
+    write=()=>{
+      const v=selected();
+      if(v===current||!items.some(([key])=>key===v))throw Error('Выберите другое значение');
+      return apply(v);
+    };
+  }
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
-    main().innerHTML='<select data-choice aria-label="'+esc(labels[id])+'" '+(id==='priority'?'data-priority-select':'')+'>'+options(pairs,'')+'</select>';
+    main().innerHTML='<select data-choice aria-label="'+esc(labels[id])+'">'+options(pairs,'')+'</select>';
     write=()=>{
       const v=q('[data-choice]').value;
       if(!v||!items.some(([key])=>key===v))throw Error('Выберите значение');
@@ -519,31 +534,15 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       if(epicType(r.type))throw Error('Эпик нельзя перенести в спринт');
       const list=await sprints();if(stale())return;
       const current=r.sprintState==='backlog'?'backlog':r.sprintId;
-      main().innerHTML='<div class="fc-sprint-list" role="radiogroup" aria-label="Спринт">'+list.map(([v,name,state])=>
-        '<label title="'+esc(name)+'"><input type="radio" name="sprint" data-choice value="'+esc(v)+'"'+(v===current?' checked':'')+'>'+
-        sprintCell({sprint:name,sprintState:state})+'</label>').join('')+'</div>';
-      footer();
-      const save=q('[data-op=save]');
-      save.disabled=true;
-      main().onchange=()=>{dirty=q('[data-choice]:checked')?.value!==current;save.disabled=!dirty};
-      write=()=>{
-        const v=q('[data-choice]:checked')?.value;
-        if(!v||v===current||!list.some(([key])=>key===v))throw Error('Выберите другой спринт');
-        return request(agile+(v==='backlog'?'backlog':'sprint/'+encodeURIComponent(v))+'/issue','POST',{issues:[k]});
-      };
-      return;
+      return choiceList(id,list,current,([,name,state])=>sprintCell({sprint:name,sprintState:state}),
+        v=>request(agile+(v==='backlog'?'backlog':'sprint/'+encodeURIComponent(v))+'/issue','POST',{issues:[k]}));
     }else if(id==='priority'){
       const list=await jiraPriorityService.options(k);if(stale())return;
       if(!list.length)throw Error('Нет доступных приоритетов');
-      const current=list.findIndex(x=>x.label===r.priority||x.value.id&&x.value.id===String(value?.id));
-      const pairs=list.map((x,i)=>[String(i),x.label]);
-      if(current<0)pairs.unshift(['',r.priority||'Выберите приоритет']);
-      main().innerHTML='<select data-choice data-priority-select aria-label="Приоритет">'+options(pairs,current<0?'':String(current))+'</select>';
-      write=()=>{
-        const v=q('[data-choice]').value;
-        if(!list[v])throw Error('Выберите приоритет');
-        return jiraPriorityService.save(k,list[v].value);
-      };
+      const current=list.findIndex(x=>x.value.id&&value?.id!=null?x.value.id===String(value.id):x.label===r.priority);
+      return choiceList(id,list.map((x,i)=>[String(i),x.label]),String(current),
+        ([,name])=>jiraPriorityService.icon(name)+esc(name),
+        v=>jiraPriorityService.save(k,list[v].value));
     }else if(id==='component'){
       const meta=await request(issue+'/editmeta');if(stale())return;
       const list=meta.fields?.components?.allowedValues;

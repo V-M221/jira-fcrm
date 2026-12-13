@@ -4,7 +4,7 @@ from pathlib import Path
 import asyncio
 from playwright.async_api import async_playwright
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.320.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.321.zip')
 receiver=archive.read('issue-enhance.js').decode().split('// Runs in the isolated world')[1].split('\n',1)[1]
 async def run(pw):
  b=await pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--disable-gpu'])

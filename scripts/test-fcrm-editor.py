@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.320.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.321.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -29,6 +29,10 @@ def route(r):
  if u.hostname=='mock.test':
   filename=path[1:]
   return r.fulfill(body=archive.read(filename),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[filename])
+ if path.endswith('/comment'):
+  start=int(params['startAt'][0])
+  assert params['orderBy']==['-created']
+  return send(dict(total=21,startAt=start,comments=[dict(id=i,author=dict(displayName='Автор Jira'),created='2026-12-10T12:00:00Z',body='Сообщение '+str(i)) for i in range(start,min(21,start+int(params['maxResults'][0])))]))
  if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
  if path=='/missing':return r.fulfill(status=404)
  if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM',archived=False)])
@@ -109,6 +113,11 @@ with sync_playwright() as pw:
  page.on('pageerror',lambda e: errors.append(str(e)))
  page.route('**/*',route)
  page.add_init_script("""window.calls=[];window.chrome=window.chrome||{};window.chrome.runtime={sendMessage(m,cb){
+ if(m.mode==='search_fcrm')return cb({ok:true,text:JSON.stringify({items:[{key:'FCRM-42',title:'Пример дубля',summary:'Раз. Два. Три. Лишнее.',reason:'Ошибка совпадает. Тот же сценарий.',confidence:'high',kind:'duplicate'}]})});
+ if(m.type==='o3ds:related-discussions'&&m.channel){
+  (window.channelsSeen??=[]).push(m.channel);
+  return cb({ok:true,state:'checked',items:[{url:'https://chatzone.o3t.ru/ozon/pl/'+ 'b'.repeat(26),title:'Запрос',channel:'crmcs',summary:'Обсудили ошибку.',reason:'Тот же сценарий. Совпадает объект.',confidence:'medium'}]});
+ }
  if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
  if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
  calls.push(m.mode||m.operation||m.type);
@@ -180,7 +189,9 @@ with sync_playwright() as pw:
  assert partcell.locator('.fc-epic-name').inner_text()=='Чат'
  assert badge.inner_text()=='Переписка'
  assert badge.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(255, 196, 0)'
- cell('epic');d.get_by_text('Снять назначение').click();save()
+ cell('epic')
+ assert d.evaluate('e=>e.offsetHeight>=innerHeight-2 && e.offsetWidth>500')
+ d.get_by_text('Снять назначение').click();save()
  assert f['customfield_10006'] is None
  cell('epic');d.locator('input[type=search]').fill('FCRM-3');d.locator('.fc-results label').first.click();save()
  details=h.locator('[data-details=FCRM-2]').first
@@ -202,9 +213,13 @@ with sync_playwright() as pw:
  for attr in ['theme','component']:
   value=d.locator('[data-attr='+attr+'] [data-op=field]')
   badge=d.locator('[data-check='+attr+']')
+  original=value.inner_text()
+  value.evaluate("e=>e.textContent='FCRM-3148 · [Компенсации] Тематика: Денежные компенсации и корректировки'")
+  assert value.evaluate('e=>e.clientHeight>32 && e.scrollHeight<=e.clientHeight+1 && e.scrollWidth<=e.clientWidth+1')
   assert abs(value.bounding_box()['y']-badge.bounding_box()['y'])<4
   assert badge.evaluate('e=>e.previousElementSibling.getBoundingClientRect().right<=e.getBoundingClientRect().left')
   assert badge.evaluate('e=>e.scrollWidth<=e.clientWidth')
+  value.evaluate('(e,text)=>e.textContent=text',original)
  badge_ai.click()
  assert 'Задача про спор' in d.locator('[data-attr=theme] .fc-advice-note').inner_text()
  badge_ai.click()
@@ -227,9 +242,15 @@ with sync_playwright() as pw:
  d.locator('.fc-list').evaluate('e=>e.scrollTop=0');page.wait_for_timeout(120)
  for source,routeText in [('theme','FCRM-2 → FCRM-3'),('ob','FCRM-3 → OBPROJECT-13060')]:
   d.locator('[data-help='+source+']').click()
+  assert d.locator('.fc-field-tip:popover-open').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
   assert routeText in d.locator('.fc-field-tip:popover-open').inner_text()
   page.mouse.move(10,10)
  assert d.locator('.fc-user-login [data-login=anna] svg').count()==1
+ assert d.locator('[data-peer=OB-5] [data-field=priority] .ozon-priority-icon svg').first.is_visible()
+ assert d.locator('[data-peer=OB-5] [data-field=points]').first.inner_text()=='0 SP'
+ field('epic');d.locator('.fc-results label').first.wait_for()
+ assert d.evaluate('e=>e.getBoundingClientRect().right===innerWidth && e.querySelector(".fc-results").scrollWidth<=e.querySelector(".fc-results").clientWidth')
+ op('close');d.locator('.fc-title').wait_for()
  d.locator('[data-peer="OB-5"] [data-login=devuser] svg').click()
  assert page.evaluate('copied')=='devuser'
  op('expand');assert d.evaluate('e=>e.offsetWidth')==1450
@@ -263,17 +284,43 @@ with sync_playwright() as pw:
  assert d.locator('[data-attr=customer]>span').bounding_box()['height']<=19
  assert d.locator('[data-attr=owner]').bounding_box()['height']<=28
  assert 'Заказчик / Owner' in d.locator('[data-attr=customer]').inner_text()
- field('priority');d.locator('[data-priority-select]').wait_for(state='attached')
- assert d.locator('.obi-compact-select-value').inner_text()=='High'
- select('1');save(True)
+ d.locator('[data-peer=OB-5] [data-field=priority]').first.click()
+ d.locator('.fc-priority-list').wait_for()
+ assert d.locator('.fc-priority-list svg').count()==2
+ assert not d.locator('select,.obi-compact-select-trigger').count()
+ op('close');d.locator('.fc-title').wait_for()
+ field('priority');d.locator('.fc-priority-list').wait_for()
+ assert d.locator('label:has(input:checked)').inner_text()=='High'
+ assert d.locator('[data-op=save]').is_disabled()
+ d.locator('.fc-priority-list label').last.click();save(True)
  assert 'Low' in d.locator('[data-attr=priority]').inner_text()
  field('type');select('2');save(True)
  assert f['issuetype']['id']=='2'
  def action(a):d.locator('[data-action='+a+']').first.click()
  d.locator('[data-ai] summary').click()
- d.get_by_text('Доступен',exact=True).wait_for()
- for i,a in enumerate(['duplicates','theme','component','threads']):
-  action(a);d.locator('.fc-ai-result').nth(i).wait_for()
+ assert not d.locator('[data-ai] :is([data-action=ready],[data-action=theme],[data-action=component],[data-state-ai])').count()
+ d.locator('[data-comments] summary').click()
+ d.locator('.fc-comments article').nth(19).wait_for()
+ d.get_by_text('Показать ещё',exact=True).last.click()
+ d.locator('.fc-comments article').nth(20).wait_for()
+ d.locator('[data-comments] summary').click()
+ action('duplicates')
+ card=d.locator('.fc-history article').first
+ card.wait_for()
+ assert 'высокая' in card.inner_text() and 'Лишнее' not in card.inner_text()
+ card.get_by_text('Связать',exact=True).click()
+ assert d.locator('.fc-operation input').input_value()=='FCRM-42'
+ action('cancel')
+ rows=d.locator('.fc-channels [data-row]')
+ for i in [0,1]:rows.nth(i).locator('input').check()
+ rows.nth(1).locator('[aria-label="Канал выше"]').click()
+ action('threads');action('next')
+ d.locator('[data-question]').fill('Подробности');action('refine')
+ assert page.evaluate('channelsSeen.map(x=>x.split("/").pop())')==['cs_incident_techsup','bank-crm-dev','bank-crm-dev']
+ assert 'средняя' in card.inner_text()
+ card.get_by_text('Связать',exact=True).click()
+ assert '/pl/' in d.locator('.fc-operation input').first.input_value()
+ action('cancel');action('reset')
  web.append(dict(id=76,object=dict(title='Тред',url='https://chatzone.o3t.ru/o3/pl/12345678901234567890123456')))
  d.locator('[data-web] summary').click()
  d.locator('.fc-thread-summary progress').wait_for()
@@ -298,6 +345,7 @@ with sync_playwright() as pw:
  relation('0')
  d.locator('[data-ref="88"]').first.wait_for(state='detached')
  d.locator('[data-peer=OPS-22] [data-field=component]').get_by_text('Контакт').wait_for()
+ assert d.locator('[data-peer=OPS-22] [data-field=points]').inner_text()=='—'
  assert d.locator('[data-peer=OPS-22] [data-field=sprint]').inner_text()=='Релиз 44'
  d.locator('.fc-rel').filter(has_text='OPS-22').locator('[data-action=delete]').click()
  action('submit')
@@ -436,7 +484,7 @@ with sync_playwright() as pw:
  page.set_viewport_size(dict(width=520,height=800))
  assert d.locator('[data-attr=priority]').bounding_box()['x']==d.locator('[data-attr=type]').bounding_box()['x']
  page.set_viewport_size(dict(width=1450,height=800))
- action('generate');assert 'в Jira' in d.locator('.fc-operation').inner_text();action('cancel')
+ assert not d.locator('[data-action=generate]').count()
  assert 'links' not in page.evaluate('calls')
  op('refresh')
  d.locator('.fc-title').wait_for();op('refresh');d.locator('.fc-title').wait_for()
