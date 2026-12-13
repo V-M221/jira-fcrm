@@ -652,6 +652,17 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & .fc-attributes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
  & .fc-attributes .fc-attr{grid-template-columns:104px minmax(0,1fr);align-content:start;min-width:0}
  & .fc-attributes .fc-attr>span:first-child{padding:5px 0;align-self:start}
+ & .fc-attributes:has(>[data-attr=customer]){
+  row-gap:2px;
+  &>.fc-attr{align-items:center;min-height:26px;align-content:center}
+  &>.fc-attr>span:first-child{padding:0;align-self:center;white-space:nowrap;line-height:18px}
+  &>[data-attr=customer]{grid-template-columns:max-content minmax(0,1fr)}
+  & .fc-value :is(.fc-person,[data-op=field]){box-sizing:border-box;min-height:26px;padding:2px 6px;line-height:18px}
+  @container (max-width:890px){
+   grid-template-columns:minmax(0,1fr);
+   &>.fc-attr{grid-template-columns:125px minmax(0,1fr)}
+  }
+ }
  & .fc-attr[data-attr=status]{grid-column:1/-1}
  & .fc-attr[data-attr=theme]:last-child:nth-child(odd){grid-column:1/-1}
  & .fc-value>:is(span,button){overflow-wrap:anywhere;white-space:normal}
@@ -772,6 +783,15 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  display:inline-grid;place-items:center;flex:none;width:24px;height:24px;min-width:0;min-height:0;padding:0;border:0;border-radius:6px;color:var(--muted);background:var(--soft);box-shadow:none;
  &:hover{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--bg))}
  &:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+}
+#ozon-structure-root .fc-work dialog.fc-details.fc-compact .fc-list .fc-value{
+ & button.fc-advice,& .fc-advice-note button{display:inline-flex;align-items:center;min-height:22px;height:auto;max-width:100%;border:0;border-radius:6px;padding:2px 6px;font-size:12px;line-height:16px;box-shadow:none;background:var(--soft);color:var(--muted)}
+ & button.fc-advice[data-state=ok]{color:var(--ozon-fcrm-success-text,#087754);background:var(--ozon-fcrm-success-surface,#e6f8ef)}
+ & button.fc-advice[data-state=suggest]{color:var(--blue);background:var(--ozon-fcrm-accent-surface,#ebf3ff)}
+ & button.fc-advice[data-state=error]{color:var(--ozon-fcrm-danger-text,#c31935)}
+ & button.fc-advice:is(:hover,:focus-visible):enabled{box-shadow:inset 0 0 0 1px currentColor}
+ & .fc-advice-note{flex:1 0 100%;font-size:12px;line-height:17px;color:var(--muted);padding:0 6px 5px;overflow-wrap:anywhere;box-sizing:border-box}
+ & .fc-advice-note button{color:var(--blue)}
 }
 </style>
 <div id="ozon-structure-root"><header><b>FCRM</b>Бэклог<span>Демо · Тестовые данные</span></header><section class="fc-work"></section></div>
@@ -1602,8 +1622,7 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
           const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}'});
           result=JSON.parse(response.text);
         }else{
-          const catalog=await fcrmCatalog(request,op);
-          result=await fcrmMessage({type:'o3ds:draft-advice',operation:op,summary,description,componentName:r.componentNames[0]||'',themeKey:r.themeKeys?.[0]||'',...catalog});
+          result=await fetchDraftAdvice(op,{summary,description,subjectKey:k,componentId:issue.fields.components?.[0]?.id,themeKey:r.themeKeys?.[0]||''},r.componentNames[0]||'',()=>box.isConnected);
         }
         history.push({title,html:fcrmAIResults(result,esc),...(op==='threads'?{channel,reply}:{})});
         if(history.length>50)history.shift();drawHistory();node.textContent='';
@@ -1886,7 +1905,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     if(a==='discard'){resume();dirty=false;return afterDiscard()}
     if(a==='close')return leave(()=>dlg.close());
     if(a==='back')return leave(back);
-    if(a==='refresh')return leave(()=>load(field,true));
+    if(a==='refresh')return leave(()=>{checks.clear();load(field,true)});
     if(a==='field')return leave(()=>linked(k,id,b));
     if(a==='more'){
       const compact=q('.fc-description').classList.toggle('fc-short');
@@ -2061,6 +2080,55 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       };
     };
   }
+  // Cache only within this drawer. A new task or changed inputs start fresh checks.
+  const checks=new Map();
+  function checkFields(){
+    if(!/^FCRM-\d+$/.test(k))return;
+    const input={subjectKey:k,componentId:data.fields.components?.[0]?.id,summary:r.task,description:String(data.fields.description||''),componentName:r.componentNames[0]||'',themeKey:r.themeKeys?.[0]||''};
+    const signature=JSON.stringify([input,r.componentNames,r.themeKeys]);
+    for(const operation of ['component','theme']){
+      const area=q('[data-attr="'+operation+'"] .fc-value');
+      if(!area)continue;
+      const name=operation==='component'?'компонента':'тематики';
+      const current=operation==='component'?(data.fields.components||[]).map(x=>String(x.id)):(r.themeKeys||[]);
+      const badge=document.createElement('button'),info=document.createElement('div');
+      badge.type='button';badge.className='fc-advice';badge.dataset.check=operation;
+      info.className='fc-advice-note';info.hidden=true;info.id='advice-'+crypto.randomUUID();
+      badge.setAttribute('aria-controls',info.id);badge.setAttribute('aria-expanded','false');
+      badge.setAttribute('aria-live','polite');
+      badge.onclick=()=>{info.hidden=!info.hidden;badge.setAttribute('aria-expanded',String(!info.hidden))};
+      area.append(badge,info);
+      async function run(retry=false){
+        info.hidden=true;badge.setAttribute('aria-expanded','false');
+        badge.disabled=true;badge.dataset.state='pending';badge.textContent='Проверяем…';
+        badge.title='DeepSeek · проверка '+name;
+        let entry=checks.get(operation);
+        if(retry||entry?.signature!==signature){
+          entry={signature};
+          entry.pending=fetchDraftAdvice(operation,input,input.componentName,
+            ()=>!abort.signal.aborted&&dlg.open&&checks.get(operation)===entry);
+          checks.set(operation,entry);
+        }
+        let result;
+        try{result=await entry.pending}catch(e){result={state:'unavailable',reason:e.message}}
+        if(!badge.isConnected||!dlg.open||checks.get(operation)!==entry||!result)return;
+        const item=result.items?.[0],same=item&&(current.includes(String(item.key))||operation==='component'&&r.componentNames.includes(item.title));
+        const failed=result.state==='unavailable',partial=result.state==='partial';
+        const label=item?(operation==='theme'?item.key+' · ':'')+item.title:'';
+        const status=failed?'Недоступно':!item?'Нет рекомендации':same?'Подходит':'Рекомендуется '+(operation==='theme'?item.key:item.title);
+        badge.dataset.state=failed?'error':!item?'neutral':same?'ok':'suggest';
+        badge.textContent=(same&&!failed?'✓ ':'')+status+(partial?' · частично':'');
+        const detail=[!failed&&label,item?.reason,result.reason].filter(Boolean).join(' · ');
+        badge.title='DeepSeek · проверка '+name+' · '+(detail||status);
+        badge.disabled=false;
+        info.textContent='DeepSeek · '+(detail||status)+' ';
+        const again=document.createElement('button');
+        again.type='button';again.textContent='Повторить';again.title='Повторить проверку '+name;
+        again.onclick=()=>run(true);info.append(again);
+      }
+      void run();
+    }
+  }
   function view(){
 
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
@@ -2134,6 +2202,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     }
     q('.fc-description').ondblclick=e=>{if(!e.target.closest('a')&&!saving)leave(()=>linked(k,'description',q('.fc-description')))};
     showTransitions();
+    checkFields();
     const records=new Map([...epics,...rows.map(x=>[x.key,x]),...related]);
     const lookup=key=>records.get(key);
     mountIssueActions({typeIcon,loginControl,lookup,linkFields:[...new Set(['summary','assignee','status','priority','issuetype','components','sprint','closedSprints','epic',planning.epic,planning.sprint,...planning.points].filter(Boolean))].join(','),

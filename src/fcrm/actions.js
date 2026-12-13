@@ -324,8 +324,7 @@ function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLin
           const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}'});
           result=JSON.parse(response.text);
         }else{
-          const catalog=await fcrmCatalog(request,op);
-          result=await fcrmMessage({type:'o3ds:draft-advice',operation:op,summary,description,componentName:r.componentNames[0]||'',themeKey:r.themeKeys?.[0]||'',...catalog});
+          result=await fetchDraftAdvice(op,{summary,description,subjectKey:k,componentId:issue.fields.components?.[0]?.id,themeKey:r.themeKeys?.[0]||''},r.componentNames[0]||'',()=>box.isConnected);
         }
         history.push({title,html:fcrmAIResults(result,esc),...(op==='threads'?{channel,reply}:{})});
         if(history.length>50)history.shift();drawHistory();node.textContent='';

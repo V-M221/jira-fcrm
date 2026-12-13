@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.314.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.315.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -31,7 +31,7 @@ def route(r):
   return r.fulfill(body=archive.read(filename),content_type={'popup.html':'text/html; charset=utf-8','popup.js':'application/javascript; charset=utf-8','styles.css':'text/css'}[filename])
  if path=='/photo':return r.fulfill(content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"/>')
  if path=='/missing':return r.fulfill(status=404)
- if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM')])
+ if path.endswith('/project/FCRM/components'):return send([dict(id='1',name='CRM',archived=False)])
  if path.endswith('/issuetypes/2'):return send(dict(values=[dict(fieldId=x) for x in ('summary','description','components')]))
  if '/createmeta/' in path:return send(dict(values=[dict(id='2',name='Ошибка')]))
  if '/remotelink' in path:
@@ -103,6 +103,8 @@ with sync_playwright() as pw:
  if(m.mode==="thread")window.lastThread=JSON.parse(m.approvedDescription);
  if(m.type==='fcrm:summarize')return setTimeout(()=>cb({ok:true,summary:'Первое. Второе. Третье.',people:['Иван Орлов']}),650);
  calls.push(m.mode||m.operation||m.type);
+ if(m.type==='o3ds:draft-advice'&&m.operation==='component')return cb({ok:true,state:'checked',items:[{key:'1',title:'CRM',reason:'Подходит по описанию'}]});
+ if(m.type==='o3ds:draft-advice'&&m.operation==='theme')return cb({ok:true,state:'partial',items:[{key:'FCRM-4',title:'Диспуты',reason:'Задача про спор'}]});
  if(m.operation==='duplicates')return cb({ok:true,state:'checked',checked:1,items:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}]});
  cb({ok:true,canRun:true,items:[{title:'Ответ'}],text:JSON.stringify({status:'draft',summary:'Новая задача',description:'Описание',sourceIssues:[{key:'OB-5',title:'Разработка'}],links:[{key:'FTD-31',title:'Макет',kind:'development'}],duplicates:[{key:'FCRM-2',title:'Пример',reason:'Похожая задача'}],duplicateSearch:'checked',items:[{title:'Ответ'}]})})
  }}""")
@@ -172,8 +174,19 @@ with sync_playwright() as pw:
  base=details.evaluate('e=>getComputedStyle(e).backgroundColor')
  details.hover();page.wait_for_timeout(180)
  assert details.evaluate('e=>getComputedStyle(e).backgroundColor')!=base
+ page.evaluate('calls.length=0')
+ before_checks=len(writes)
  details.click()
  d.locator('.fc-title').wait_for()
+ page.wait_for_function("document.querySelector('[data-check=theme][data-state=suggest]') && document.querySelector('[data-check=component][data-state=ok]')")
+ assert page.evaluate("calls.filter(v=>v==='theme'||v==='component').sort()")==['component','theme']
+ assert len(writes)==before_checks
+ assert 'Подходит' in d.locator('[data-attr=component] [data-check]').inner_text()
+ badge_ai=d.locator('[data-attr=theme] [data-check]')
+ assert 'FCRM-4' in badge_ai.inner_text() and 'частично' in badge_ai.inner_text()
+ badge_ai.click()
+ assert 'Задача про спор' in d.locator('[data-attr=theme] .fc-advice-note').inner_text()
+ badge_ai.click()
  assert h.locator('tr.fc-current').count()
  assert d.locator('summary').all_text_contents()[:3]==['Основное','Планирование','Участники']
  assert d.locator('summary').all_text_contents()[4:7]==['Задача проекта · 0','В проекте · 1','Другие связи · 0']
@@ -220,6 +233,8 @@ with sync_playwright() as pw:
  page.wait_for_function("document.querySelector('.fc-editor .fc-list:not([inert])')")
  assert writes[-1][1]==dict(transition=dict(id='12'))
  assert d.locator('[data-attr=lead]').count()==0
+ assert d.locator('[data-attr=customer]>span').bounding_box()['height']<=19
+ assert d.locator('[data-attr=owner]').bounding_box()['height']<=28
  assert 'Заказчик / Owner' in d.locator('[data-attr=customer]').inner_text()
  field('priority');d.locator('[data-priority-select]').wait_for(state='attached')
  assert d.locator('.obi-compact-select-value').inner_text()=='High'

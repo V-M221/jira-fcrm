@@ -98,7 +98,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     if(a==='discard'){resume();dirty=false;return afterDiscard()}
     if(a==='close')return leave(()=>dlg.close());
     if(a==='back')return leave(back);
-    if(a==='refresh')return leave(()=>load(field,true));
+    if(a==='refresh')return leave(()=>{checks.clear();load(field,true)});
     if(a==='field')return leave(()=>linked(k,id,b));
     if(a==='more'){
       const compact=q('.fc-description').classList.toggle('fc-short');
@@ -273,6 +273,55 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       };
     };
   }
+  // Cache only within this drawer. A new task or changed inputs start fresh checks.
+  const checks=new Map();
+  function checkFields(){
+    if(!/^FCRM-\d+$/.test(k))return;
+    const input={subjectKey:k,componentId:data.fields.components?.[0]?.id,summary:r.task,description:String(data.fields.description||''),componentName:r.componentNames[0]||'',themeKey:r.themeKeys?.[0]||''};
+    const signature=JSON.stringify([input,r.componentNames,r.themeKeys]);
+    for(const operation of ['component','theme']){
+      const area=q('[data-attr="'+operation+'"] .fc-value');
+      if(!area)continue;
+      const name=operation==='component'?'компонента':'тематики';
+      const current=operation==='component'?(data.fields.components||[]).map(x=>String(x.id)):(r.themeKeys||[]);
+      const badge=document.createElement('button'),info=document.createElement('div');
+      badge.type='button';badge.className='fc-advice';badge.dataset.check=operation;
+      info.className='fc-advice-note';info.hidden=true;info.id='advice-'+crypto.randomUUID();
+      badge.setAttribute('aria-controls',info.id);badge.setAttribute('aria-expanded','false');
+      badge.setAttribute('aria-live','polite');
+      badge.onclick=()=>{info.hidden=!info.hidden;badge.setAttribute('aria-expanded',String(!info.hidden))};
+      area.append(badge,info);
+      async function run(retry=false){
+        info.hidden=true;badge.setAttribute('aria-expanded','false');
+        badge.disabled=true;badge.dataset.state='pending';badge.textContent='Проверяем…';
+        badge.title='DeepSeek · проверка '+name;
+        let entry=checks.get(operation);
+        if(retry||entry?.signature!==signature){
+          entry={signature};
+          entry.pending=fetchDraftAdvice(operation,input,input.componentName,
+            ()=>!abort.signal.aborted&&dlg.open&&checks.get(operation)===entry);
+          checks.set(operation,entry);
+        }
+        let result;
+        try{result=await entry.pending}catch(e){result={state:'unavailable',reason:e.message}}
+        if(!badge.isConnected||!dlg.open||checks.get(operation)!==entry||!result)return;
+        const item=result.items?.[0],same=item&&(current.includes(String(item.key))||operation==='component'&&r.componentNames.includes(item.title));
+        const failed=result.state==='unavailable',partial=result.state==='partial';
+        const label=item?(operation==='theme'?item.key+' · ':'')+item.title:'';
+        const status=failed?'Недоступно':!item?'Нет рекомендации':same?'Подходит':'Рекомендуется '+(operation==='theme'?item.key:item.title);
+        badge.dataset.state=failed?'error':!item?'neutral':same?'ok':'suggest';
+        badge.textContent=(same&&!failed?'✓ ':'')+status+(partial?' · частично':'');
+        const detail=[!failed&&label,item?.reason,result.reason].filter(Boolean).join(' · ');
+        badge.title='DeepSeek · проверка '+name+' · '+(detail||status);
+        badge.disabled=false;
+        info.textContent='DeepSeek · '+(detail||status)+' ';
+        const again=document.createElement('button');
+        again.type='button';again.textContent='Повторить';again.title='Повторить проверку '+name;
+        again.onclick=()=>run(true);info.append(again);
+      }
+      void run();
+    }
+  }
   function view(){
 
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
@@ -346,6 +395,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     }
     q('.fc-description').ondblclick=e=>{if(!e.target.closest('a')&&!saving)leave(()=>linked(k,'description',q('.fc-description')))};
     showTransitions();
+    checkFields();
     const records=new Map([...epics,...rows.map(x=>[x.key,x]),...related]);
     const lookup=key=>records.get(key);
     mountIssueActions({typeIcon,loginControl,lookup,linkFields:[...new Set(['summary','assignee','status','priority','issuetype','components','sprint','closedSprints','epic',planning.epic,planning.sprint,...planning.points].filter(Boolean))].join(','),

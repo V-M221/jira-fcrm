@@ -650,6 +650,17 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & .fc-attributes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
  & .fc-attributes .fc-attr{grid-template-columns:104px minmax(0,1fr);align-content:start;min-width:0}
  & .fc-attributes .fc-attr>span:first-child{padding:5px 0;align-self:start}
+ & .fc-attributes:has(>[data-attr=customer]){
+  row-gap:2px;
+  &>.fc-attr{align-items:center;min-height:26px;align-content:center}
+  &>.fc-attr>span:first-child{padding:0;align-self:center;white-space:nowrap;line-height:18px}
+  &>[data-attr=customer]{grid-template-columns:max-content minmax(0,1fr)}
+  & .fc-value :is(.fc-person,[data-op=field]){box-sizing:border-box;min-height:26px;padding:2px 6px;line-height:18px}
+  @container (max-width:890px){
+   grid-template-columns:minmax(0,1fr);
+   &>.fc-attr{grid-template-columns:125px minmax(0,1fr)}
+  }
+ }
  & .fc-attr[data-attr=status]{grid-column:1/-1}
  & .fc-attr[data-attr=theme]:last-child:nth-child(odd){grid-column:1/-1}
  & .fc-value>:is(span,button){overflow-wrap:anywhere;white-space:normal}
@@ -770,4 +781,13 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  display:inline-grid;place-items:center;flex:none;width:24px;height:24px;min-width:0;min-height:0;padding:0;border:0;border-radius:6px;color:var(--muted);background:var(--soft);box-shadow:none;
  &:hover{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--bg))}
  &:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+}
+#ozon-structure-root .fc-work dialog.fc-details.fc-compact .fc-list .fc-value{
+ & button.fc-advice,& .fc-advice-note button{display:inline-flex;align-items:center;min-height:22px;height:auto;max-width:100%;border:0;border-radius:6px;padding:2px 6px;font-size:12px;line-height:16px;box-shadow:none;background:var(--soft);color:var(--muted)}
+ & button.fc-advice[data-state=ok]{color:var(--ozon-fcrm-success-text,#087754);background:var(--ozon-fcrm-success-surface,#e6f8ef)}
+ & button.fc-advice[data-state=suggest]{color:var(--blue);background:var(--ozon-fcrm-accent-surface,#ebf3ff)}
+ & button.fc-advice[data-state=error]{color:var(--ozon-fcrm-danger-text,#c31935)}
+ & button.fc-advice:is(:hover,:focus-visible):enabled{box-shadow:inset 0 0 0 1px currentColor}
+ & .fc-advice-note{flex:1 0 100%;font-size:12px;line-height:17px;color:var(--muted);padding:0 6px 5px;overflow-wrap:anywhere;box-sizing:border-box}
+ & .fc-advice-note button{color:var(--blue)}
 }
