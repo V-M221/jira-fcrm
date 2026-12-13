@@ -761,6 +761,21 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       const oldPresent=x=>same(relations(x.fields),old);
       const nextPresent=x=>relations(x.fields).some(l=>l.key===next);
       const themeFields='labels,issuetype,summary,status,issuelinks,'+planning.epic;
+      // Verify writes by reading Jira. Never repeat a POST or DELETE on lost responses.
+      async function writeAndCheck(path,method,body,check,fields){
+        let error;
+        try{await request(path,method,body)}catch(e){error=e}
+        for(const delay of [0,250,650]){
+          if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+          abort.signal.throwIfAborted();
+          try{
+            const snapshot=await read(k,fields);
+            if(Array.isArray(snapshot.fields.issuelinks)&&check(snapshot))return snapshot;
+          }catch(e){error??=e}
+        }
+        const note=method==='POST'?'Новая связь не подтверждена.':'Удаление связи не подтверждено.';
+        throw Error(note+' '+(error?.message||'Обновите карточку перед повтором.'));
+      }
       let added=false,removed=false,confirmed;
       try{
         const [source,target,previous]=await Promise.all([read(k,'issuelinks'),next&&read(next,themeFields),old&&read(old.key,themeFields)]);
@@ -781,11 +796,11 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
             planning.themeLinkType=types[0];
           }
           const type=planning.themeLinkType,inward=project.test(type.inward);
-          await request(api+'issueLink','POST',{type:{name:type.name},inwardIssue:{key:inward?next:k},outwardIssue:{key:inward?k:next}});
+          confirmed=await writeAndCheck(api+'issueLink','POST',
+            {type:{name:type.name},inwardIssue:{key:inward?next:k},outwardIssue:{key:inward?k:next}},
+            nextPresent,old?'issuelinks':undefined);
           added=true;
           if(!rows.some(x=>x.key===next)&&!epics.has(next))epics.set(next,index.get(next)||t);
-          confirmed=old?await read(k,'issuelinks'):await read();
-          if(!nextPresent(confirmed))throw Error('Новая связь пока не подтверждена. Старая не удалена.');
           if(old&&!oldPresent(confirmed))throw Error('Состав связей изменился во время замены.');
         }else{
           const other=direct.find(l=>l.key!==old.key&&same(links,l));
@@ -794,10 +809,11 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
           if(!alt.thematic||!epicType(alt.type))throw Error('Нельзя удалить последнюю тематику');
         }
         if(old){
-          await request(api+'issueLink/'+old.id,'DELETE');
+          confirmed=await writeAndCheck(api+'issueLink/'+old.id,'DELETE',undefined,
+            x=>!oldPresent(x)&&(!next||nextPresent(x)));
           removed=true;
         }
-        const fresh=old?await read():confirmed;
+        const fresh=confirmed;
         if(!Array.isArray(fresh.fields.issuelinks)||(old&&oldPresent(fresh))||(next&&!nextPresent(fresh)))
           throw Error('Jira пока не подтвердила изменение. Обновите задачу.');
         setData(fresh);updateIssue(fresh);mark();dlg.dataset.changed='true';

@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.317.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.318.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -21,7 +21,7 @@ f.update(description='Длинное описание задачи. '*45,assigne
 items[2]['fields']['customfield_10006']='FCRM-1'
 db={x['key']:x for x in items+[dev]}
 db['FTD-31']=dict(key='FTD-31',fields=dict(project=dict(key='FTD'),summary='Макет',issuelinks=[],issuetype=dict(name='Task')))
-writes=[];errors=[];catalog=[];reject_delete=False
+writes=[];errors=[];catalog=[];reject_delete=False;simulate_login=False;simulate_delete_loss=False
 def route(r):
  u=urlparse(r.request.url)
  path=u.path;params=parse_qs(u.query)
@@ -68,9 +68,14 @@ def route(r):
     f['issuelinks'].append(dict(id='88',type=links,outwardIssue=body['outwardIssue']))
     return r.fulfill(status=204)
    assert body['outwardIssue']['key']=='FCRM-2'
+   if simulate_login:return r.fulfill(status=200,content_type='text/html',body='<html>Login</html>')
    f['issuelinks'].append(dict(id=str(100+len(writes)),type=links,inwardIssue=dict(key=target)))
+   if target=='FCRM-4':return r.fulfill(status=201,content_type='text/html',body='')
+   if target=='FCRM-1':return r.abort('failed')
   elif '/issueLink/' in path and reject_delete:return r.fulfill(status=403,json={'errorMessages':['Отказ Jira']})
-  elif '/issueLink/' in path:f['issuelinks']=[x for x in f['issuelinks'] if x['id']!=path.split('/')[-1]]
+  elif '/issueLink/' in path:
+   f['issuelinks']=[x for x in f['issuelinks'] if x['id']!=path.split('/')[-1]]
+   if simulate_delete_loss:return r.abort('failed')
   return r.fulfill(status=204)
  if path.endswith('/suggestions'):return send(dict(results=[dict(value='suggested')]))
  if path.endswith('/field'):return send([dict(id='customfield_61',schema=dict(custom='jira:gh-epic-label')),dict(id='customfield_62',name='Цвет эпика'),dict(id='customfield_42',name='Story Points'),dict(id='customfield_50',name='Owner')])
@@ -362,7 +367,10 @@ with sync_playwright() as pw:
  page.evaluate('window.releaseCatalog()')
  page.wait_for_function("document.querySelector('.fc-catalog').textContent===''")
  assert d.locator('[type=search]').input_value()=='Диспуты'
- pick(4);d.locator('.fc-title').wait_for()
+ before_change=len(writes)
+ pick(4)
+ d.locator('.fc-title').wait_for()
+ assert len(writes)==before_change+1
  for how in ['close','back','Escape']:
   d.locator('[data-op=field][data-id=theme]').scroll_into_view_if_needed()
   before=d.locator('.fc-list').evaluate('e=>e.scrollTop')
@@ -380,7 +388,15 @@ with sync_playwright() as pw:
  assert d.locator('[data-op=field][data-id=theme]').inner_text()=='FCRM-4 · Диспуты'
  theme()
  assert not d.locator('[data-op=unlink]').count()
+ simulate_login=True
+ before_change=len(writes)
+ pick(1)
+ d.get_by_text('Новая связь не подтверждена',exact=False).wait_for()
+ assert linked()==['FCRM-4'] and len(writes)==before_change+1
+ simulate_login=False;simulate_delete_loss=True
+ before_change=len(writes)
  pick(1);d.locator('.fc-title').wait_for()
+ assert len(writes)==before_change+2
  assert linked()==['FCRM-1']
  assert writes[-2][0].endswith('issueLink') and '/issueLink/' in writes[-1][0]
  theme();op('add');pick(3);d.locator('.fc-title').wait_for()

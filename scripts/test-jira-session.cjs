@@ -26,5 +26,23 @@ const source=file=>fs.readFileSync(__dirname+'/../src/fcrm/'+file+'.js','utf8');
   await assert.rejects(get('https://example.org/rest/api/2/search'));
   assert.equal(listener({type:'fcrm:session',method:'GET',path:'/rest/api/2/search'},{id:'test',url:'https://jit.o3.ru/'}),undefined);
  }
- console.log('Session fallback OK');
+ for(const viaTab of [false,true]){
+  let response,posts=0;
+  const chrome={tabs:{query:async()=>[{id:1}],sendMessage:async(id,msg)=>{
+   if(msg.method==='GET')return {status:200,text:'{}',type:'application/json'};
+   posts++;return {...response,type:'text/html'};
+  }}};
+  const get=vm.runInNewContext(source('jira-transport')+';jiraFetch',{URL,Response,chrome,fetch:async(url,init)=>{
+   if(!init.method)return new Response('{}',{status:viaTab?401:200});
+   posts++;return new Response(response.text,{status:response.status,headers:{'Content-Type':'text/html'}});
+  }});
+  await get('/rest/api/2/field');
+  const save=()=>get('/rest/api/2/issueLink',{method:'POST',body:'{}'});
+  response={status:201,text:''};
+  assert.equal((await save()).status,201);
+  response={status:200,text:'<html>Login</html>'};
+  await assert.rejects(save(),/HTML/);
+  assert.equal(posts,2);
+ }
+ console.log('Session fallback and link acknowledgements OK');
 })();

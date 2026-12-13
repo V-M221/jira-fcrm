@@ -10,18 +10,28 @@ async function jiraFetch(path,init={}){
     if(!res?.status)throw Error('Вкладка Jira не ответила. Обновите доску Jira и повторите загрузку.');
     return new Response(res.status===204?null:res.text,{status:res.status,headers:{'Content-Type':res.type||'application/json'}});
   };
-  const failed=r=>!r||[401,403].includes(r.status)||r.ok&&r.headers.get('content-type')?.includes('text/html');
+  const html=r=>r.ok&&/text\/html/i.test(r.headers.get('content-type')||'');
+  const failed=r=>!r||[401,403].includes(r.status)||html(r);
+  async function mutation(response){
+    // Jira may label an empty issue-link acknowledgement as HTML.
+    if(!html(response))return response;
+    if(/^\/rest\/api\/2\/issueLink(?:\/\d+)?$/.test(url.pathname)&&
+       [200,201,204].includes(response.status)&&!(await response.clone().text()).trim())return response;
+    throw Error('Jira вернула HTML вместо подтверждения записи. Проверьте вход в Jira.');
+  }
   // Never replay mutations, even on a timeout or interrupted tab connection.
   if(jiraSessionTab!=null){
     try{
       const response=await useTab(jiraSessionTab);
-      if(method!=='GET'||!failed(response))return response;
+      if(method!=='GET')return mutation(response);
+      if(!failed(response))return response;
     }catch(error){if(method!=='GET'||signal?.aborted)throw error}
     jiraSessionTab=undefined;
   }
   let direct;
   try{direct=await globalThis.fetch(url,{...init,credentials:'include',redirect:'error'})}
   catch(error){if(method!=='GET'||signal?.aborted)throw error}
+  if(method!=='GET')return mutation(direct);
   if(method==='GET'&&failed(direct)&&chrome.tabs?.query){
     const tabs=await chrome.tabs.query({url:'https://jit.o3.ru/*'});
     for(const tab of tabs.sort((a,b)=>Number(b.active)-Number(a.active))){
