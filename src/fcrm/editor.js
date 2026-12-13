@@ -232,7 +232,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     const protectedLabel=x=>x.toLowerCase()==='fcrm_umb_epic';
     area.innerHTML=current.map(x=>'<span class="fc-tag"><span>'+esc(x)+'</span>'+
       (protectedLabel(x)?'':'<button type="button" data-remove-label="'+esc(x)+'" aria-label="Удалить метку '+esc(x)+'" title="Удалить метку">×</button>')+'</span>').join('')+
-      '<button data-add-label type="button">+ Добавить</button>';
+      '<button data-add-label type="button" aria-label="Добавить метку" title="Добавить метку"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 8h10M8 3v10"/></svg></button>';
     async function change(ops){
       if(saving||!ops.length)return;
       saving=true;main().inert=true;fail('');

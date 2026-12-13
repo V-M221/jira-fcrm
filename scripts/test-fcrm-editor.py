@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.313.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.314.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -281,11 +281,18 @@ with sync_playwright() as pw:
  assert 'anna' not in d.locator('[data-attr=owner]').inner_text()
  assert 'devuser' not in d.locator('[data-peer="OB-5"]').inner_text()
  assert 'Разработчик' in d.locator('[data-peer="OB-5"]').inner_text()
+ def check_plus():
+  plus=d.get_by_role('button',name='Добавить метку',exact=True)
+  assert plus.locator('svg').count()==1
+  box=plus.bounding_box()
+  assert box['width']==box['height']==24,box
+ check_plus()
  d.locator('[data-add-label]').click()
  entry=d.locator('.fc-tag-form input')
  entry.fill('one, two, one');entry.press('Enter')
  d.locator('[data-remove-label=two]').wait_for()
  assert f['labels']==['one','two']
+ check_plus()
  d.locator('[data-remove-label=two]').click()
  d.locator('[data-remove-label=two]').wait_for(state='detached')
  assert f['labels']==['one']
