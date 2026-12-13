@@ -11,6 +11,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   const guard=e=>{if(dirty||saving){e.preventDefault();e.returnValue=''}};
   const mark=()=>host.querySelectorAll('[data-details="'+k+'"]').forEach(x=>x.closest('tr')?.classList.add('fc-current'));
   dlg.className='fc-editor '+(side?'fc-panel fc-details':'fc-inline');
+  if(['owner','customer'].includes(field))dlg.classList.add('fc-people-picker');
   if(field==='priority')dlg.classList.add('fc-priority');
   if(['theme','description','labels'].includes(field))dlg.classList.add('fc-wide-edit');
   dlg.setAttribute('aria-label',(inline?labels[field]:'Детали задачи')+' · '+k);
@@ -43,7 +44,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   if(!side&&anchor&&!dlg.classList.contains("fc-wide-edit")){
     const box=anchor.getBoundingClientRect();
     dlg.style.left=Math.max(8,Math.min(box.left,innerWidth-dlg.offsetWidth-8))+'px';
-    if(box.bottom+360<innerHeight)dlg.style.top=box.bottom+4+'px';
+    if(box.bottom+360<innerHeight)dlg.style.top=Math.max(8,Math.min(box.bottom+4,innerHeight/2))+'px';
     else dlg.style.bottom=Math.max(8,Math.min(innerHeight-box.top+4,innerHeight/2))+'px';
   }
   if(side&&!matchMedia('(prefers-reduced-motion: reduce)').matches)dlg.animate([{translate:'100% 0'},{translate:'0 0'}],{duration:180});
@@ -446,7 +447,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       return (local.length?local:exact).map(b=>({id:Number(b.id),name:b.name}));
     }
     const items=new Map();
-    const backlog=['backlog','Вернуть в бэклог'];
+    const backlog=['backlog','Вернуть в бэклог','backlog'];
     if(project!=='FCRM'&&!names.length){
       fail('Выберите компонент задачи, чтобы определить доску спринтов.');
       return [backlog];
@@ -481,7 +482,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     if(batches.some(x=>x.status==='rejected'))fail('Не удалось загрузить спринты с доски Jira. Обновите список.');
     else if(!items.size)fail('На доске '+[...boards.values()].join(', ')+' нет доступных активных или будущих спринтов.');
     return [backlog,...[...items].sort((a,b)=>a[1].state.localeCompare(b[1].state)||a[1].name.localeCompare(b[1].name,'ru',{numeric:true}))
-      .map(([id,x])=>[id,(boards.size>1?x.board+' #'+x.id+' · ':'')+(x.state==='active'?'Активный':'Будущий')+' · '+x.name])];
+      .map(([id,x])=>[id,(boards.size>1?x.board+' #'+x.id+' · ':'')+x.name,x.state])];
   }
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
@@ -517,7 +518,20 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     }else if(id==='sprint'){
       if(epicType(r.type))throw Error('Эпик нельзя перенести в спринт');
       const list=await sprints();if(stale())return;
-      picker(list,id,v=>request(agile+(v==='backlog'?'backlog':'sprint/'+encodeURIComponent(v))+'/issue','POST',{issues:[k]}));
+      const current=r.sprintState==='backlog'?'backlog':r.sprintId;
+      main().innerHTML='<div class="fc-sprint-list" role="radiogroup" aria-label="Спринт">'+list.map(([v,name,state])=>
+        '<label title="'+esc(name)+'"><input type="radio" name="sprint" data-choice value="'+esc(v)+'"'+(v===current?' checked':'')+'>'+
+        sprintCell({sprint:name,sprintState:state})+'</label>').join('')+'</div>';
+      footer();
+      const save=q('[data-op=save]');
+      save.disabled=true;
+      main().onchange=()=>{dirty=q('[data-choice]:checked')?.value!==current;save.disabled=!dirty};
+      write=()=>{
+        const v=q('[data-choice]:checked')?.value;
+        if(!v||v===current||!list.some(([key])=>key===v))throw Error('Выберите другой спринт');
+        return request(agile+(v==='backlog'?'backlog':'sprint/'+encodeURIComponent(v))+'/issue','POST',{issues:[k]});
+      };
+      return;
     }else if(id==='priority'){
       const list=await jiraPriorityService.options(k);if(stale())return;
       if(!list.length)throw Error('Нет доступных приоритетов');
@@ -599,20 +613,25 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         if(text.length<2)return;
         searchTimer=setTimeout(async()=>{
           try{
-            let items;
-              const params={username:text,maxResults:30};if(assignee)params.issueKey=k;
-              const users=await request(api+'user/'+(assignee?'assignable/':'')+'search?'+new URLSearchParams(params));
-              items=users.filter(x=>x.active!==false&&(x.name||x.accountId)).map(x=>[x.name?{name:x.name}:{accountId:x.accountId},x.displayName+(x.name?' · '+x.name:'')]);
+            const params={username:text,maxResults:30};if(assignee)params.issueKey=k;
+            const users=await request(api+'user/'+(assignee?'assignable/':'')+'search?'+new URLSearchParams(params));
             if(stale()||n!==seq)return;
-            results=items;
-            q('[role=status]').textContent=items.length?'Выберите вариант':'Ничего не найдено';
-            q('.fc-results').innerHTML=items.map((x,i)=>'<label><input name="choice" type="radio" data-choice value="'+i+'">'+esc(x[1])+'</label>').join('');
+            results=users.filter(x=>x.active!==false&&(x.name||x.accountId));
+            q('[role=status]').textContent=results.length?'Выберите вариант':'Ничего не найдено';
+            q('.fc-results').innerHTML=results.map((user,i)=>{
+              const owner=user.displayName||user.name||user.accountId;
+              const images=user.avatarUrls||{};
+              const image=avatar({owner,avatar:images['32x32']||images['48x48']||images['24x24']||images['16x16']});
+              const login=user.name&&user.name!==owner?'<small>'+esc(user.name)+'</small>':'';
+              return '<label><input name="choice" type="radio" data-choice value="'+i+'"><span class="fc-person">'+image+'<span>'+esc(owner)+login+'</span></span></label>';
+            }).join('');
           }catch(e){if(!stale()&&n===seq)q('[role=status]').textContent=e.message}
         },250);
       };
       write=()=>{
         const x=q('[data-choice]:checked');if(!x)throw Error('Выберите вариант');
-        const target=x.value===''?null:results[x.value][0];
+        const user=results[x.value];
+        const target=x.value===''?null:user.name?{name:user.name}:{accountId:user.accountId};
         if(assignee)return request(issue+'/assignee','PUT',target||{name:null});
         if(schema?.type==='string'&&target&&!target.name)throw Error('Для этого поля Jira требуется логин');
         return put(!target?null:schema?.type==='array'?[target]:schema?.type==='string'?target.name:target);

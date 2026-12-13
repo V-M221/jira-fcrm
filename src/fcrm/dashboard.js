@@ -190,7 +190,7 @@ function createFcrmTab() {
       active: ['Активный спринт', '<path d="M4 3.4Q4 1.4 5.8 2.4L21 11Q22.7 12 21 13L5.8 21.6Q4 22.6 4 20.6Z" fill="currentColor" stroke="none"/>'],
       future: ['Будущий спринт', '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3.2 2"/>'],
       closed: ['Завершённый спринт', '<circle cx="12" cy="12" r="8"/><path d="m8.3 12 2.5 2.5 4.9-5"/>'],
-      backlog: ['Бэклог', '<path d="M5 6.5h14v11H5zM5 13h4l1.5 2h3l1.5-2h4"/>']
+      backlog: ['Бэклог · задача без спринта', '<path d="M9 5h12M9 12h12M9 19h12" stroke-width="2.3"/><path d="M3 5h1M3 12h1M3 19h1" stroke-width="3"/>']
     };
     const entry = Object.hasOwn(icons,key)?icons[key]:null;
     return entry ? '<span class="ozon-sprint-state-icon" data-sprint-state="' + key + '" role="img" title="' + entry[0] + '" aria-label="' + entry[0] + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + entry[1] + '</svg></span>' : '';
@@ -216,7 +216,7 @@ function createFcrmTab() {
       .map(l=>({key:(l.inwardIssue||l.outwardIssue)?.key,id:String(l.id||'')}));
     const customerField=planning.customers?.find(id=>[f[id]].flat().some(x=>x&&val(x).trim()))||planning.customer;
     return {key,epicName:val(f[planning.epicName]),epicColor:f[planning.epicColor],parentLabel:f.epic?.name,parentColor:f.epic?.color,directParents,themeRefs,componentNames:(f.components||[]).map(x=>x.name),thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
-      sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
+      sprintId:String(sp?.id??''),sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
       priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),ownerLogin:f.assignee?.name,avatar:f.assignee?.avatarUrls?.['24x24']||f.assignee?.avatarUrls?.['48x48'],author:val(f.reporter),
       customerField,customer:val(f[customerField]),labelNames:f.labels||[],created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)||f.customfield_20100?.url||f.customfield_20100?.[0]?.url||''};
   }

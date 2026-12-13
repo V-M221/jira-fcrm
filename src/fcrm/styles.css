@@ -794,3 +794,19 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  & .fc-advice-note{flex:1 0 100%;font-size:12px;line-height:17px;color:var(--muted);padding:0 6px 5px;overflow-wrap:anywhere;box-sizing:border-box}
  & .fc-advice-note button{color:var(--blue)}
 }
+
+#ozon-structure-root .fc-work dialog.fc-people-picker{
+ &>.fc-bar{flex-wrap:nowrap}
+ &>.fc-bar button{flex:none}
+ &>.fc-bar strong{font-size:16px}
+ & .fc-results .fc-person{display:flex;align-items:center;gap:8px;min-width:0;line-height:18px}
+ & .fc-results .fc-avatar{width:28px;height:28px;flex-basis:28px;font-size:11px}
+ & .fc-results small{display:block;color:var(--muted);font-size:12px;line-height:16px}
+}
+#ozon-structure-root .fc-work dialog.fc-editor .fc-sprint-list{
+ & label{display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 8px;min-height:34px;box-sizing:border-box;border-radius:7px}
+ & label:hover{background:var(--soft)}
+ & label:has(input:checked){color:var(--blue);background:var(--soft)}
+ & input[type=radio]{flex:none;accent-color:var(--blue);margin:0}
+ & .fc-sprint>span:nth-child(2){white-space:normal;overflow-wrap:anywhere}
+}

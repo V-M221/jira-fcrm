@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.319.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.320.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -84,7 +84,7 @@ def route(r):
  if path.endswith('/editmeta'):return send(dict(fields=dict(priority=dict(allowedValues=[dict(name='High'),dict(name='Low')]),issuetype=dict(allowedValues=[dict(id="2",name="Ошибка")]),components=dict(allowedValues=[dict(id='1',name='CRM'),dict(id='2',name='Новый')]))))
  if path.endswith('/OPS-22'):return send(dict(key='OPS-22',fields=make(22,'OPS')['fields']))
  if '/issue/' in path:return send(db[path.split('/')[-1]])
- if '/user/' in path:return send([dict(name='anna',displayName='Анна')])
+ if '/user/' in path:return send([dict(name='anna',displayName='Анна Романова',avatarUrls={'32x32':'/photo'}),dict(name='anna2',displayName='Анна Белова',avatarUrls={'48x48':'/missing'}),dict(name='anna3',displayName='Анна Котова')])
  if path.endswith('/picker'):return send(dict(suggestions=[dict(id=72,name='CS #77',stateKey='FUTURE'),dict(id=71,name='CS #75',stateKey='CLOSED')]))
  if path.endswith('/board'):return send(dict(values=[dict(id=22,name='QA'),dict(id=23,name='LK_PFM')],isLast=True))
  if path.endswith('/6197/sprint'):
@@ -246,11 +246,15 @@ with sync_playwright() as pw:
  child=h.locator('dialog[open]').last
  child.locator('[aria-label="Назад к FCRM-2"]').click()
  d.locator('.fc-rel [data-field=sprint]').click()
- child.locator('[data-choice]').wait_for(state='attached')
- assert 'CS #77' in child.locator('[data-choice]').text_content()
- assert 'CS #75' not in child.locator('[data-choice]').text_content()
- assert 'Analytics' not in child.locator('[data-choice]').text_content()
- assert 'Тест' not in child.locator('[data-choice]').text_content()
+ child.locator('.fc-sprint-list').wait_for(state='attached')
+ assert not child.locator('select,.obi-compact-select-trigger').count()
+ assert child.locator('[data-choice]:checked').input_value()=='73'
+ for state in ['future','active','backlog']:assert child.locator('.fc-sprint-list [data-sprint-state='+state+'] svg').is_visible()
+ assert 'Будущий' not in child.locator('.fc-sprint-list').inner_text()
+ assert 'CS #77' in child.locator('.fc-sprint-list').text_content()
+ assert 'CS #75' not in child.locator('.fc-sprint-list').text_content()
+ assert 'Analytics' not in child.locator('.fc-sprint-list').text_content()
+ assert 'Тест' not in child.locator('.fc-sprint-list').text_content()
  child.locator('[data-op=close]').click()
  op('transition');d.locator('.fc-title').wait_for()
  page.wait_for_function("document.querySelector('.fc-editor .fc-list:not([inert])')")
@@ -312,9 +316,17 @@ with sync_playwright() as pw:
  save(True);assert f['description']=='h2. Пример\n*Жирный*'
  field('component');d.locator('[data-component]').last.check();save(True)
  assert len(f['components'])==2
+ assert d.locator('[data-attr=sprint] [data-sprint-state=backlog]').get_attribute('title')=='Бэклог · задача без спринта'
  for id in ['owner','customer']:
   field(id);d.locator('input[type=search]').fill('Анна')
-  d.locator('.fc-results label').first.click();save(True)
+  matches=d.locator('.fc-results .fc-person')
+  matches.first.locator('img').wait_for()
+  page.wait_for_function('document.querySelector(".fc-results .fc-avatar img")?.naturalWidth>0')
+  matches.nth(1).locator('img').wait_for(state='detached')
+  assert matches.locator('.fc-avatar').all_text_contents()==['АР','АБ','АК']
+  assert matches.first.locator('small').inner_text()=='anna'
+  assert abs(d.locator('[data-op=close]').bounding_box()['y']-d.locator('[data-op=refresh]').bounding_box()['y'])<4
+  matches.first.click();save(True)
   assert 'anna' in str(writes[-1])
  assert 'anna' not in d.locator('[data-attr=owner]').inner_text()
  assert 'devuser' not in d.locator('[data-peer="OB-5"]').inner_text()
@@ -344,8 +356,10 @@ with sync_playwright() as pw:
  d.locator('[data-remove-label=two]').wait_for()
  assert f['labels']==['one','two']
  for v in ['30','backlog']:
-  field('sprint');select(v);save(True)
+  if v=='backlog':f['sprint']=dict(id=30,name='Тест',state='active')
+  field('sprint');d.locator('[data-choice][value="'+v+'"]').check();save(True)
   assert writes[-1][1]==dict(issues=['FCRM-2'])
+ f.pop('sprint',None)
  def theme():
   field('theme');d.locator('.fc-branches').wait_for()
   assert not d.locator('[data-op=save]').count()
@@ -433,11 +447,11 @@ with sync_playwright() as pw:
  h.locator('[data-development]').click()
  dev['fields']['components']=[dict(id='23',name='LK_PFM')]
  cell('sprint','OB-5')
- d.locator('[data-choice]').wait_for(state='attached')
- assert 'LK #45' in d.locator('[data-choice]').text_content() and 'CS #' not in d.locator('[data-choice]').text_content()
+ d.locator('.fc-sprint-list').wait_for(state='attached')
+ assert 'LK #45' in d.locator('.fc-sprint-list').text_content() and 'CS #' not in d.locator('.fc-sprint-list').text_content()
  op('close')
  dev['fields']['components']=[dict(id='21',name='CS')]
- cell('sprint','OB-5');select('72');save()
+ cell('sprint','OB-5');d.locator('[data-choice][value="72"]').check();save()
  assert writes[-1][1]==dict(issues=['OB-5'])
  h.locator('[data-create]').click()
  create=h.locator('.fc-create')
