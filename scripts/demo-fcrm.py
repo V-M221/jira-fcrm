@@ -2,7 +2,7 @@ from pathlib import Path
 import zipfile
 base=Path(__file__).resolve().parents[1]
 src=base/'src/fcrm'
-with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.328.zip') as archive:
+with zipfile.ZipFile(base/'releases/FCRM-Chrome-3.5.329.zip') as archive:
     js=archive.read('content.js').decode()
 def extract(start,end):
     a=js.index(start)
@@ -102,7 +102,7 @@ async function fetch(url,init={}){
 const jiraPriorityService={options:async()=>priorities.map(label=>({label,value:label})),save:async(k,p)=>data.find(r=>r.key===k).fields.priority={name:p}};
 jiraPriorityService.icon=icon;
 document.addEventListener('click',e=>{if(e.target.closest('a')){e.preventDefault();alert('В расширении здесь откроется задача Jira.')}});
-"""+extract('function icon(name) {','    return { options, save, icon };')+extract('function getLinkedProjectGroupMeta(', 'function getPriorityBadgeClass(')+extract('function getPrioritySortWeight(', 'function parseTaskCreatedTimestamp(')+extract('  const makeLabelSuggestions =','  const bindLabelSuggestions =')+(src/'obi.js').read_text()+(src/'development.js').read_text()+(src/'actions.js').read_text().replace('globalThis.chrome?.runtime','chrome?.runtime')+(src/'editor.js').read_text()+(src/'dashboard.js').read_text()+"""
+"""+extract('function icon(name) {','    return { options, save, icon };')+extract('function getLinkedProjectGroupMeta(', 'function getPriorityBadgeClass(')+extract('function getPrioritySortWeight(', 'function parseTaskCreatedTimestamp(')+extract('  const makeLabelSuggestions =','  const bindLabelSuggestions =')+extract('function fcVisibleComponent(', '  async function loadIssueCreateComponents(')+(src/'obi.js').read_text()+(src/'development.js').read_text()+(src/'actions.js').read_text().replace('globalThis.chrome?.runtime','chrome?.runtime')+(src/'editor.js').read_text()+(src/'dashboard.js').read_text()+"""
 installFcrmObi();createFcrmTab().mount(document.querySelector('.fc-work'));
 </script></html>"""
 (base/'FCRM-demo.html').write_text(html)

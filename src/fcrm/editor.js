@@ -102,12 +102,6 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
     if(a==='back')return leave(back);
     if(a==='refresh')return leave(()=>{checks.clear();load(field,true)});
     if(a==='field')return leave(()=>linked(k,id,b));
-    if(a==='more'){
-      const compact=q('.fc-description').classList.toggle('fc-short');
-      b.setAttribute('aria-expanded',String(!compact));b.textContent=compact?'Показать полностью':'Свернуть описание';
-      if(compact)b.scrollIntoView({block:'nearest'});
-      return;
-    }
     if(a==='expand'){
       const expanded=dlg.classList.toggle('fc-expanded');
       b.setAttribute('aria-pressed',String(expanded));
@@ -364,7 +358,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
 
     revision++;clearTimeout(searchTimer);main().onclick=null;main().onchange=null;header('Задача');
     const editable=id=>!['author','created'].includes(id)&&ids[id]&&!(epicType(r.type)&&['epic','sprint'].includes(id));
-    const longDescription=data.fields.description?.length>500;
+
     const obKey=String(r.ob||epics.get(r.epic)?.ob||'').toUpperCase().match(/OBPROJECT-\d+/)?.[0];
     const route=r.themePaths?.map(path=>path.join(' → ')).join(' · ');
     const hints={
@@ -401,7 +395,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         const transitions=id==='status'?'<div class="fc-transitions" aria-label="Быстрая смена статуса"></div>':'';
         return '<div class="fc-attr" data-attr="'+id+'"><span>'+esc(labels[id])+hint(id)+'</span><div class="fc-value">'+control+transitions+'</div>'+'</div>';
       }).join('')+'</div>')).join('')+
-      section('Описание','<div class="fc-description'+(longDescription?' fc-short':'')+'" title="Двойной клик для редактирования">'+preview(data.fields.description)+'</div>'+(longDescription?btn('more','Показать полностью','aria-expanded="false"'):'')+btn('field','Изменить описание',controls('description')))+
+      '<details open><summary>Описание'+btn('field','Изменить описание',controls('description')+' class="fc-edit-text"')+'</summary><div class="fc-description" title="Двойной клик для редактирования">'+preview(data.fields.description)+'</div></details>'+
       '<div class="fc-operations"></div>';
     main().onscroll=()=>all('.fc-field-tip:popover-open').forEach(t=>{if(t.shownAtScroll!==main().scrollTop)t.hidePopover()});
     labelControls();
@@ -572,7 +566,7 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       const meta=await request(issue+'/editmeta');if(stale())return;
       const list=meta.fields?.components?.allowedValues;
       if(!Array.isArray(list))throw Error('Jira не разрешила выбрать компоненты');
-      const components=new Map([...list,...(value||[])].filter(c=>c.id!=null).map(c=>[String(c.id),c.name]));
+      const components=new Map([...list,...(value||[])].filter(c=>c.id!=null&&fcVisibleComponent(c)).map(c=>[String(c.id),c.name]));
       if(value?.some(c=>!c.id))throw Error('Jira не вернула идентификаторы текущих компонентов');
       main().innerHTML='<input type="search" placeholder="Поиск компонента">'+[...components].map(([key,title])=>'<label><input type="checkbox" data-component value="'+esc(key)+'" '+(value?.some(c=>String(c.id)===key)?'checked':'')+'> '+esc(title)+'</label>').join('');
       q('input').oninput=e=>all('[data-component]').forEach(x=>x.parentElement.hidden=!x.parentElement.textContent.toLowerCase().includes(e.target.value.toLowerCase()));

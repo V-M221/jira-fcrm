@@ -97,7 +97,7 @@ function fcrmChannels(){
 async function fcrmCatalog(get,kind){
   if(kind==='component'){
     const list=await get('/rest/api/2/project/FCRM/components');
-    return {components:list.filter(c=>!c.archived).slice(0,120).map(c=>({id:String(c.id),name:c.name})),catalogCoverage:list.length>120?'partial':'checked'};
+    return {components:list.filter(fcVisibleComponent).slice(0,120).map(c=>({id:String(c.id),name:c.name})),catalogCoverage:list.length>120?'partial':'checked'};
   }
   const jql='project = FCRM AND labels = fcrm_umb_epic AND statusCategory != Done ORDER BY updated DESC';
   const data=await get('/rest/api/2/search?'+new URLSearchParams({jql,fields:'summary,components,description',maxResults:40}));
@@ -184,7 +184,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     [...groups].map(([title,list])=>section(title+' · '+list.length,(title==='В проекте'?creation:'')+groupRows(list))).join('')+
     '<details data-web><summary>Веб-ссылки</summary><div class="fc-web"></div></details></section>'+
     '<details data-ai="jira"><summary>Дубли FCRM</summary><div class="fc-tools">'+button('duplicates','Проверить дубли')+button('clear-history','Очистить историю','hidden')+'</div><div class="fc-ai-status" role="status"></div><div class="fc-history"></div></details>'+
-    '<details data-ai="chat"><summary>Поиск в chatZone</summary><div class="fc-choose"><p>Последние 30 дней. Выберите каналы и расположите их в порядке поиска. Один канал за шаг.</p>'+
+    '<details data-ai="chat"><summary>Поиск в chatZone</summary><div class="fc-choose"><p>Последние 30 дней. Выберите каналы и расположите их в порядке поиска. Поиск пройдёт автоматически по очереди.</p>'+
     '<div class="fc-channels"></div><textarea data-extra rows="2" placeholder="Дополнительные ссылки на каналы, каждая с новой строки"></textarea></div><div class="fc-steps"></div>'+
     searchResults;
   void loadPeers();
@@ -247,7 +247,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     const draft=$('[data-question]')?.value;
     controls.innerHTML=n?'<strong>Канал '+(i+1)+' из '+n+' · '+esc(channelName(state.queue[i]))+'</strong>'+
       '<textarea data-question rows="2" placeholder="Уточнение по текущему каналу"></textarea><div class="fc-tools">'+button('refine','Уточнить')+
-      (i+1<n?button('next','Продолжить · '+channelName(state.queue[i+1])):'')+button('reset','Изменить каналы')+'</div>':
+      button('reset','Изменить каналы')+'</div>':
       button('threads','Найти обсуждения · '+channels.filter(c=>state.selected.has(c)).length);
     if(draft&&n)$('[data-question]').value=draft;
     controls.inert=!!histories.chat.pending;
@@ -260,12 +260,13 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     const linked=jira?links.some(l=>l.key===x.key)||x.confirmed:remotes.some(l=>l.object?.url===href);
     const evidence=fcrmUrl(x.evidence?.[0]?.url||'');
     const meta=jira?[x.kind==='duplicate'?'Возможный дубль':'Связанная задача',x.status]:[x.matchType==='same_problem'?'Та же проблема':'Связанное обсуждение',x.channel,x.date?new Date(x.date).toLocaleString('ru-RU'):null];
-    return '<article><a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(title)+'</a>'+
-      '<div class="fc-tools"><small>'+esc(meta.filter(Boolean).join(' · '))+'</small><small>Уверенность · '+esc(confidence)+'</small></div>'+
+    const svg=path=>'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
+    const open=evidence?'<a class="fc-hit-action" target="_blank" rel="noopener noreferrer" title="Открыть сообщение" aria-label="Открыть сообщение" href="'+esc(evidence)+'">'+svg('M14 3h7v7M21 3L10 14M10 5H4v15h15v-6')+'</a>':'';
+    const link=linked?'<span>Уже связано</span>':'<button class="fc-hit-action" title="Связать" aria-label="Связать" data-action="'+(jira?'new':'web')+'" data-target="'+esc(x.key||href)+'" data-caption="'+esc(title)+'">'+svg('M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2-2')+'</button>';
+    return '<article><div class="fc-hit"><a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(title)+'</a><div>'+open+link+'</div></div>'+
+      '<div class="fc-hit-meta"><strong data-confidence="'+esc(x.confidence||'')+'">Уверенность · '+esc(confidence)+'</strong><small>'+esc(meta.filter(Boolean).join(' · '))+'</small></div>'+
       (x.flags?.length?'<div class="fc-search-flags">'+esc(x.flags.join(' · '))+'</div>':'')+
-      '<div>'+esc(sentences(x.summary,3)||'Резюме недоступно')+'</div><p><b>Почему подходит</b> · '+esc(sentences(x.reason,2)||'Нет объяснения')+'</p>'+
-      '<div class="fc-tools">'+(evidence?'<a target="_blank" rel="noopener noreferrer" href="'+esc(evidence)+'">Открыть сообщение</a>':'')+
-      (linked?'<span>Уже связано</span>':button(jira?'new':'web','Связать','data-target="'+esc(x.key||href)+'" data-caption="'+esc(title)+'"'))+'</div></article>';
+      '<div>'+esc(sentences(x.summary,3)||'Резюме недоступно')+'</div><p><b>Почему подходит</b> · '+esc(sentences(x.reason,2)||'Нет объяснения')+'</p></article>';
   }
   function duplicateResult(result,index){
     const state=result.coverage||result.state,search=result.candidateSearch;
@@ -286,7 +287,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
       (previous.length?'<h4>Найдены ранее · '+previous.length+'</h4>'+previous.map(outcome).join(''):'')+'</div>';
     return index?'<details><summary>Предыдущая проверка · '+items.length+'</summary>'+html+'</details>':html;
   }
-  async function checkDuplicates(history,node){
+  async function checkDuplicates(history,refresh){
     const run=async()=>{
       try{
         const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}'});
@@ -298,7 +299,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     const first=await run();
     let result=first;
     if((first.coverage||first.state)==='partial'&&!first.restarted){
-      node.textContent='Проверены не все кандидаты. Повторяем поиск…';
+      history.loading='Проверены не все кандидаты. Повторяем поиск…';refresh();
       result=await run();
       result.repeated=true;
       result.candidateSearch??=first.candidateSearch;
@@ -315,6 +316,14 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
   function drawHistory(kind){
     if(!kind){drawHistory('jira');drawHistory('chat');return}
     const panel=$('[data-ai='+kind+']'),history=histories[kind];
+    const status=panel.querySelector('.fc-ai-status');
+    status.replaceChildren();
+    if(history.pending){
+      const bar=document.createElement('progress');
+      bar.setAttribute('aria-label',history.loading);
+      status.append(history.loading,bar);
+    }
+    panel.querySelector('[data-action=clear-history]').disabled=!!history.pending;
     panel.querySelector('[data-action=clear-history]').hidden=!history.length;
     if(kind==='jira'){
       const run=panel.querySelector('[data-action=duplicates]');
@@ -339,7 +348,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     if(!box.isConnected)return;
     if(kind==='chat')drawChannels();
     drawHistory(kind);
-    $('[data-ai='+kind+'] .fc-ai-status').textContent='';
+
   });
   // Deduplicate repeated web links while this card is open.
   const summaries=new Map();
@@ -458,7 +467,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     const panel=trigger.closest('[data-ai]'),kind=panel?.dataset.ai,history=histories[kind];
     if(op==='clear-history'){if(!history.pending){history.length=0;drawHistory(kind)}return}
     if(op==='reset'){if(!histories.chat.pending){state.queue=[];state.index=0;drawChannels()}return}
-    if(['duplicates','threads','refine','next','retry-channel'].includes(op)){
+    if(['duplicates','threads','refine','retry-channel'].includes(op)){
       if(history.pending)return;
       const node=panel.querySelector('.fc-ai-status'),summary=r.task,description=String(issue.fields.description||'');
       const retry=op==='retry-channel'?history[Number(trigger.dataset.index)]:null;
@@ -472,26 +481,30 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
         state.queue=channels.filter(x=>state.selected.has(x));state.index=0;
         if(!state.queue.length){node.textContent='Выберите хотя бы один канал';return}
       }
-      if(op==='next'&&state.index+1<state.queue.length)state.index++;
-      const channel=op==='duplicates'?null:retry?.channel||state.queue[state.index];
-      const title=channel?channelName(channel)+(reply?' · '+reply:''):'Дубли FCRM';
-      if(channel&&!retry){if($('[data-question]'))$('[data-question]').value='';steps()}
-      history.pending=true;if(channel)controls.inert=true;trigger.disabled=true;
-      node.textContent='Ищем · '+title+'…';
-      let result;
+      const refresh=()=>histories.view.deref()?.dispatchEvent(new CustomEvent('fcrm-search-ready',{detail:kind}));
+      history.pending=true;
       try{
-        if(channel){
-          result=await fcrmMessage({type:'o3ds:related-discussions',requestId:crypto.randomUUID(),summary,description,channel,reply,historyChannel:channel,
-            conversation:history.slice(0,retry?history.indexOf(retry):history.length).filter(x=>x.channel===channel&&x.reply).slice(-4).map(x=>({reply:x.reply}))});
-        }else{
-          result=await checkDuplicates(history,node);
-        }
-      }catch(e){result={state:'unavailable',reason:e.message,items:[]}}
-      finally{history.pending=false;trigger.disabled=false;if(channel)controls.inert=false;node.textContent=''}
-      const entry={title,result,channel,reply};
-      if(retry)history.splice(history.indexOf(retry),1,entry);else history.push(entry);
-      if(history.length>50)history.shift();
-      histories.view.deref()?.dispatchEvent(new CustomEvent('fcrm-search-ready',{detail:kind}));return;
+        do {
+          const channel=op==='duplicates'?null:retry?.channel||state.queue[state.index];
+          const title=channel?channelName(channel)+(reply?' · '+reply:''):'Дубли FCRM';
+          if(channel&&!retry&&$('[data-question]'))$('[data-question]').value='';
+          history.loading='Ищем · '+title+'…';
+          refresh();
+          let result;
+          try{
+            if(channel){
+              result=await fcrmMessage({type:'o3ds:related-discussions',requestId:crypto.randomUUID(),summary,description,channel,reply,historyChannel:channel,
+                conversation:history.slice(0,retry?history.indexOf(retry):history.length).filter(x=>x.channel===channel&&x.reply).slice(-4).map(x=>({reply:x.reply}))});
+            }else result=await checkDuplicates(history,refresh);
+          }catch(e){result={state:'unavailable',reason:e.message,items:[]}}
+          const entry={title,result,channel,reply};
+          if(retry)history.splice(history.indexOf(retry),1,entry);else history.push(entry);
+          if(history.length>50)history.shift();
+          if(op!=='threads'||state.index+1>=state.queue.length)break;
+          state.index++;
+        }while(true);
+      }finally{history.pending=false;history.loading='';refresh()}
+      return;
     }
     if(op==='web'||op==='dropweb'){
       if(id&&(!web||!safeId(id)))return;
@@ -645,7 +658,7 @@ async function createFcrmIssue({host,esc,options,notice,details,onCreated}){
     if(!dlg.open)return;
     const items=(Array.isArray(types)?types:types.values||types.issueTypes||[]).filter(x=>!x.subtask);
     const select=(key,label,items)=>'<label>'+label+'<select '+key+'>'+options([['','Выберите'],...items.map(x=>[String(x.id),x.name])],'')+'</select></label>';
-    q('.fc-list').innerHTML=select('data-kind','Тип задачи',items)+select('data-part','Компонент',list.filter(x=>!x.archived))+
+    q('.fc-list').innerHTML=select('data-kind','Тип задачи',items)+select('data-part','Компонент',list.filter(fcVisibleComponent))+
       '<div class="fc-fields"><label>Название<input data-summary maxlength="255"></label><label>Описание<select data-format><option>Jira Wiki</option><option>Markdown</option></select></label><textarea rows="7" data-body aria-label="Описание"></textarea><details><summary>Предпросмотр</summary><div class="fc-description"></div></details>'+
       '<details><summary>Проверить с DeepSeek</summary><div class="fc-tools"><button data-do="duplicates">Дубли FCRM</button><button data-do="component">Подобрать компонент</button><button data-do="theme">Подобрать тематику</button></div><div class="fc-review" role="status"></div></details></div>';
     fcrmFormatting(area(),q('[data-format]'));render();

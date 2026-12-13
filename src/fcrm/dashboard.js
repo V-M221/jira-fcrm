@@ -194,6 +194,7 @@ function createFcrmTab() {
     return '<span class="fc-sprint">'+sprintStateIcon(r.sprintState)+'<span>'+esc(r.sprint||'—')+'</span></span>';
   }
   function normalize({key,fields:f},sprint,epic){
+    if(f.components)f={...f,components:f.components.filter(c=>![c.archived,c.isArchived,c.deleted,c.isDeleted].some(v=>v===true||v===1||v==='true'))};
     const val=x=>Array.isArray(x)?x.map(val).join(', '):typeof x==='object'&&x?x.displayName||x.key||x.value||x.name||'':String(x||'');
     const past=[f.closedSprints].flat().map(strategicDashboard.parseSprint).filter(x=>x?.name).map(x=>({...x,state:'closed'}));
     const history=[f[sprint],f.sprint].flat().map(strategicDashboard.parseSprint).filter(x=>x?.name).concat(past);

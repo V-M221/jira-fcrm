@@ -53,7 +53,7 @@ function openDevelopmentTask({host,project,source,request,esc}){
       const matches=relations.issueLinkTypes.filter(t=>inProject.test(t.outward)&&parent.test(t.inward)||inProject.test(t.inward)&&parent.test(t.outward));
       if(matches.length!==1)throw Error('Jira не подтвердила однозначный тип связи «В проекте»');
       relation=matches[0];
-      components=list.filter(c=>c.id&&!c.archived&&c.name).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+      components=list.filter(c=>c.id&&fcVisibleComponent(c)&&c.name).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
       if(!components.length)throw Error('Нет доступных компонентов '+project);
       const fields=await request(base+'/'+encodeURIComponent(type.id)+page).catch(()=>({fields:type.fields||{}}));
       const raw=fields.values||fields.fields||{};
