@@ -148,7 +148,7 @@ function createFcrmTab() {
   }
   function details(k,field='',anchor){
     if(!/^[A-Z][A-Z0-9_]*-\d+$/.test(k))return;
-    return openFcrmEditor({related,quickAction,epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
+    return openFcrmEditor({typeIcon:getJiraIssueTypeIconSvg,related,quickAction,epicBadge,avatar,host,k,field,anchor,planning,issueFields,names,esc,options,normalize,
       sprintCell,statusTone,updateIssue,notice,epics,rows,resolveThemes});
   }
   function getJiraIssueTypeIconSvg(issueTypeName) {

@@ -111,7 +111,7 @@ function fcrmAIResults(data,esc){
     return '<article>'+(url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':esc(label))+'<p>'+esc(x.reason||x.matchReason||'')+'</p></article>';
   }).join('')+(!items.length&&!note?'Совпадений нет':'');
 }
-function mountIssueActions({lookup,linkFields,normalizeLink,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
+function mountIssueActions({typeIcon,lookup,linkFields,normalizeLink,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
   const k=issue.key,api='/rest/api/2/',path=api+'issue/'+k;
   const $=s=>box.querySelector(s),button=(op,label,attrs='')=>'<button data-action="'+op+'" '+attrs+'>'+esc(label)+'</button>';
   const safeId=x=>/^\d+$/.test(String(x||''));
@@ -134,7 +134,7 @@ function mountIssueActions({lookup,linkFields,normalizeLink,box,issue,r,esc,opti
       '<span>Спринт</span>'+edit('sprint','Спринт',t?.sprint||fallback)+'</div>';
     return '<div class="fc-peer-head">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
       (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+'</div>'+
-      '<div class="fc-peer-info">'+esc(t?.type||'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
+      '<div class="fc-peer-info">'+(t?.type?typeIcon(t.type)+esc(t.type):'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
       (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+'</div>'+meta;
   }
   async function loadPeers(){
@@ -163,7 +163,7 @@ function mountIssueActions({lookup,linkFields,normalizeLink,box,issue,r,esc,opti
         '<small>'+esc(l.relation)+'</small>'+(safeId(l.id)?button('change','Изменить','data-ref="'+l.id+'"')+button('delete','Удалить','data-ref="'+l.id+'"'):'')+'</div>';
     }).join('')+'</div>').join('')||'<p>Нет связей</p>';
   }
-  box.innerHTML='<div class="fc-tools">'+button('new','+ Связь')+button('web','+ Веб-ссылка')+button('generate','Генерировать связи')+'</div>'+
+  box.innerHTML='<div class="fc-tools">'+button('new','+ Связь')+button('web','+ Веб-ссылка')+(k.startsWith('FCRM-')?button('generate','Проверить и исправить тематику'):'')+'</div>'+
     '<div class="fc-operation"></div><div class="fc-feedback" role="status"></div>'+
     [...groups].map(([title,list])=>section(title+' · '+list.length,groupRows(list))).join('')+
     '<details data-web><summary>Веб-ссылки</summary><div class="fc-web"></div></details>'+
@@ -297,7 +297,7 @@ function mountIssueActions({lookup,linkFields,normalizeLink,box,issue,r,esc,opti
       return;
     }
     if(op==='generate'){
-      show('DeepSeek проверит задачу '+k+' и сможет создать связи в Jira.'+actions('Запустить генерацию'));
+      show('DeepSeek проверит тематику '+k+'. При однозначном выборе он сможет сразу создать или исправить связь «Задача проекта» в Jira. Связи с разработкой останутся без изменений.'+actions('Проверить и применить'));
       submit=async()=>({generated:(await fcrmMessage({type:'o3ds:chat',mode:'links',issueKey:k})).text||'Проверка завершена'});
       return;
     }

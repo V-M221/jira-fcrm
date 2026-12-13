@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.309.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.310.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -275,7 +275,16 @@ with sync_playwright() as pw:
  assert linked()==['FCRM-1','FCRM-4']
  assert len(catalog)==1,catalog
  assert f['issuelinks'][0]['id']=='10'
- d.locator('[data-op=reload][data-id=labels]').click()
+ assert not d.locator('[data-op=reload]').count()
+ assert d.locator('[data-attr=type] svg').count()==1
+ assert d.locator('.fc-peer-info svg').count()>=1
+ assert d.locator('[data-attr=priority]').bounding_box()['x']>d.locator('[data-attr=type]').bounding_box()['x']+200
+ page.set_viewport_size(dict(width=520,height=800))
+ assert d.locator('[data-attr=priority]').bounding_box()['x']==d.locator('[data-attr=type]').bounding_box()['x']
+ page.set_viewport_size(dict(width=1450,height=800))
+ action('generate');assert 'в Jira' in d.locator('.fc-operation').inner_text();action('cancel')
+ assert 'links' not in page.evaluate('calls')
+ op('refresh')
  d.locator('.fc-title').wait_for();op('refresh');d.locator('.fc-title').wait_for()
  field('task');d.locator('[data-value-input]').fill('Отмена');op('back');op('discard')
  assert f['summary']=='Новое имя'

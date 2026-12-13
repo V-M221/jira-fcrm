@@ -645,3 +645,15 @@ html.fc-page #ozon-structure-root #ozon-thread-sidebar.fc-wizard{
  @container (max-width:540px){& .fc-related-fields{grid-template-columns:auto minmax(0,1fr)}}
 }
 #ozon-structure-root .fc-work .fc-compact .fc-description.fc-short{max-height:144px;overflow:auto;overscroll-behavior:contain}
+#ozon-structure-root .fc-work dialog.fc-details.fc-compact{
+ & .fc-attributes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:22px}
+ & .fc-attributes .fc-attr{grid-template-columns:104px minmax(0,1fr);align-content:start;min-width:0}
+ & .fc-attributes .fc-attr>span:first-child{padding:5px 0;align-self:start}
+ & .fc-attr[data-attr=status]{grid-column:1/-1}
+ & .fc-attr[data-attr=theme]:last-child:nth-child(odd){grid-column:1/-1}
+ & .fc-value>:is(span,button){overflow-wrap:anywhere;white-space:normal}
+ & .fc-value>span{padding-inline:6px}
+ & [data-attr=type] button,& [data-attr=priority] button{display:inline-flex;align-items:center;gap:6px}
+ & [data-attr=type] svg,& .fc-peer-info svg{width:16px;height:16px;flex-shrink:0}
+ @container (max-width:665px){& .fc-attributes{grid-template-columns:minmax(0,1fr)}}
+}
