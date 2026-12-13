@@ -4,14 +4,14 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.310.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.311.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
 items[0]['fields'].update(customfield_61='Клиенты',customfield_62='ghx-label-4')
 items[2]['fields'].update(customfield_20100='OBPROJECT-13060',customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
 dev=make(5,'Разработка');dev['key']='OB-5'
-dev['fields'].update(project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
+dev['fields'].update(assignee=dict(name='devuser',displayName='Разработчик'),project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
 ob=make(60,'Платформа',epic=True);ob['key']='OBPROJECT-13060'
 ob['fields'].update(customfield_61='Метка OB',customfield_62='ghx-label-4')
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
@@ -163,6 +163,14 @@ with sync_playwright() as pw:
  assert abs(d.locator('[data-op=transition]').first.bounding_box()['y']-d.locator('[data-op=field][data-id=status]').bounding_box()['y'])<6
  assert d.locator('h4').first.inner_text()=='OB · 1'
  assert 'Платформа' in d.locator('[data-ob-card]').inner_text()
+ assert d.locator('[data-attr=theme]').bounding_box()['x']<d.locator('[data-attr=ob]').bounding_box()['x']
+ for source,routeText in [('theme','FCRM-2 → FCRM-3'),('ob','FCRM-3 → OBPROJECT-13060')]:
+  d.locator('[data-help='+source+']').hover()
+  assert routeText in d.locator('.fc-field-tip:popover-open').inner_text()
+  page.mouse.move(10,10)
+ assert d.locator('.fc-user-login [data-login=anna] svg').count()==1
+ d.locator('[data-peer="OB-5"] [data-login=devuser] svg').click()
+ assert page.evaluate('copied')=='devuser'
  op('expand');assert d.evaluate('e=>e.offsetWidth')==1450
  op('expand')
  d.locator('[data-login=anna]').click();assert page.evaluate('copied')=='anna'

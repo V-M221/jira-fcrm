@@ -216,7 +216,7 @@ function createFcrmTab() {
       .map(l=>({key:(l.inwardIssue||l.outwardIssue)?.key,id:String(l.id||'')}));
     return {key,epicName:val(f[planning.epicName]),epicColor:f[planning.epicColor],parentLabel:f.epic?.name,parentColor:f.epic?.color,directParents,themeRefs,componentNames:(f.components||[]).map(x=>x.name),thematic:(f.labels||[]).some(x=>String(x).toLowerCase()==='fcrm_umb_epic'),points:pointsOf(f),links:connections(f),task:f.summary||key,parents,epic:e,component:val(f.components)||'Без компонента',
       sprintState:sp?String(sp.state||'').trim().toLowerCase():'backlog',sprint:sp?.name||(key.startsWith('FCRM-')?'Бэклог FCRM':'Без спринта'),status:val(f.status),category:f.status?.statusCategory?.key,
-      priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),avatar:f.assignee?.avatarUrls?.['24x24']||f.assignee?.avatarUrls?.['48x48'],author:val(f.reporter),
+      priority:val(f.priority),type:val(f.issuetype),owner:val(f.assignee),ownerLogin:f.assignee?.name,avatar:f.assignee?.avatarUrls?.['24x24']||f.assignee?.avatarUrls?.['48x48'],author:val(f.reporter),
       customer:val(f[planning.customer]),lead:val(f[planning.lead]),created:(f.created||'').slice(0,10),labels:val(f.labels),ob:val(f.customfield_20100)||f.customfield_20100?.url||f.customfield_20100?.[0]?.url||''};
   }
   async function load(){
@@ -408,19 +408,20 @@ function createFcrmTab() {
     }catch{if(!signal.aborted)notice('Не удалось обновить '+k+'. Сохранены прежние данные.')}
     finally{pending.delete(k);el.disabled=false;el.removeAttribute('aria-busy')}
   }
-  function resolveThemes(graph,targets=graph.values()){
+  function resolveThemes(graph,targets=graph.values(),trace=false){
       for(const r of targets){
         delete r.themeKeys;delete r.theme;
+        const paths=trace?new Map([[r.key,[r.key]]]):null;
         let level=[r];
         const visited=new Set([r.key]);
         while(level.length){
           const found=level.filter(x=>x.thematic).sort((a,b)=>cmp(a.key,b.key));
-          if(found.length){r.themeKeys=found.map(x=>x.key);r.theme=found.map(x=>x.key+' · '+x.task).join(', ');break}
+          if(found.length){if(paths)r.themePaths=found.map(x=>paths.get(x.key));r.themeKeys=found.map(x=>x.key);r.theme=found.map(x=>x.key+' · '+x.task).join(', ');break}
           const next=[];
           for(const node of level){
             const direct=node.directParents?.filter(id=>graph.get(id)?.thematic)||[];
             for(const id of direct.length?direct:node.parents)if(graph.has(id)&&!visited.has(id)){
-              visited.add(id);next.push(graph.get(id));
+              if(paths)paths.set(id,[...paths.get(node.key),id]);visited.add(id);next.push(graph.get(id));
             }
           }
           level=next;

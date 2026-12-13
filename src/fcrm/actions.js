@@ -111,7 +111,7 @@ function fcrmAIResults(data,esc){
     return '<article>'+(url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':esc(label))+'<p>'+esc(x.reason||x.matchReason||'')+'</p></article>';
   }).join('')+(!items.length&&!note?'Совпадений нет':'');
 }
-function mountIssueActions({typeIcon,lookup,linkFields,normalizeLink,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
+function mountIssueActions({typeIcon,loginControl,lookup,linkFields,normalizeLink,box,issue,r,esc,options,section,btn,statusTone,request,reload,busy,markDraft}){
   const k=issue.key,api='/rest/api/2/',path=api+'issue/'+k;
   const $=s=>box.querySelector(s),button=(op,label,attrs='')=>'<button data-action="'+op+'" '+attrs+'>'+esc(label)+'</button>';
   const safeId=x=>/^\d+$/.test(String(x||''));
@@ -135,7 +135,7 @@ function mountIssueActions({typeIcon,lookup,linkFields,normalizeLink,box,issue,r
     return '<div class="fc-peer-head">'+btn('linked',l.key+' · '+(t?.task||l.task||''),'class="fc-link-row" data-state="'+statusTone(t||l)+'" data-id="'+l.key+'"')+
       (status?'<em class="'+statusTone(t||l)+'">'+esc(status)+'</em>':'')+'</div>'+
       '<div class="fc-peer-info">'+(t?.type?typeIcon(t.type)+esc(t.type):'')+edit('priority','Приоритет',t?.priority)+edit('points','Стори-пойнты',t?.points!=null?t.points+' SP':'SP')+
-      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+'</div>'+meta;
+      (t?.epic?btn('linked',t.epic,'data-id="'+esc(t.epic)+'" title="Открыть эпик"'):'')+loginControl(t?.ownerLogin)+'</div>'+meta;
   }
   async function loadPeers(){
     const keys=[...new Set(links.map(l=>l.key))];
