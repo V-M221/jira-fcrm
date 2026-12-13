@@ -4,14 +4,14 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.315.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.316.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
 items[0]['fields'].update(customfield_61='Клиенты',customfield_62='ghx-label-4')
 items[2]['fields'].update(customfield_20100='OBPROJECT-13060',customfield_61='Переписка',customfield_62={'key':'ghx-label-3'})
 dev=make(5,'Разработка');dev['key']='OB-5'
-dev['fields'].update(sprint=dict(name='CS #76',state='active',id=73),assignee=dict(name='devuser',displayName='Разработчик'),project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
+dev['fields'].update(components=[dict(id='21',name='CS'),dict(id='22',name='QA')],sprint=dict(name='CS #76',state='active',id=73,originBoardId=6197),assignee=dict(name='devuser',displayName='Разработчик'),project=dict(key='OB'),customfield_10006='OBPROJECT-13060')
 ob=make(60,'Платформа',epic=True);ob['key']='OBPROJECT-13060'
 ob['fields'].update(customfield_61='Метка OB',customfield_62='ghx-label-4')
 links=dict(inward='Задача проекта',outward='В проекте',name='Hierarchy')
@@ -81,7 +81,11 @@ def route(r):
  if '/issue/' in path:return send(db[path.split('/')[-1]])
  if '/user/' in path:return send([dict(name='anna',displayName='Анна')])
  if path.endswith('/picker'):return send(dict(suggestions=[dict(id=72,name='CS #77',stateKey='FUTURE'),dict(id=71,name='CS #75',stateKey='CLOSED')]))
- if path.endswith('/board'):return send(dict(values=[dict(id=22,name='OB')],isLast=True))
+ if path.endswith('/board'):return send(dict(values=[dict(id=22,name='QA'),dict(id=23,name='LK_PFM')],isLast=True))
+ if path.endswith('/6197/sprint'):
+  assert params['state']==['active,future']
+  return send(dict(values=[dict(id=73,name='CS #76',state='active',originBoardId=6197),dict(id=72,name='CS #77',state='future',originBoardId=6197),dict(id=71,name='CS #75',state='closed',originBoardId=6197),dict(id=78,name='Analytics 47-48',state='active',originBoardId=111)],isLast=True))
+ if path.endswith('/23/sprint'):return send(dict(values=[dict(id=120,name='LK #45',state='active',originBoardId=23)],isLast=True))
  if path.endswith('/sprint'):return send(dict(values=[dict(id=30,name='Тест',state='active')],isLast=True))
  if path.endswith('/search'):
   query=params['jql'][0]
@@ -183,7 +187,14 @@ with sync_playwright() as pw:
  assert len(writes)==before_checks
  assert 'Подходит' in d.locator('[data-attr=component] [data-check]').inner_text()
  badge_ai=d.locator('[data-attr=theme] [data-check]')
- assert 'FCRM-4' in badge_ai.inner_text() and 'частично' in badge_ai.inner_text()
+ assert badge_ai.inner_text()=='Не подходит'
+ assert 'частично' not in d.locator('[data-attr=component]').inner_text()
+ for attr in ['theme','component']:
+  value=d.locator('[data-attr='+attr+'] [data-op=field]')
+  badge=d.locator('[data-check='+attr+']')
+  assert abs(value.bounding_box()['y']-badge.bounding_box()['y'])<4
+  assert badge.evaluate('e=>e.previousElementSibling.getBoundingClientRect().right<=e.getBoundingClientRect().left')
+  assert badge.evaluate('e=>e.scrollWidth<=e.clientWidth')
  badge_ai.click()
  assert 'Задача про спор' in d.locator('[data-attr=theme] .fc-advice-note').inner_text()
  badge_ai.click()
@@ -228,6 +239,8 @@ with sync_playwright() as pw:
  child.locator('[data-choice]').wait_for(state='attached')
  assert 'CS #77' in child.locator('[data-choice]').text_content()
  assert 'CS #75' not in child.locator('[data-choice]').text_content()
+ assert 'Analytics' not in child.locator('[data-choice]').text_content()
+ assert 'Тест' not in child.locator('[data-choice]').text_content()
  child.locator('[data-op=close]').click()
  op('transition');d.locator('.fc-title').wait_for()
  page.wait_for_function("document.querySelector('.fc-editor .fc-list:not([inert])')")
@@ -397,6 +410,12 @@ with sync_playwright() as pw:
  op('close');d.wait_for(state='detached')
  h.locator('[data-preset] + span button').first.click();h.locator('[role=option][data-value="3"]').click()
  h.locator('[data-development]').click()
+ dev['fields']['components']=[dict(id='23',name='LK_PFM')]
+ cell('sprint','OB-5')
+ d.locator('[data-choice]').wait_for(state='attached')
+ assert 'LK #45' in d.locator('[data-choice]').text_content() and 'CS #' not in d.locator('[data-choice]').text_content()
+ op('close')
+ dev['fields']['components']=[dict(id='21',name='CS')]
  cell('sprint','OB-5');select('72');save()
  assert writes[-1][1]==dict(issues=['OB-5'])
  h.locator('[data-create]').click()

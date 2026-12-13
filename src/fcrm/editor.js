@@ -289,8 +289,12 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
       info.className='fc-advice-note';info.hidden=true;info.id='advice-'+crypto.randomUUID();
       badge.setAttribute('aria-controls',info.id);badge.setAttribute('aria-expanded','false');
       badge.setAttribute('aria-live','polite');
-      badge.onclick=()=>{info.hidden=!info.hidden;badge.setAttribute('aria-expanded',String(!info.hidden))};
-      area.append(badge,info);
+      const fieldButton=area.querySelector('[data-op=field]');
+      const line=document.createElement('div');
+      line.className='fc-advice-line';
+      fieldButton.title=fieldButton.textContent;
+      line.append(fieldButton,badge);
+      area.append(line,info);
       async function run(retry=false){
         info.hidden=true;badge.setAttribute('aria-expanded','false');
         badge.disabled=true;badge.dataset.state='pending';badge.textContent='Проверяем…';
@@ -306,13 +310,20 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
         try{result=await entry.pending}catch(e){result={state:'unavailable',reason:e.message}}
         if(!badge.isConnected||!dlg.open||checks.get(operation)!==entry||!result)return;
         const item=result.items?.[0],same=item&&(current.includes(String(item.key))||operation==='component'&&r.componentNames.includes(item.title));
-        const failed=result.state==='unavailable',partial=result.state==='partial';
+        const failed=result.state==='unavailable'||!item;
         const label=item?(operation==='theme'?item.key+' · ':'')+item.title:'';
-        const status=failed?'Недоступно':!item?'Нет рекомендации':same?'Подходит':'Рекомендуется '+(operation==='theme'?item.key:item.title);
-        badge.dataset.state=failed?'error':!item?'neutral':same?'ok':'suggest';
-        badge.textContent=(same&&!failed?'✓ ':'')+status+(partial?' · частично':'');
-        const detail=[!failed&&label,item?.reason,result.reason].filter(Boolean).join(' · ');
+        const status=failed?'Повторить':same?'✓ Подходит':'Не подходит';
+        badge.dataset.state=failed?'error':same?'ok':'suggest';
+        badge.textContent=status;
+        const detail=failed?'Не удалось получить оценку. Нажмите для повторной проверки.':
+          [!same&&'Рекомендуется '+label,item.reason].filter(Boolean).join(' · ');
         badge.title='DeepSeek · проверка '+name+' · '+(detail||status);
+        if(failed){
+          badge.onclick=()=>run(true);
+          badge.disabled=false;
+          return;
+        }
+        badge.onclick=()=>{info.hidden=!info.hidden;badge.setAttribute('aria-expanded',String(!info.hidden))};
         badge.disabled=false;
         info.textContent='DeepSeek · '+(detail||status)+' ';
         const again=document.createElement('button');
@@ -423,43 +434,54 @@ function openFcrmEditor({typeIcon,related,quickAction,parentKey,epicBadge,avatar
   }
   async function sprints(){
     const project=k.split('-')[0];
-    if(project==='FCRM'){
-      const items=await pages(agile+'board/'+CONFIG.rapidViewId+'/sprint',{state:'active,future'});
-      return [['backlog','Вернуть в бэклог'],...items.filter(x=>/^(active|future)$/i.test(x.state)).map(x=>[String(x.id),(/active/i.test(x.state)?'Активный':'Будущий')+' · '+x.name])];
+    const normalizeTeam=name=>String(name||'').toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');
+    const known=new Map([['CS',6197],['CRMCORE',7180],['CRMBO',12696]]);
+    const names=[...new Set(r.componentNames.filter(x=>normalizeTeam(x)))];
+    async function resolve(name){
+      const team=normalizeTeam(name);
+      if(known.has(team))return {id:known.get(team),name};
+      const boards=await pages(agile+'board',{type:'scrum',name});
+      const exact=boards.filter(b=>normalizeTeam(b.name)===team&&!b.closed&&!b.archived&&/^\d+$/.test(b.id));
+      const local=exact.filter(b=>b.location?.projectKey===project);
+      return (local.length?local:exact).map(b=>({id:Number(b.id),name:b.name}));
     }
-    const component=r.componentNames[0]||'';
-    const prefix=r.sprint.match(/^([A-Za-z\p{L}0-9_&\-\s]+?)(?:\s*#\d+|\s+\d+|\s*\()/u)?.[1]?.trim();
-    const found=new Map(),closed=new Set();
-    function add(raw,done=false){
-      const x=strategicDashboard.parseSprint(raw);
-      if(!x?.name||!/^\d+$/.test(x.id))return;
-      const state=String(x.stateKey||x.state).toLowerCase(),id=String(x.id);
-      if(done||state==='closed'){closed.add(id);found.delete(id);return}
-      if(!closed.has(id)&&['active','future'].includes(state))found.set(id,{state,name:x.name});
+    const items=new Map();
+    const backlog=['backlog','Вернуть в бэклог'];
+    if(project!=='FCRM'&&!names.length){
+      fail('Выберите компонент задачи, чтобы определить доску спринтов.');
+      return [backlog];
     }
-    const collect=f=>{
-      for(const value of [f?.closedSprints].flat())add(value,true);
-      for(const value of [f?.sprint,f?.[planning.sprint]].flat())add(value);
-    };
-    collect(data.fields);
-    const get=async path=>{
-      const response=await fetch(path,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(4500)]),cache:'no-store',headers:{Accept:'application/json'}});
-      if(!response.ok)throw Error('HTTP '+response.status);
-      return response.json();
-    };
-    const queries=[...new Set([prefix,component].filter(Boolean))];
-    const jobs=queries.map(async term=>{
-      const picker=await get('/rest/greenhopper/1.0/sprint/picker?query='+encodeURIComponent(term));
-      for(const x of [...(picker.suggestions||[]),...(picker.allMatches||[])])
-        if(x?.name?.toLowerCase().includes(term.toLowerCase()))add(x);
-    });
-    const jql='project = "'+project+'"'+(component?' AND component = '+JSON.stringify(component):'')+' AND Sprint is not EMPTY ORDER BY updated DESC';
-    jobs.push(get(api+'search?'+new URLSearchParams({jql,fields:['sprint','closedSprints',planning.sprint].filter(Boolean).join(','),maxResults:50})).then(x=>{
-      for(const issue of x.issues||[])collect(issue.fields);
+    const boards=new Map();
+    if(project==='FCRM')boards.set(Number(CONFIG.rapidViewId),'FCRM');
+    else{
+      const resolved=await Promise.allSettled(names.map(resolve));
+      for(const result of resolved)if(result.status==='fulfilled'){
+        for(const b of [result.value].flat())boards.set(b.id,b.name);
+      }
+      if(!boards.size){
+        fail(resolved.some(x=>x.status==='rejected')?'Не удалось получить доску Jira. Обновите список.':'Не найдена Scrum-доска для компонента '+names.join(', ')+'.');
+        return [backlog];
+      }
+    }
+    const activeBoard=[data.fields.sprint,data.fields[planning.sprint]].flat().map(strategicDashboard.parseSprint)
+      .find(x=>x?.state==='active'&&boards.has(Number(x.originBoardId||x.rapidViewId)));
+    if(activeBoard&&boards.size>1){
+      const id=Number(activeBoard.originBoardId||activeBoard.rapidViewId);
+      const name=boards.get(id);boards.clear();boards.set(id,name);
+    }
+    const batches=await Promise.allSettled([...boards].map(async ([id,name])=>{
+      const list=await pages(agile+'board/'+id+'/sprint',{state:'active,future'});
+      for(const x of list){
+        const origin=x.originBoardId??x.rapidViewId;
+        if(origin!=null?Number(origin)!==id:project!=='FCRM')continue;
+        if(!/^\d+$/.test(x.id)||!x.name||!/^(active|future)$/i.test(x.state))continue;
+        items.set(String(x.id),{state:x.state.toLowerCase(),name:x.name,board:name,id});
+      }
     }));
-    const results=await Promise.allSettled(jobs);
-    if(!found.size&&!abort.signal.aborted)fail(results.every(x=>x.status==='rejected')?'Не удалось загрузить спринты Jira. Повторите запрос.':'Для команды нет доступных активных или будущих спринтов.');
-    return [['backlog','Вернуть в бэклог'],...[...found].sort((a,b)=>a[1].state.localeCompare(b[1].state)||a[1].name.localeCompare(b[1].name,'ru',{numeric:true})).map(([id,x])=>[id,(x.state==='active'?'Активный':'Будущий')+' · '+x.name])];
+    if(batches.some(x=>x.status==='rejected'))fail('Не удалось загрузить спринты с доски Jira. Обновите список.');
+    else if(!items.size)fail('На доске '+[...boards.values()].join(', ')+' нет доступных активных или будущих спринтов.');
+    return [backlog,...[...items].sort((a,b)=>a[1].state.localeCompare(b[1].state)||a[1].name.localeCompare(b[1].name,'ru',{numeric:true}))
+      .map(([id,x])=>[id,(boards.size>1?x.board+' #'+x.id+' · ':'')+(x.state==='active'?'Активный':'Будущий')+' · '+x.name])];
   }
   function picker(items,id,callback){
     const pairs=[['','Выберите значение'],...items];
