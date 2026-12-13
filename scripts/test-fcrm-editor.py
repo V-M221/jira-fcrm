@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 import os,json,zipfile
 root=Path(__file__).resolve().parents[1]
-archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.330.zip')
+archive=zipfile.ZipFile(root/'releases/FCRM-Chrome-3.5.331.zip')
 def make(i,name,component='CRM',epic=False):
  return dict(key='FCRM-'+str(i),fields=dict(summary=name,components=[dict(id='1',name=component)],issuetype=dict(name='Epic' if epic else 'Task'),labels=['fcrm_umb_epic'] if epic else [],issuelinks=[],status=dict(name='Анализ',statusCategory=dict(key='indeterminate')),priority=dict(name='High'),description='Исходное описание',customfield_42=0))
 items=[make(1,'Обращения',epic=True),make(2,'Пример'),make(3,'Чат',epic=True),make(4,'Диспуты','Другое',True)]
@@ -157,6 +157,7 @@ with sync_playwright() as pw:
  if(m.type==='o3ds:related-discussions'&&m.channel){
   (window.channelsSeen??=[]).push(m.channel);
   if(window.slow&&channelsSeen.length===1)return setTimeout(()=>cb({ok:true,state:'unavailable',reason:'Сбой канала',items:[]}),700);
+  if(window.slow&&channelsSeen.length===2)return setTimeout(()=>cb({ok:true,state:'checked',items:[{url:'https://chatzone.o3t.ru/ozon/pl/'+ 'b'.repeat(26),title:'Запрос',channel:'bank-crm-dev',summary:'Обсудили ошибку.',reason:'Тот же сценарий.',confidence:'medium'}]}),850);
   return cb({ok:true,state:'partial',additional:['crmcs','case-study'].map((channel,i)=>({channel,url:'https://chatzone.o3t.ru/ozon/pl/'+('cd'[i]).repeat(26),title:'Результат '+channel,summary:'Сходный сценарий.',reason:'Та же ошибка.',flags:['Другой канал','Нет сообщения с подтверждённой датой']})),items:[{url:'https://chatzone.o3t.ru/ozon/pl/'+ 'b'.repeat(26),title:'Запрос',channel:'crmcs',summary:'Обсудили ошибку.',reason:'Тот же сценарий. Совпадает объект.',confidence:'medium'}]});
  }
  if(m.mode==='thread'&&window.chatError){
@@ -434,22 +435,21 @@ with sync_playwright() as pw:
   page.evaluate('queue=>{window.searchCount=0;window.duplicateQueue=queue}',queue)
   action('duplicates')
   assert page.evaluate('searchCount')==len(queue)
- simulate([partial,partial])
- assert 'В проверенной части совпадений нет' in panel.inner_text()
- assert 'Кандидатов Jira · 12' in panel.inner_text() and 'Проверено · 8' in panel.inner_text()
- assert panel.locator('a').first.get_attribute('href').endswith('project%3DFCRM')
+ simulate([partial])
+ assert 'Не удалось завершить поиск' in panel.inner_text()
+ assert 'Кандидатов Jira' not in panel.inner_text() and 'Проверено ·' not in panel.inner_text()
  assert panel.inner_text().count('Дубли FCRM')==1
  page.mouse.move(2,2);page.wait_for_timeout(250)
  if not os.getenv("FCRM_MIXED"):panel.screenshot(path="duplicates.png")
  assert panel.locator('[data-action=duplicates]').evaluate('b=>getComputedStyle(b).backgroundColor')==d.locator('[data-action=new]').first.evaluate('b=>getComputedStyle(b).backgroundColor')
  action('clear-history')
- simulate([partial,dict(coverage='checked',checked=9,items=[dict(key='FCRM-99',title='Найдено при повторе')])])
- assert 'Найдено при повторе' in panel.inner_text()
+ simulate([dict(coverage='checked',checked=10,total=19,next='second',items=[dict(key='FCRM-98',title='Первая группа')]),dict(coverage='checked',checked=9,items=[dict(key='FCRM-99',title='Найдено при повторе')])])
+ assert 'Найдено при повторе' in panel.inner_text() and 'Первая группа' in panel.inner_text()
  simulate([dict(coverage='unavailable',reason='Ошибка Jira',items=[])])
- assert 'Ошибка Jira' in panel.inner_text() and 'Найдено при повторе' in panel.inner_text()
+ assert 'Не удалось завершить поиск' in panel.inner_text() and 'Ошибка Jira' not in panel.inner_text()
  action('clear-history')
  simulate([dict(coverage='checked',checked=9,items=[])])
- assert 'Среди проверенных задач совпадений нет' in panel.inner_text()
+ assert 'Совпадений не найдено' in panel.inner_text()
  action('clear-history')
  page.evaluate('delete window.duplicateQueue')
  action('duplicates')
@@ -469,20 +469,35 @@ with sync_playwright() as pw:
  assert d.locator('.fc-ai-status progress').count()==2
  assert page.evaluate('channelsSeen.length')==1
  page.wait_for_function('channelsSeen.length===2')
+ chat=d.locator('[data-ai=chat]')
+ first=chat.locator('.fc-ai-result').first
+ pending=chat.locator('.fc-ai-status')
+ assert 'cs_incident_techsup' in first.inner_text()
+ assert 'Канал 2 из 2' in pending.inner_text() and 'bank-crm-dev' in pending.inner_text()
+ assert first.bounding_box()['y']+first.bounding_box()['height']<=pending.bounding_box()['y']+1
+ assert not chat.locator('[data-question]').is_visible()
+ first.evaluate('el=>window.firstChannel=el')
+ if not os.getenv('FCRM_MIXED'):chat.screenshot(path='queue331.png')
  d.locator('.fc-ai-status progress').first.wait_for(state='detached')
  page.evaluate('window.slow=false')
- assert d.locator('[data-ai=chat] [data-action=retry-channel]').count()==2
+ assert first.evaluate('el=>el===window.firstChannel')
+ assert chat.locator('.fc-ai-result>strong').all_text_contents()==['cs_incident_techsup','bank-crm-dev']
+ assert chat.locator('[data-action=retry-channel]').count()==1
  d.locator('[data-question]').fill('Подробности');action('refine')
  assert page.evaluate('channelsSeen.map(x=>x.split("/").pop())')==['cs_incident_techsup','bank-crm-dev','bank-crm-dev']
  card=d.locator('[data-ai=chat] .fc-history article').first
  assert 'средняя' in card.inner_text()
  if not os.getenv('FCRM_MIXED'):card.screenshot(path='hit329.png')
  assert 'FCRM-42' not in d.locator('[data-ai=chat]').inner_text()
- assert d.locator('[data-ai=chat] .fc-ai-result').first.locator('article').count()==3
+ assert chat.locator('.fc-ai-result>strong').last.inner_text()=='bank-crm-dev · Подробности'
+ assert chat.locator('.fc-ai-result').last.locator('article').count()==3
+ first.locator('[data-action=retry-channel]').click()
+ assert page.evaluate('channelsSeen.at(-1).split("/").pop()')=='cs_incident_techsup'
+ assert chat.locator('.fc-ai-result>strong').all_text_contents()==['cs_incident_techsup','bank-crm-dev','bank-crm-dev · Подробности']
  assert d.locator('[data-ai=chat] .fc-extra-threads').first.locator('article').count()==2
  d.locator('[data-ai=jira] [data-action=clear-history]').click()
  assert not d.locator('[data-ai=jira] article').count()
- assert d.locator('[data-ai=chat] article').count()==6
+ assert d.locator('[data-ai=chat] article').count()==7
  card.get_by_role('button',name='Связать',exact=True).click()
  assert '/pl/' in d.locator('.fc-operation input').first.input_value()
  action('cancel');action('reset')

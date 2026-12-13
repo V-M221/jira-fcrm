@@ -43,11 +43,13 @@ async function summarizeThread(url,key,token,stage){
   const text=await completeDeepseekChat(key,'thread_summary',token,input);
   let result;
   try{result=JSON.parse(text.replace(/<think>[\s\S]*?<\/think>/gi,'').trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi,''))}catch{}
-  if(!Array.isArray(result?.sentences)||![3,4].includes(result.sentences.length)||result.sentences.some(x=>typeof x!=='string'||!x.trim()||x.length>700)||!Array.isArray(result.participants))
+  const parts=Array.isArray(result?.sentences)?result.sentences:[result?.sentences];
+  const summary=parts.every(x=>typeof x==='string')?parts.map(x=>x.trim()).filter(Boolean).join(' '):'';
+  if(!summary||summary.length>2803)
     throw Error('DeepSeek вернул неполное резюме. Повторите запрос.');
   stage('people');
   const ids=new Map([...authors].map(([id,label])=>[label,id]));
-  const labels=[...new Set(result.participants)].filter(x=>ids.has(x)).slice(0,5);
+  const labels=[...new Set(Array.isArray(result.participants)?result.participants:[])].filter(x=>ids.has(x)).slice(0,5);
   const people=await Promise.all(labels.map(async label=>{
     const id=ids.get(label);
     try{
@@ -56,5 +58,5 @@ async function summarizeThread(url,key,token,stage){
     }catch{}
     return '';
   }));
-  return {summary:result.sentences.map(x=>x.trim()).join(' '),people:people.filter(Boolean),missing:people.filter(x=>!x).length};
+  return {summary,people:people.filter(Boolean),missing:people.filter(x=>!x).length};
 }

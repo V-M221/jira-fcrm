@@ -127,7 +127,6 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
   for(const l of links)groups.get(/^(задача проекта|project task)$/i.test(l.relation)?'Задача проекта':/^(в проекте|in project)$/i.test(l.relation)?'В проекте':'Другие связи').push(l);
   const channels=fcrmChannels(),histories=fcrmAIHistory.get(k)||{jira:[],chat:[]};
   fcrmAIHistory.set(k,histories);
-  const searchResults='<div class="fc-ai-status" role="status"></div><div class="fc-history"></div>'+button('clear-history','Очистить историю','hidden')+'</details>';
   function relationButtons(l,web=false){
     if(!safeId(l.id))return '';
     const icon=(action,label,path)=>'<button type="button" data-action="'+action+'" data-ref="'+l.id+'" title="'+label+'" aria-label="'+label+' · '+esc(web?l.object.title||l.object.url:l.key)+'"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg></button>';
@@ -184,9 +183,9 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
     [...groups].map(([title,list])=>section(title+' · '+list.length,(title==='В проекте'?creation:'')+groupRows(list))).join('')+
     '<details data-web><summary>Веб-ссылки</summary><div class="fc-web"></div></details></section>'+
     '<details data-ai="jira"><summary>Дубли FCRM</summary><div class="fc-tools">'+button('duplicates','Проверить дубли')+button('clear-history','Очистить историю','hidden')+'</div><div class="fc-ai-status" role="status"></div><div class="fc-history"></div></details>'+
-    '<details data-ai="chat"><summary>Поиск в chatZone</summary><div class="fc-choose"><p>Последние 30 дней. Выберите каналы и расположите их в порядке поиска. Поиск пройдёт автоматически по очереди.</p>'+
+    '<details data-ai="chat"><summary>Поиск в chatZone</summary><div class="fc-history"></div><div class="fc-ai-status" role="status"></div><div class="fc-choose"><p>Последние 30 дней. Выберите каналы и расположите их в порядке поиска. Поиск пройдёт автоматически по очереди.</p>'+
     '<div class="fc-channels"></div><textarea data-extra rows="2" placeholder="Дополнительные ссылки на каналы, каждая с новой строки"></textarea></div><div class="fc-steps"></div>'+
-    searchResults;
+    button('clear-history','Очистить историю','hidden')+'</details>';
   void loadPeers();
   const form=$('.fc-operation'),feedback=$('.fc-feedback');
   let remotes=[],locked=false,sequence=0;
@@ -250,7 +249,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
       button('reset','Изменить каналы')+'</div>':
       button('threads','Найти обсуждения · '+channels.filter(c=>state.selected.has(c)).length);
     if(draft&&n)$('[data-question]').value=draft;
-    controls.inert=!!histories.chat.pending;
+    controls.hidden=!!histories.chat.pending;
   }
   function outcome(x){
     const sentences=(v,n)=>Array.from(new Intl.Segmenter('ru',{granularity:'sentence'}).segment(v||'')).slice(0,n).map(s=>s.segment).join('').trim();
@@ -269,49 +268,31 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
       '<div>'+esc(sentences(x.summary,3)||'Резюме недоступно')+'</div><p><b>Почему подходит</b> · '+esc(sentences(x.reason,2)||'Нет объяснения')+'</p></article>';
   }
   function duplicateResult(result,index){
-    const state=result.coverage||result.state,search=result.candidateSearch;
-    const items=result.items||[],previous=result.previous||[];
-    const stats=[];
-    if(Number.isInteger(search?.loaded))stats.push('Кандидатов Jira · '+search.loaded);
-    if(Number.isInteger(result.checked))stats.push('Проверено · '+result.checked);
-    stats.push('Совпадений · '+items.length);
-    const link=/^https:\/\/jit\.o3\.ru\/issues\/\?jql=/.test(search?.url)?
-      '<a target="_blank" rel="noopener" href="'+esc(search.url)+'">Уточнить запрос в Jira ↗</a>':'';
-    const reason=[result.reason,...(result.errors||[])].filter(Boolean).join(' ');
-    const note=state==='unavailable'?'Проверка не завершена.':
-      state==='partial'?(items.length?'Проверены не все кандидаты.':'В проверенной части совпадений нет. Проверены не все кандидаты.'):
-      !items.length?'Среди проверенных задач совпадений нет.':'';
-    const html='<div class="fc-ai-result"><div class="fc-tools"><small>'+stats.join('　')+'</small>'+link+'</div>'+
-      (result.repeated?'<small>Выполнена повторная проверка</small>':'')+
-      (note||reason?'<p>'+esc([note,reason].filter(Boolean).join(' '))+'</p>':'')+items.map(outcome).join('')+
-      (previous.length?'<h4>Найдены ранее · '+previous.length+'</h4>'+previous.map(outcome).join(''):'')+'</div>';
+    const items=result.items||[];
+    const note=(result.coverage||result.state)!=='checked'?'Не удалось завершить поиск. Повторите проверку.':
+      items.length?'':'Совпадений не найдено.';
+    const html='<div class="fc-ai-result">'+items.map(outcome).join('')+(note?'<p>'+note+'</p>':'')+'</div>';
     return index?'<details><summary>Предыдущая проверка · '+items.length+'</summary>'+html+'</details>':html;
   }
   async function checkDuplicates(history,refresh){
-    const run=async()=>{
-      try{
-        const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}'});
+    const matches=new Map();
+    let cursor,checked=0,coverage='checked';
+    try{
+      do{
+        const response=await fcrmMessage({type:'o3ds:chat',mode:'search_fcrm',issueKey:k,approvedDescription:'{}',paged:true,cursor});
         const data=JSON.parse(response.text);
-        if(!Array.isArray(data?.items))throw Error('Не удалось прочитать список совпадений.');
-        return data;
-      }catch(e){return {coverage:'unavailable',reason:e.message,items:[]}}
-    };
-    const first=await run();
-    let result=first;
-    if((first.coverage||first.state)==='partial'&&!first.restarted){
-      history.loading='Проверены не все кандидаты. Повторяем поиск…';refresh();
-      result=await run();
-      result.repeated=true;
-      result.candidateSearch??=first.candidateSearch;
-    }
-    const seen=new Set(result.items.map(x=>x.key));
-    const earlier=result===first?[]:[...first.items];
-    if(['partial','unavailable'].includes(result.coverage||result.state)){
-      const last=history.at(-1)?.result;
-      earlier.push(...(last?.items||[]),...(last?.previous||[]));
-    }
-    result.previous=earlier.filter(x=>!seen.has(x.key)&&seen.add(x.key));
-    return result;
+        if(!Array.isArray(data?.items))throw Error();
+        for(const item of data.items)matches.set(item.key,item);
+        if((data.coverage||data.state)!=='checked')coverage='partial';
+        checked+=data.checked||0;
+        cursor=data.next;
+        if(cursor){
+          history.loading='Сравниваем задачи · '+checked+' из '+data.total;
+          refresh();
+        }
+      }while(cursor);
+    }catch{coverage='unavailable'}
+    return {coverage,items:[...matches.values()].sort((a,b)=>Number(b.kind==='duplicate')-Number(a.kind==='duplicate'))};
   }
   function drawHistory(kind){
     if(!kind){drawHistory('jira');drawHistory('chat');return}
@@ -332,15 +313,33 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
       panel.querySelector('.fc-history').innerHTML=history.slice().reverse().map((h,i)=>duplicateResult(h.result,i)).join('');
       return;
     }
-    panel.querySelector('.fc-history').innerHTML=history.slice().reverse().map((h,i)=>{
+    const feed=panel.querySelector('.fc-history');
+    // Keep completed cards mounted while the next channel is loading.
+    const active=new Set(history);
+    for(const card of Array.from(feed.children)){
+      if(!active.has(card.entry)||card.links!==remotes)card.remove();
+    }
+    history.forEach((h,i)=>{
+      let card=feed.children[i];
+      if(card?.entry!==h){
+        card=document.createElement('div');
+        card.className='fc-ai-result';
+        card.entry=h;card.links=remotes;
+        card.innerHTML=channelResult(h);
+        feed.insertBefore(card,feed.children[i]||null);
+      }
+      const retry=card.querySelector('[data-action=retry-channel]');
+      if(retry){retry.dataset.index=i;retry.disabled=!!history.pending}
+    });
+  }
+  function channelResult(h){
       const result=h.result,items=result.items||[],extra=result.additional||[];
       const note=fcrmAIResults({...result,items:[],state:extra.length?'checked':result.state},esc)
         .replace(/^Совпадений нет$/,items.length||extra.length?'':'Совпадений нет');
       const tally=extra.length?'<p>В канале за 30 дней · '+items.length+' &nbsp; Дополнительно · '+extra.length+'</p>':'';
       const more=extra.length?'<section class="fc-extra-threads"><strong>Другие треды из ответа DeepSeek</strong>'+extra.map(outcome).join('')+'</section>':'';
-      const retry=h.channel&&['partial','unavailable'].includes(result.state)?button('retry-channel','Повторить поиск','data-index="'+(history.length-i-1)+'"'):'';
-      return '<div class="fc-ai-result"><strong>'+esc(h.title)+'</strong>'+tally+note+items.map(outcome).join('')+more+retry+'</div>';
-    }).join('');
+      const retry=h.channel&&['partial','unavailable'].includes(result.state)?button('retry-channel','Повторить поиск'):'';
+      return '<strong>'+esc(h.title)+'</strong>'+tally+note+items.map(outcome).join('')+more+retry;
   }
   drawChannels();drawHistory();
   histories.view=new WeakRef(box);
@@ -488,7 +487,7 @@ function mountIssueActions({avatar,typeIcon,loginControl,lookup,linkFields,norma
           const channel=op==='duplicates'?null:retry?.channel||state.queue[state.index];
           const title=channel?channelName(channel)+(reply?' · '+reply:''):'Дубли FCRM';
           if(channel&&!retry&&$('[data-question]'))$('[data-question]').value='';
-          history.loading='Ищем · '+title+'…';
+          history.loading=op==='threads'?'Канал '+(state.index+1)+' из '+state.queue.length+' · Ищем в '+channelName(channel)+'…':'Ищем · '+title+'…';
           refresh();
           let result;
           try{
